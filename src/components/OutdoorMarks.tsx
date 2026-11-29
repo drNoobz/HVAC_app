@@ -2,7 +2,7 @@
 
 /** The site on the plan: ground areas and objects around the building, and the handles of the selected one. */
 import type { MouseEvent as ReactMouseEvent } from 'react';
-import { getOutdoorProduct, outdoorCorners, outdoorMarkings, outdoorName, outdoorOrder, outdoorSeed, CAR_COLORS } from '@/domain/outdoor';
+import { getOutdoorProduct, outdoorCorners, outdoorMarkings, outdoorName, outdoorOrder, outdoorColor, outdoorSeed } from '@/domain/outdoor';
 import { ink, PLAN_COLOR, wash } from '@/domain/theme';
 import type { OutdoorItem, Selection } from '@/domain/types';
 import { LABEL_ACTIVE, LABEL_PRIORITY } from '@/domain/viewRules';
@@ -30,7 +30,8 @@ function crown(r: number, lobes: number, depth: number, turn: number): string {
   return points.join(' ');
 }
 
-function Shape({ item, color, active }: { item: OutdoorItem; color: string; active: boolean }) {
+/** One item round its own centre, as the plan draws it. */
+export function OutdoorShape({ item, color, active }: { item: OutdoorItem; color: string; active: boolean }) {
   const l = item.lengthM;
   const w = item.widthM;
   const line = { stroke: ink(color), strokeWidth: 1, vectorEffect: 'non-scaling-stroke' as const };
@@ -112,7 +113,7 @@ export function OutdoorMarks({ items, selection, fontM, labels, active, onContex
         const product = getOutdoorProduct(item.kind);
         if (!product) return null;
         const selected = selection.kind === 'outdoor' && selection.id === item.id;
-        const color = item.kind === 'car' || item.kind === 'truck' ? CAR_COLORS[outdoorSeed(item) % CAR_COLORS.length] : product.color;
+        const color = outdoorColor(item);
         const menu = (event: ReactMouseEvent) => {
           event.preventDefault();
           event.stopPropagation();
@@ -120,7 +121,7 @@ export function OutdoorMarks({ items, selection, fontM, labels, active, onContex
         };
         return (
           <g key={item.id} data-hit="outdoor" data-id={item.id} data-kind={item.kind} transform={`translate(${item.xM} ${item.yM}) rotate(${item.yawDeg})`} onContextMenu={menu}>
-            <Shape item={item} color={color} active={selected} />
+            <OutdoorShape item={item} color={color} active={selected} />
           </g>
         );
       })}

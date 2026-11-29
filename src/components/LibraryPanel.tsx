@@ -37,6 +37,7 @@ import { PACKAGE_GROUPS, packageSummary } from '@/domain/systemPackages';
 import { deleteUserPackage } from '@/domain/systemTemplates';
 import { useSystemPackages } from './useSystemPackages';
 import { SYSTEM_KINDS } from '@/domain/types';
+import { DuctPictures, PackagePictures, ProductPictures } from './ItemPictures';
 import { StackEditor } from './StackEditor';
 
 const EMPTY_DRAFT = {
@@ -702,6 +703,7 @@ export function LibraryPanel({
               <table className="data-table">
                 <thead>
                   <tr>
+                    <th>Plan</th>
                     <th>Template</th>
                     <th>Systems</th>
                     <th>Contents</th>
@@ -715,10 +717,13 @@ export function LibraryPanel({
                     return (
                       <Fragment key={group}>
                         <tr className="group-row">
-                          <td colSpan={4}>{group}</td>
+                          <td colSpan={5}>{group}</td>
                         </tr>
                         {rows.map(item => (
                           <tr key={item.id}>
+                            <td>
+                              <PackagePictures item={item} />
+                            </td>
                             <td>
                               <strong>{item.name}</strong>
                               {item.user && (
@@ -748,6 +753,7 @@ export function LibraryPanel({
               <table className="data-table">
                 <thead>
                   <tr>
+                    <th>2D · 3D</th>
                     <th>Product</th>
                     <th>Supplier</th>
                     <th>Section</th>
@@ -760,6 +766,9 @@ export function LibraryPanel({
                 <tbody>
                   {visibleDucts.map(item => (
                     <tr key={item.id}>
+                      <td>
+                        <DuctPictures product={item} size="row" />
+                      </td>
                       <td>
                         <strong>{item.name}</strong>
                         <div className="cell-sub">{item.manufacturer} · {item.model}</div>
@@ -785,7 +794,7 @@ export function LibraryPanel({
                   ))}
                   {visibleDucts.length === 0 && (
                     <tr>
-                      <td colSpan={7}>No ducts match.</td>
+                      <td colSpan={8}>No ducts match.</td>
                     </tr>
                   )}
                 </tbody>
@@ -798,6 +807,7 @@ export function LibraryPanel({
               <table className="data-table">
                 <thead>
                   <tr>
+                    <th>2D · 3D</th>
                     <th>Product</th>
                     <th>Category</th>
                     <th>Manufacturer</th>
@@ -809,6 +819,9 @@ export function LibraryPanel({
                 <tbody>
                   {familyProducts.map(product => (
                     <tr key={product.id}>
+                      <td>
+                        <ProductPictures product={product} size="row" />
+                      </td>
                       <td>
                         <strong>{product.name}</strong>
                         {product.documentUrl && (
@@ -828,7 +841,7 @@ export function LibraryPanel({
                   ))}
                   {familyProducts.length === 0 && (
                     <tr>
-                      <td colSpan={6}>No products match.</td>
+                      <td colSpan={7}>No products match.</td>
                     </tr>
                   )}
                 </tbody>

@@ -79,6 +79,8 @@ function pageHelpers() {
     treeRow(label, nth = 0) {
       return [...t.side().querySelectorAll('button.tree-exp')].filter(b => b.getAttribute('aria-label') === label)[nth]?.closest('.tree-row');
     },
+    /** Once the station is named, the climate row shows it instead of "Site climate". */
+    climateRow: () => [...t.side().querySelectorAll('.tree-item')].find(e => /Site climate|Chicago O'Hare/.test(e.textContent)),
     plan: () => document.querySelector('.stage svg'),
     toClient(x, y) {
       const svg = t.plan();
@@ -296,6 +298,8 @@ async function main() {
     await run(
       async (t, { W, H }) => {
         await t.tab('Catalogue');
+        await t.expand('Walls');
+        await t.expand('Openings');
         await t.dropAt('Exterior wall', W / 2, 0);
         await t.dropAt('Exterior wall', W / 2, H);
         await t.dropAt('Exterior wall', 0, H / 2);
@@ -317,6 +321,9 @@ async function main() {
     // 6b. Fixtures and furniture
     await run(
       async (t, { W }) => {
+        await t.expand('Fixtures and furniture');
+        await t.expand('Tables and seating');
+        await t.expand('Storage and office');
         await t.dropAt('Potted plant', 0.5, 5.2);
         await t.dropAt('Sofa', 0.9, 3.4);
         await t.dropAt('Meeting table', W - 2.6, 2.6);
@@ -327,7 +334,7 @@ async function main() {
     );
     await shot('06b-furnish', t => {
       const placed = id => t.plan().querySelector(`[data-fixture][data-id="${t.project().loads.find(item => item.loadId === id).id}"]`);
-      t.mark([{ el: t.side().querySelectorAll('.load-group-title')[3], badge: 'r' }, { el: placed('fix-sofa'), pad: 6 }, { el: placed('fix-meeting'), pad: 6 }, ['Length', 'Depth', 'Height'].map(label => t.fieldLabel(label))]);
+      t.mark([{ el: t.treeRow('Fixtures and furniture'), pad: 1, badge: 'r' }, { el: placed('fix-sofa'), pad: 6 }, { el: placed('fix-meeting'), pad: 6 }, ['Length', 'Depth', 'Height'].map(label => t.fieldLabel(label))]);
     });
 
     // 7. People
@@ -369,7 +376,7 @@ async function main() {
     // 9. Climate
     await run(async t => {
       await t.tab('Project');
-      t.buttons(t.side()).find(b => b.textContent.includes('Site climate')).click();
+      t.climateRow().click();
       await t.sleep(400);
       const values = [
         ['Station', "Chicago O'Hare"],
@@ -391,8 +398,7 @@ async function main() {
     });
     await shot('09-climate', t =>
       t.mark([
-        // Once the station is named, the climate button shows it instead of "Site climate".
-        t.buttons(t.side()).find(b => /Site climate|Chicago O'Hare/.test(b.textContent)),
+        { el: t.climateRow(), badge: 'r' },
         { el: t.btn('Import .epw'), badge: 'r' },
         ['Latitude', 'Longitude', 'Time zone', 'Elevation'].map(label => t.fieldLabel(label)),
         ['Heating dry bulb (99.6%)', 'Cooling dry bulb (0.4%)', 'Coincident wet bulb', 'Daily range'].map(label => t.fieldLabel(label)),

@@ -61,6 +61,14 @@ export function loadSpec(product: LoadProduct, units: UnitSystem): string {
   return `${parts.join(' · ')}${product.basis === 'area' ? '' : ` ${basisLabel(product.basis)}`}`;
 }
 
+/** Sensible and latent heat together, for a list: the whole of it is in `loadSpec`. Null for what gives none. */
+export function loadHeat(product: LoadProduct, units: UnitSystem): string | null {
+  if (product.category === 'fixtures') return null;
+  const gain = gainUnit(product.basis, units);
+  const total = (product.sensibleW + product.latentW) * gain.factor;
+  return `${formatNumber(total, total < 100 ? 1 : 0)} ${gain.label}`;
+}
+
 export function roomAreaM2(room: Room): number {
   return room.outline && room.outline.length >= 3 ? polygonArea(room.outline) : room.lengthM * room.widthM;
 }

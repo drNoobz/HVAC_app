@@ -3,7 +3,7 @@
  * buildings on it. `outdoor.ts` holds the items; this only says how they look and what stops someone walking.
  */
 import type { ShellFace, SurfaceFinish, WalkWall } from './buildingScene';
-import { CAR_COLORS, getOutdoorProduct, outdoorCorners, outdoorMarkings, outdoorName, outdoorOrder, outdoorPoint, outdoorRank, outdoorSeed } from './outdoor';
+import { getOutdoorProduct, outdoorColor, outdoorCorners, outdoorMarkings, outdoorName, outdoorOrder, outdoorPoint, outdoorRank, outdoorSeed } from './outdoor';
 import type { SceneLabel, ScenePiece, Vec3 } from './scene3d';
 import type { OutdoorItem, Project } from './types';
 import { plantModel } from './plantModels';
@@ -135,7 +135,7 @@ function fence(l: number, w: number, h: number): UnitPart[] {
   ];
 }
 
-function model(item: OutdoorItem): UnitModel | null {
+export function outdoorModel(item: OutdoorItem): UnitModel | null {
   const { lengthM: l, widthM: w, heightM: h } = item;
   const plant = plantModel(item.kind, outdoorSeed(item), l, w, h);
   if (plant) return plant;
@@ -163,12 +163,12 @@ export function addOutdoorScene(pieces: ScenePiece[], labels: SceneLabel[], proj
     if (!product) return;
     const yaw = (item.yawDeg * Math.PI) / 180;
     const base = { key: `out:${item.id}`, category: 'site' as const, pick: { kind: 'outdoor' as const, id: item.id }, color: product.color, lookOnly: true };
-    const shape = model(item);
+    const shape = outdoorModel(item);
     if (product.form === 'area') {
       const faces = areaFaces(item, index, realistic);
       pieces.push({ ...base, shape: 'shell', faces, fill: true, sig: `${realistic}${JSON.stringify(item)}${index}` });
     } else if (shape) {
-      const color = item.kind === 'car' || item.kind === 'truck' ? CAR_COLORS[outdoorSeed(item) % CAR_COLORS.length] : product.color;
+      const color = outdoorColor(item);
       pieces.push({ ...base, color, shape: 'model', at: [item.xM, item.yM, 0], yaw: product.form === 'round' && item.kind !== 'lamp' ? yaw + (outdoorSeed(item) % 360) : yaw, model: shape });
     } else {
       pieces.push({ ...base, shape: 'box', center: [item.xM, item.yM, item.heightM / 2], size: [item.lengthM, item.widthM, item.heightM], yaw, fill: true, edges: true });

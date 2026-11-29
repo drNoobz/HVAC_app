@@ -112,6 +112,34 @@ Users never see plan sides (top, left, right, bottom, or "Wall 3"). Name a wall 
 - It always adds "Outside air in", "Outside air out" and "Flow".
 - It folds to colour dots. The fold state is kept in localStorage under `hvac-air-key-collapsed`.
 
+## Symbols and pictures of equipment (`unitSymbols.tsx`, `itemSymbols.tsx`, `ItemPictures.tsx`, `modelPictures.ts`)
+
+- Asked for by the user: a unit must be recognisable without zooming or reading its tag. No published symbol covers a
+  whole packaged unit, so each is its **true-size outline holding the standard symbols of its own parts**, from
+  `unitSections` and `unitLayout`: filter zigzag, coil diagonal (− cooling, + heating), burner flame, blower scroll,
+  crossed core, condenser fans, compressor. A unit whose sections change changes its symbol. Never go back to a block
+  with text.
+- With less room on screen the least important parts drop out; under `LEAST_PX` only the outline is left. Flames and
+  coil signs stay level when the unit is turned (`yaw`). Port arrowheads take the colour of their air.
+- A new product: `symbolOf()` (or `terminalSymbol()`), a 3D model in `unitModels.ts`, and look at it in the Catalogue,
+  the inspector and the Library.
+- Tags stand clear of a turned outline (`tagReach` in `EquipmentMark`).
+- Every Catalogue row has a picture of how the plan draws the item: `ProductSymbol`, `LoadPicture`, `WallPicture`,
+  `OpeningPicture`, `OutdoorPicture`, `DuctPicture`, `PackagePicture`. They use the plan's own drawing code where there
+  is one. In list size deep items lie on their side.
+- The inspector and the Library show 2D and 3D side by side (`ItemPictures.tsx`). The 3D picture is the 3D view's own
+  model (`itemLooks.ts`), drawn by one hidden renderer, one at a time, when it comes near the screen, and kept as an
+  image per theme. Never mount a `Canvas` per row.
+
+## Sidebar trees (`TreeNode.tsx`, `catalogTrees.tsx`, `Studio.tsx`)
+
+- The same in every phase (asked for by the user): **Project** and **Catalogue** are `tn-tree` trees. A branch is bold
+  with a +/− and a count or total; a leaf has its picture, name and one grey figure. What is open is kept in the
+  browser. A search opens everything it finds; a chip opens its category and groups; selecting on the canvas opens the
+  branches above it.
+- Loads, Project tab: space, then kind of load, then load; a lone load of its kind has no branch. Leaf figures are
+  sensible and latent together, space figures are S and L apart.
+
 ## Catalogue drops
 
 Rules live in `src/domain/smartDrop.ts`; Studio's `placeEquipment`, `beginDuctAt` and `describeDrop` apply them.
@@ -263,7 +291,7 @@ The 3D view follows these conventions too. It draws the list `buildScene(project
   no load, check or clash reads it, and its pieces are `lookOnly`. Heights are stored for a later shading calculation.
 - `OUTDOOR_CATALOG` has three forms: `area` (dragged as a rectangle), `round` (tree, shrub) and `box`. Areas are drawn in
   catalogue order (lawn under road under sidewalk), objects after them. x and y are the centre; yaw turns the item.
-- Catalogue → Construction and site: click a row to pick it, then drag an area or click to place objects, repeatedly,
+- Catalogue → Site areas and Site objects: click a row to pick it, then drag an area or click to place objects, repeatedly,
   until Esc; or drag the row onto the canvas. **Default surroundings** (Project tab) adds an editable set around the
   entrance side (`defaultSurroundings`); it needs a space or wall (`canSurround`)
   and gives way to Remove all once there are site items.

@@ -20,7 +20,7 @@ ventilated by one packaged rooftop unit (RTU).
 | Area | Where | What it's for |
 |---|---|---|
 | **Phase bar** | Across the top: **1 Spaces · 2 Loads · 3 Systems · 4 Check** | You work through these in order. The number beside each shows how many items it has, or the issue count on Check. |
-| **Left panel** | Two tabs: **Project** (what is in your project) and **Catalogue** (things you can drag in) | The Catalogue changes with the phase: walls, doors, fixtures and furniture in Spaces, heat sources in Loads, equipment and ducts in Systems. |
+| **Left panel** | Two tabs: **Project** (what is in your project) and **Catalogue** (things you can drag in) | The Catalogue changes with the phase: walls, doors, fixtures and furniture in Spaces, heat sources in Loads, equipment and ducts in Systems. Both tabs are trees (the **+** opens a group; a search opens what it finds), and each catalogue item shows how the plan draws it. |
 | **Canvas** | The middle: the floor plan | Everything happens here. Drag items onto it, click to select, drag to move. **Plan / 3D** switch views; **Fit** zooms to the whole project. |
 | **Right panel** | The inspector | Settings for whatever is selected. |
 
@@ -75,7 +75,7 @@ corner. 15 people × 160 ft² ≈ 2,400 ft².
 
 ## Step 3: Walls, a door and windows
 
-1. In the left panel, click the **Catalogue** tab.
+1. In the left panel, click the **Catalogue** tab, and open **Walls** and **Openings** with the **+**.
 2. Drag **Exterior wall** onto each of the four walls of the office. Drop it right on the wall line; the wall
    changes colour when it is painted.
 3. Drag a **Door** onto the **South wall**, the bottom of the plan (the entrance).
@@ -86,7 +86,7 @@ If a drop lands off a wall, a short message at the cursor says "Drop on a wall".
 
 ### Furnish the space (optional)
 
-The Spaces **Catalogue** also has fixtures and furniture: **Restrooms** (toilet, urinal, sink and mirror), **Tables and
+The Spaces **Catalogue** also has **Fixtures and furniture**: **Restrooms** (toilet, urinal, sink and mirror), **Tables and
 seating**, **Sinks**, **Kitchen**, and **Storage and office**. They have no heat gain; they show how the space is used,
 and people and desks keep clear of them. Sizes are planning assumptions.
 
@@ -104,7 +104,8 @@ bench and desk furniture is empty; people loads bring their own tables and chair
 These are what heat (and humidify) the room from the inside: people, lights and computers.
 
 1. Click **2 Loads** in the phase bar, then the **Catalogue** tab on the left.
-2. **People:** click the **People** chip, then drag **Moderately active office work** into the office.
+2. **People:** click the **People** chip (it opens its groups; the heat beside each load is sensible and latent
+   together), then drag **Moderately active office work** into the office.
    - In the right panel, set **People** to **15** and press Enter.
    - The **Type** list in the same panel changes the activity level if your office is different.
    - **Seating** is how they sit (desks, tables of four or two, booths, a bar counter, waiting benches, auditorium rows,
@@ -123,8 +124,8 @@ These are what heat (and humidify) the room from the inside: people, lights and 
 4. **Computers and plug loads:** click **Office and plug loads** and drag **Office, medium, 100% laptop
    docking** into the office (or "100% desktop" if staff use desktop PCs). It also covers the whole room.
 
-The **Project** tab in this phase shows the room's totals: heat (sensible and latent), moisture and CO₂. With these
-three loads they are about **13,500 Btu/h sensible** and **3,000 Btu/h latent**.
+The **Project** tab in this phase lists each space with its sensible (S) and latent (L) heat, then each kind of load in
+it, as a tree like the other phases. Click a load to select it. With these three loads they are about **13,500 Btu/h sensible** and **3,000 Btu/h latent**.
 
 ---
 
@@ -173,6 +174,12 @@ and **32,300 Btu/h for heating**.
 5. **Rename the system:** right after the drop, the new system is selected and the right panel shows it. The app
    named it by what it does and the spaces it serves, **Heating and cooling · Open office**, and keeps that name up
    to date until you type your own. Change **Name** to "Office RTU". (Later you can find it in the left panel's **Project** tab, under **Systems**.)
+   The rooftop unit's symbol is its true-size outline with its parts inside, in the order the air meets them: filter
+   (zigzag), cooling coil (diagonal, −), burner (flame), fan, and the condenser fans along the side; arrowheads show
+   where air goes in and out, in its colour. Other units are drawn the same way from their own parts, and the smaller
+   parts drop away when zoomed out. The right panel shows any selected equipment, duct, load, furniture or site item on
+   the plan (**2D**) and in **3D**; the **Library** (top centre) shows both for every product, and the layout of each
+   system template.
 6. **Set the fresh (outdoor) air.** Click the rooftop unit. In the right panel set **Minimum outdoor air** to
    **300 CFM**. Where that comes from (ASHRAE 62.1 / IMC office rates):
    - People: 5 CFM × 15 = 75 CFM

@@ -38,6 +38,9 @@ Run with `npm run dev` (port 3100).
 | Templates (rooms, loads, which packages are dropped) | `src/domain/templates.ts` |
 | System packages (equipment + ducts dropped as one) | `src/domain/systemPackages.ts` |
 | Equipment catalogue and ports | `src/domain/catalog.ts` |
+| 2D symbols of units; of every other catalogue item | `src/components/unitSymbols.tsx`, `src/components/itemSymbols.tsx` |
+| 2D and 3D pictures (inspector, Library): what is shown; drawing the 3D ones | `src/components/ItemPictures.tsx`, `src/domain/itemLooks.ts`, `src/components/modelPictures.ts` |
+| Sidebar trees (Project and Catalogue tabs) | `src/components/TreeNode.tsx`, `src/components/catalogTrees.tsx`, `src/components/Studio.tsx` |
 | Duct catalogue, air types, colours | `src/domain/ductCatalog.ts` |
 | Duct flow directions and sums | `src/domain/ducts.ts` |
 | Check phase issues, duct clashes | `src/domain/checks.ts`, `src/domain/clashes.ts` |
@@ -46,6 +49,7 @@ Run with `npm run dev` (port 3100).
 | Space uses (grouped Use list, occupied / wet / cold flags, plan fills) | `src/domain/spaceUses.ts` |
 | 3D look of units (parts and materials; merged geometry) | `src/domain/unitModels.ts`, `src/components/unitGeometry.ts` |
 | Loads, fixtures and furniture: catalogue; where people, tables and lights stand (plan and 3D); 3D look; plan symbols (the models from above) | `src/domain/loadCatalog.ts`, `src/domain/loadLayout.ts`, `src/domain/loadModels.ts` + `src/domain/loadScene.ts`, `src/domain/topView.ts` + `src/components/LoadTopView.tsx` |
+| 3D colours and finishes in each theme | `src/components/sceneLook.ts` |
 | 3D building look: walls, openings, floors, roofs from their constructions; material patterns | `src/domain/buildingScene.ts`, `src/components/surfaceTextures.ts`, `src/components/shellGeometry.ts` |
 | Site around the building (lawn, road, trees, cars; default surroundings); its 3D look; plan marks and handles | `src/domain/outdoor.ts`, `src/domain/outdoorScene.ts`, `src/components/OutdoorMarks.tsx` |
 | Trees, shrubs and hedges in 3D | `src/domain/plantModels.ts`, `src/components/foliageTextures.ts` |

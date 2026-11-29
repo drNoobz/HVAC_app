@@ -59,30 +59,6 @@ export function categoryIcon(category: string): EquipmentIconName {
   }
 }
 
-export function equipmentIconFor(product: { id: string; name: string; category: string }): EquipmentIconName {
-  const name = product.name;
-  if (product.category === 'air-terminal') return 'air';
-  if (product.category === 'air-handling') return 'hvac';
-  if (product.category === 'plant') return 'heat_pump';
-  if (product.category === 'kitchen-hood' || /hood/i.test(name)) return 'range_hood';
-  if (/upblast/i.test(name)) return 'mode_fan';
-  if (product.category === 'exhaust-fan' || product.category === 'bathroom-exhaust' || /exhaust fan/i.test(name)) return 'mode_fan_2';
-  if (product.category === 'makeup-air' || product.category === 'dedicated-outdoor-air' || /make-up|outdoor-air/i.test(name)) return 'air';
-  if (/condens/i.test(name)) return 'heat_pump';
-  if (/kitchen cooling|mini-?split/i.test(name)) return 'climate_mini_split';
-  if (product.category === 'energy-recovery' || /recovery/i.test(name)) return 'air_purifier';
-  if (product.category === 'air-path') {
-    if (/sensor/i.test(name)) return 'humidity_percentage';
-    if (/fan/i.test(name)) return 'mode_fan_2';
-    if (/coil|filter|damper|mix/i.test(name)) return 'air';
-    return 'air';
-  }
-  if (product.category === 'humidifier' || /humid/i.test(name)) return 'humidity_percentage';
-  if (/co2/i.test(name)) return 'co2';
-  if (/\bco\b|carbon monoxide/i.test(name)) return 'detector_co';
-  return 'hvac';
-}
-
 export function equipmentGlyph(name: EquipmentIconName): string {
   return GLYPH[name];
 }

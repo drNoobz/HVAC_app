@@ -49,9 +49,9 @@ export const SIMPLE_OFFICE: Tutorial = {
       alt: 'The empty workspace with its main areas marked',
       callouts: [
         '**Phase bar.** You work through four phases from left to right: **Spaces** (rooms and walls), **Loads** (what heats the rooms), **Systems** (equipment and ducts) and **Check** (what is missing). The number beside each phase is how many items it has.',
-        '**Left panel.** **Project** lists what is in your project. **Catalogue** lists what you can drag onto the plan. The catalogue changes with the phase.',
+        '**Left panel.** **Project** lists what is in your project. **Catalogue** lists what you can drag onto the plan, each with a picture of how the plan draws it. Both are trees: the **+** opens a group, and a search opens everything it finds. They change with the phase.',
         '**Canvas.** The floor plan. Everything happens here: drag items onto it, click to select, drag to move. Scroll to zoom; drag empty space to pan.',
-        '**Right panel.** The settings of whatever is selected. Nothing selected shows the project.',
+        '**Right panel.** The settings of whatever is selected. Equipment, ducts, loads, furniture and site items show how they look on the plan (**2D**) and in the 3D view (**3D**). Nothing selected shows the project.',
         '**Undo and Redo** (or Ctrl/Cmd + Z). Press **Esc** at any time to stop the tool you are using.',
         '**Settings**, at the bottom left. **Appearance** switches between a light and a dark theme (or follows your computer); **How to use** brings you back to these tutorials.',
       ],
@@ -110,7 +110,7 @@ export const SIMPLE_OFFICE: Tutorial = {
       image: '06-walls.webp',
       alt: 'The Spaces catalogue and a room with walls, a door and windows',
       callouts: [
-        'Click the **Catalogue** tab.',
+        'Click the **Catalogue** tab, and open **Walls** and **Openings** with the **+**.',
         'Drag **Exterior wall** onto each of the four walls of the room. Drop it right on the wall line. A painted wall changes colour.',
         'Drag a **Door** onto the **South wall** (the bottom of the plan): the entrance.',
         'Drag a **Window** onto the **North wall** (the top of the plan). Do it twice for two windows.',
@@ -125,7 +125,7 @@ export const SIMPLE_OFFICE: Tutorial = {
       image: '06b-furnish.webp',
       alt: 'The Spaces catalogue with fixtures and furniture, and a sofa, a plant and a meeting table in the room',
       callouts: [
-        'In the **Catalogue** tab, scroll to the groups below the openings: **Restrooms**, **Tables and seating**, **Sinks**, **Kitchen**, **Storage and office**. Or type "sofa" in the search field.',
+        'In the **Catalogue** tab, open **Fixtures and furniture** and its groups: **Restrooms**, **Tables and seating**, **Sinks**, **Kitchen**, **Storage and office**. Or type "sofa" in the search field.',
         'Drag a **Sofa** next to a wall. Toilets, sinks, shelves and sofas turn their backs to a wall they are dropped beside.',
         'Drag a **Meeting table** into the room. Drag it to move it; drag the round handle to turn it.',
         'Change **Length**, **Depth** and **Height** in the right panel. A longer table gets more chairs. Sizes are planning assumptions.',
@@ -143,7 +143,7 @@ export const SIMPLE_OFFICE: Tutorial = {
       alt: 'The Loads catalogue with an office people load placed',
       callouts: [
         'Click phase **2 Loads**.',
-        'In the **Catalogue** tab, click the **People** chip.',
+        'In the **Catalogue** tab, click the **People** chip. It opens every group of people; the heat beside each is sensible and latent together.',
         'Drag **Moderately active office work** into the room.',
         'In the right panel, set **People** to **15** and press Enter.',
         '**Type** changes the activity level if your office is busier or quieter.',
@@ -182,7 +182,7 @@ export const SIMPLE_OFFICE: Tutorial = {
       image: '09-climate.webp',
       alt: 'The site climate panel',
       callouts: [
-        'In phase **2 Loads**, on the **Project** tab, click **Site climate**. Once the climate is set, this button shows the station name and design temperatures instead.',
+        'In phase **2 Loads**, on the **Project** tab, click **Site climate**. Once the climate is set, this row shows the station name and design temperatures instead.',
         'Easiest: **Import** the weather file for the station nearest your site. Free `.ddy` design-day files are published for thousands of stations by EnergyPlus and climate.onebuilding.org.',
         'Or type the **Station** name and the location by hand …',
         '… and the design-day temperatures. The table below has example values.',
@@ -215,7 +215,11 @@ export const SIMPLE_OFFICE: Tutorial = {
       after: [
         {
           kind: 'p',
-          text: 'The outdoor air you bring in (step 14) adds roughly another ton of cooling, so this office needs a unit of about **4 tons**.',
+          text: 'The **Project** tab lists the loads the same way as the other phases: each space with its sensible (S) and latent (L) heat, then each kind of load in it. Open a space with the **+**, click a load to select it, or right-click it for more. Click a load on the plan and the tree opens to it.',
+        },
+        {
+          kind: 'p',
+          text: 'The outdoor air you bring in (set further on) adds roughly another ton of cooling, so this office needs a unit of about **4 tons**.',
         },
       ],
     },
@@ -229,6 +233,9 @@ export const SIMPLE_OFFICE: Tutorial = {
         'Click the **Catalogue** tab, then open **System equipment → System equipment** in the tree (the **+** opens a group).',
         'Find **WeatherMaker packaged rooftop** with **1600 CFM** and **4 ton** in its description. Drag it onto the left third of the room.',
         'While you drag, a note at the cursor says what the drop will do.',
+      ],
+      after: [
+        { kind: 'p', text: 'To compare products first, open **Library** (top centre): **Space equipment**, **System equipment** and **Ducts** show each product on the plan and in 3D, and **System templates** shows the layout of each.' },
       ],
     },
     {
@@ -250,11 +257,11 @@ export const SIMPLE_OFFICE: Tutorial = {
       alt: 'The placed rooftop system',
       callouts: [
         'Change **Name** to "Office RTU".',
-        'The rooftop unit.',
+        'The rooftop unit. Its symbol is its true-size outline with the parts inside it, in the order the air meets them: filter (zigzag), cooling coil (diagonal, −), burner (flame), fan, and the condenser fans along the side. Arrowheads show where air goes in and out, in the colour of that air.',
         'A supply diffuser: blue, supply air.',
         'A return grille: orange, return air. Drag diffusers and grilles to spread them evenly; their ducts follow.',
       ],
-      after: [{ kind: 'p', text: 'Ducts are coloured by the air they carry: **blue supply**, **orange return**, **green outdoor air in** and **brown air out**. The key is at the bottom right of the canvas.' }],
+      after: [{ kind: 'p', text: 'Every unit is drawn this way: a make-up air unit has no condenser, an energy recovery unit has its crossed core, a hood its filters, a fan its wheel. Zoomed out, the smaller parts drop away and the outline and main parts stay.' }, { kind: 'p', text: 'Ducts are coloured by the air they carry: **blue supply**, **orange return**, **green outdoor air in** and **brown air out**. The key is at the bottom right of the canvas.' }],
     },
     {
       id: 'outdoor-air',
@@ -382,7 +389,7 @@ export const SIMPLE_OFFICE: Tutorial = {
         {
           kind: 'list',
           items: [
-            'To add your own, open **Catalogue** in Spaces and scroll to **Site areas** (lawn, road, parking, sidewalk, water and more) and **Site objects** (trees, cars, lamps, fences, neighbouring buildings). Drag one onto the plan or the 3D view.',
+            'To add your own, open **Catalogue** in Spaces, then **Site areas** (lawn, road, parking, sidewalk, water and more) and **Site objects** (trees, cars, lamps, fences, neighbouring buildings). Drag one onto the plan or the 3D view.',
             'Or click an area in the Catalogue and drag on the plan to draw it. Click an object, then click where each one goes; **Esc** stops.',
             'Click a site item to select it. On the plan, drag it to move it, drag a corner to resize it and the round handle to turn it. Sizes, height and name are in the right panel. A lawn or road moves only once it is selected, so dragging over it still pans.',
             'Right-click a site item for **Duplicate** and **Delete**. Site items can be changed in Spaces and Check; in the other phases they only show.',

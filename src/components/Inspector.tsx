@@ -103,6 +103,7 @@ import {
 import { findSpaceUse, OTHER_USE, spaceUseGroupsFor, UNASSIGNED_USE } from '@/domain/spaceUses';
 import { acceptsFloorFinish, BUILDING_CONSTRUCTIONS, FLOOR_FINISHES, floorFinishOf, matchingFloorAssembly, projectConstruction, suggestForRoom, withFloorFinish, type Suggestion } from '@/domain/envelopeDefaults';
 import { WALL_TYPES, isOutsideInterfaceKey, wallKindFor, wallName, edgePortions, facePortions, findInterface, interfaceTargets, northDegrees, wallPlaceLabel, type InterfaceTarget, type WallPortion } from '@/domain/walls';
+import { DuctPictures, EquipmentPictures, LoadPictures, OutdoorPictures } from './ItemPictures';
 import { StackEditor } from './StackEditor';
 import { duplicateOutdoor, getOutdoorProduct, OUTDOOR_CATALOG, outdoorName, parkingStalls, removeOutdoor, swapOutdoor, updateOutdoor } from '@/domain/outdoor';
 import { TextField, UnitField } from './Fields';
@@ -1474,6 +1475,7 @@ function EquipmentFields({
         <p className="prop-kicker">Equipment</p>
         <h2>{product ? product.name : 'Missing product'}</h2>
       </header>
+      <EquipmentPictures item={item} />
       <TagField project={project} item={item} onChange={onChange} />
       {product && (
         <dl className="spec-list">
@@ -2215,6 +2217,7 @@ function UnitFields({
         <h2>{product.model}</h2>
         <p className="muted">{product.name}</p>
       </header>
+      <EquipmentPictures item={item} />
       <TagField project={project} item={item} onChange={onChange} />
       <label className="field">
         <span>System</span>
@@ -2597,6 +2600,7 @@ function DuctFields({
         </p>
         <h2>{ductProduct ? `${ductProduct.manufacturer} ${ductProduct.model}` : 'Uncatalogued duct'}</h2>
       </header>
+      {ductProduct && <DuctPictures product={ductProduct} />}
       <div className="stat-row">
         <span>{formatLength(polylineLength(run.points), project.units, 2)}</span>
         <span>{ductSizeLabel(run, project.units)}</span>
@@ -2792,6 +2796,7 @@ function OutdoorFields({ project, itemId, onChange, onSelect }: { project: Proje
         <p className="prop-kicker">Site</p>
         <h2>{outdoorName(item)}</h2>
       </header>
+      <OutdoorPictures item={item} name={product.name} />
       <div className="stat-row">
         {product.form === 'area' ? <span>{formatArea(item.lengthM * item.widthM, units)}</span> : <span>{formatLength(item.heightM, units, 1)} high</span>}
         {item.kind === 'parking' && <span>{parkingStalls(item)} stalls</span>}
@@ -3221,6 +3226,7 @@ function LoadFields({
         <p className="prop-kicker">{product.category === 'fixtures' ? LOAD_CATEGORY_LABEL.fixtures : `${LOAD_CATEGORY_LABEL[product.category]} load`}</p>
         <h2>{loadLabel(item, product)}</h2>
       </header>
+      <LoadPictures item={item} name={product.name} />
       {furnishing ? (
         <div className="stat-row">
           <span>No heat gain</span>

@@ -5,8 +5,9 @@ import { ink, PLAN_COLOR } from '@/domain/theme';
 /**
  * HVAC drawing symbols after ANSI/ASHRAE Standard 134 (graphic symbols for HVAC and refrigeration) and ANSI/ISA-5.1
  * (instrumentation symbols and identification). The shapes follow the common conventions of those standards; check
- * them against the published editions or your office legend before issuing drawings. Every plan and diagram symbol
- * in the app comes from this file, so a correction is made once.
+ * them against the published editions or your office legend before issuing drawings. Every part symbol in the app comes
+ * from this file, so a correction is made once; `unitSymbols.tsx` composes them into whole units, and `itemSymbols.tsx`
+ * draws the other catalogue items.
  *
  * Coordinates are the caller's: plan metres with +y up. Line weights do not scale with zoom.
  */
@@ -15,7 +16,7 @@ export const SYMBOL_INK = PLAN_COLOR.ink;
 
 const NS = 'non-scaling-stroke' as const;
 
-function stroke(color: string, width = 1.1, fill = 'none') {
+export function stroke(color: string, width = 1.1, fill = 'none') {
   return { stroke: ink(color), strokeWidth: width, fill: ink(fill), vectorEffect: NS, pointerEvents: 'none' as const };
 }
 
@@ -319,11 +320,9 @@ export function InstrumentBubble({ x, y, r, sensor, tag, color, yaw = 0, fill = 
  * drawn by the caller.
  * ---------------------------------------------------------------------------------------------------------------- */
 
-export type PlanSymbolKind = 'supply-outlet' | 'return-inlet' | 'exhaust-inlet' | 'louver' | 'roof-hood' | 'centrifugal-fan' | 'axial-fan' | 'none';
+export type PlanSymbolKind = 'supply-outlet' | 'return-inlet' | 'exhaust-inlet' | 'louver' | 'none';
 
 export function PlanSymbol({ kind, x0, x1, y0, y1, color }: { kind: PlanSymbolKind; x0: number; x1: number; y0: number; y1: number; color: string }) {
-  const cx = (x0 + x1) / 2;
-  const cy = (y0 + y1) / 2;
   const w = x1 - x0;
   const h = y1 - y0;
   switch (kind) {
@@ -352,24 +351,6 @@ export function PlanSymbol({ kind, x0, x1, y0, y1, color }: { kind: PlanSymbolKi
         </g>
       );
     }
-    case 'roof-hood':
-      // Gravity hood: throat inside the hood outline.
-      return <rect x={cx - w * 0.28} y={cy - h * 0.28} width={w * 0.56} height={h * 0.56} {...stroke(color, 0.9)} />;
-    case 'centrifugal-fan': {
-      const r = Math.min(w, h) * 0.4;
-      return (
-        <g pointerEvents="none">
-          <circle cx={cx} cy={cy} r={r} {...stroke(color)} />
-          {[0, 1, 2, 3, 4, 5, 6, 7].map(i => {
-            const a = (i * Math.PI) / 4;
-            return <line key={i} x1={cx + Math.cos(a) * r * 0.35} y1={cy + Math.sin(a) * r * 0.35} x2={cx + Math.cos(a + 0.45) * r * 0.85} y2={cy + Math.sin(a + 0.45) * r * 0.85} {...stroke(color, 0.9)} />;
-          })}
-          <circle cx={cx} cy={cy} r={r * 0.12} fill={ink(color)} />
-        </g>
-      );
-    }
-    case 'axial-fan':
-      return <PropellerFan x={cx} y={cy} r={Math.min(w, h) * 0.4} color={ink(color)} />;
     default:
       return null;
   }

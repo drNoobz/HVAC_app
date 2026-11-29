@@ -74,6 +74,9 @@ export function outdoorSeed(item: Pick<OutdoorItem, 'id'>): number {
   return hash;
 }
 
+/** The colour an item is drawn in: vehicles each have their own paint. */
+export const outdoorColor = (item: Pick<OutdoorItem, 'id' | 'kind'>): string => (item.kind === 'car' || item.kind === 'truck' ? CAR_COLORS[outdoorSeed(item) % CAR_COLORS.length] : byId.get(item.kind)?.color ?? '#808080');
+
 /** Bottom to top, as drawn: areas by kind, then objects, each in the order they were added. */
 export function outdoorOrder(items: readonly OutdoorItem[]): OutdoorItem[] {
   const rank = (item: OutdoorItem) => OUTDOOR_CATALOG.findIndex(product => product.id === item.kind);

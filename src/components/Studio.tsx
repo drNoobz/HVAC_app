@@ -1,8 +1,8 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
-import { catalogToken, setActiveCatalogDrag, type CatalogDrag } from '@/domain/catalogDrag';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { catalogToken, type CatalogDrag } from '@/domain/catalogDrag';
 import { createSystemAt, dropRole, ductStart, joinTarget, packageAround, packagesFor, runUnder, systemDistance, systemKindsFor } from '@/domain/smartDrop';
 import { buildChecks, stepForSelection, type BuildStep, type CheckIssue } from '@/domain/checks';
 import { projectClashes } from '@/domain/clashes';
@@ -12,10 +12,9 @@ import { outlinePath, systemOutline, type OutlineShow, type OutlineNode } from '
 import { siteMissing, siteOf } from '@/domain/climate';
 import { LOOP_FLUID_LABEL, newPlantLoop, SENSOR_LABEL } from '@/domain/controls';
 import { SECTION_LABEL, unitSections } from '@/domain/airUnits';
-import { getLoadProduct, isFixtureLoad, LOAD_CATEGORY_LABEL, LOAD_CATEGORY_ORDER, loadGroups, type LoadCategory } from '@/domain/loadCatalog';
-import { addLoad, heatLoads, loadLabel, loadSpec, removeLoad, roomLoads, sumLoads, updateLoad } from '@/domain/loads';
+import { isFixtureLoad, LOAD_CATEGORY_LABEL, LOAD_CATEGORY_ORDER, type LoadCategory } from '@/domain/loadCatalog';
+import { addLoad, heatLoads, removeLoad, sumLoads, updateLoad } from '@/domain/loads';
 import {
-  CATALOG_MIME,
   CATEGORY_LABEL,
   CATALOG,
   FAMILY_CATEGORIES,
@@ -62,18 +61,21 @@ import {
 import { buildBom, buildConstructionBom, buildConstructionSchedule, buildSchedule, projectSummary, scheduleCsv } from '@/domain/schedule';
 import { DUCT_CATALOG, DUCT_STREAMS, SERVICE_COLOR, ductPairAllowed, getDuctProduct, servicesFor, streamFor, systemsForProduct } from '@/domain/ductCatalog';
 import { DUCT_SERVICES, DUCT_SERVICE_LABEL, openPorts, type DuctDraftPoint } from '@/domain/ducts';
-import { SURFACE_FACES, SYSTEM_KINDS, WALL_FACES, type DuctService, type EditorTool, type LoadItem, type OutdoorItem, type Project, type Selection, type StoredTemplate, type WallFace } from '@/domain/types';
+import { SURFACE_FACES, SYSTEM_KINDS, WALL_FACES, type DuctService, type EditorTool, type OutdoorItem, type Project, type Selection, type StoredTemplate, type WallFace } from '@/domain/types';
 import { polygonArea } from '@/domain/wallDraw';
 import { INTERFACE_COLOR, WALL_TYPES, edgePortions, findInterface, interfaceForOpening, interfaceTargets, portionSummary, roomFill, wallColor, wallName, wallPlaceLabel, wallRoleLabel } from '@/domain/walls';
 import { outdoorSwatch } from './OutdoorMarks';
 import { DEFAULT_LAYERS, PlanView, type DropHint, type PlanLayers } from './PlanView';
-import { addOutdoor, canSurround, defaultSurroundings, duplicateOutdoor, getOutdoorProduct, OUTDOOR_CATALOG, outdoorName, removeOutdoor, updateOutdoor, type OutdoorGroup } from '@/domain/outdoor';
+import { addOutdoor, canSurround, defaultSurroundings, duplicateOutdoor, getOutdoorProduct, OUTDOOR_CATALOG, outdoorName, removeOutdoor, updateOutdoor } from '@/domain/outdoor';
 import { formatArea, formatLength, formatNumber, formatPower, lengthToM, lengthUnit, mToLength } from '@/domain/units';
 import { projectToBuildingModel, validateModel } from '@/thermonode/localAdapter';
 import { mergeAssemblies, mergeLibrary, type ConstructionAssembly, type ConstructionMaterial } from '@/domain/constructionLibrary';
 import { BoundaryPanel } from './BoundaryPanel';
-import { EquipmentIcon, categoryIcon, equipmentIconFor } from './EquipmentIcon';
-import { LoadIcon } from './LoadIcon';
+import { EquipmentIcon, categoryIcon } from './EquipmentIcon';
+import { ProductSymbol } from './unitSymbols';
+import { LoadCatalogTree, LoadsTree, SpaceCatalogTree } from './catalogTrees';
+import { DuctPicture, PackagePicture } from './itemSymbols';
+import { readExpanded, TreeNode, useExpanded, writeExpanded } from './TreeNode';
 import { Inspector } from './Inspector';
 import { LibraryPanel } from './LibraryPanel';
 import { SchedulePanel } from './SchedulePanel';
@@ -918,13 +920,6 @@ export function Studio({
         ? `${formatNumber((site.heatingDbC * 9) / 5 + 32, 0)} °F`
         : `${formatNumber(site.heatingDbC, 1)} °C`;
   const wallType = wallTypeId ? WALL_TYPES.find(item => item.id === wallTypeId) : undefined;
-  const spaceNeedle = spaceQuery.trim().toLowerCase();
-  const spaceWalls = WALL_TYPES.filter(type => `${type.label} ${type.detail}`.toLowerCase().includes(spaceNeedle));
-  const spaceOpenings = (['door', 'window'] as const).filter(kind => kind.includes(spaceNeedle));
-  const spaceFixtures = loadGroups('fixtures')
-    .map(({ group, items }) => ({ group, items: items.filter(item => `${item.name} ${group} fixture furniture`.toLowerCase().includes(spaceNeedle)) }))
-    .filter(({ items }) => items.length > 0);
-  const siteItems = (group: OutdoorGroup) => OUTDOOR_CATALOG.filter(item => item.group === group && `${item.name} ${item.hint} site`.toLowerCase().includes(spaceNeedle));
   const stepLabel = STEPS.find(item => item.id === step)?.label ?? '';
   const activeTool = (kind: ToolKind) => tool.kind === kind && !wallTypeId;
   const ductPorts = openPorts(project).map(hit => {
@@ -1146,72 +1141,42 @@ export function Studio({
                     <header className="panel-head">
                       <h3>Climate</h3>
                     </header>
-                    <button type="button" className={`space-row${selection.kind === 'site' ? ' active' : ''}`} onClick={() => select({ kind: 'site' })}>
-                      <span className="space-name">{site.station || 'Site climate'}</span>
-                      <span className="panel-meta">
-                        {siteCoolLabel && siteHeatLabel
-                          ? `Cool ${siteCoolLabel} · Heat ${siteHeatLabel}`
-                          : siteCoolLabel
-                            ? `Cool ${siteCoolLabel}`
-                            : 'Set exterior conditions'}
-                      </span>
-                    </button>
+                    <ul className="tn-tree">
+                      <TreeNode
+                        active={selection.kind === 'site'}
+                        title="Exterior design day for envelope, solar, and infiltration."
+                        onSelect={() => select({ kind: 'site' })}
+                        content={
+                          <>
+                            <strong>
+                              <span>{site.station || 'Site climate'}</span>
+                            </strong>
+                            <span className="tree-meta">
+                              {siteCoolLabel && siteHeatLabel
+                                ? `Cool ${siteCoolLabel} · Heat ${siteHeatLabel}`
+                                : siteCoolLabel
+                                  ? `Cool ${siteCoolLabel}`
+                                  : 'Set exterior conditions'}
+                            </span>
+                          </>
+                        }
+                      />
+                    </ul>
                     {siteGapsList.length > 0 ? (
                       <p className="panel-empty">Missing {siteGapsList.join(', ')}.</p>
                     ) : (
-                      <p className="panel-empty">Exterior design day for envelope, solar, and infiltration.</p>
+                      <p className="panel-note">Exterior design day for envelope, solar, and infiltration.</p>
                     )}
                   </section>
                   <section className="panel-section">
                     <header className="panel-head">
                       <h3>Loads by space</h3>
+                      <span className="panel-meta" title="Sensible and latent heat, summed over each space">{formatPower(0, project.units).split(' ')[1]} · S, L</span>
                     </header>
                     {project.rooms.length === 0 ? (
                       <p className="panel-empty">Add spaces first. Each load sits inside a space.</p>
                     ) : (
-                      <ul className="space-loads">
-                        {project.rooms.map(room => {
-                          const items = roomLoads(project, room.id);
-                          const totals = sumLoads(project, items);
-                          const heat = heatLoads(items);
-                          const fixtures = items.filter(item => !heat.includes(item));
-                          const row = (item: LoadItem) => {
-                            const product = getLoadProduct(item.loadId);
-                            return (
-                              <li key={item.id}>
-                                <button
-                                  type="button"
-                                  className={selection.kind === 'load' && selection.id === item.id ? 'active' : ''}
-                                  onClick={() => select({ kind: 'load', id: item.id })}
-                                  onContextMenu={event => {
-                                    event.preventDefault();
-                                    openMenu({ kind: 'load', id: item.id }, event.clientX, event.clientY);
-                                  }}
-                                >
-                                  {product ? <LoadIcon category={product.category} /> : <i className="load-dot" />}
-                                  <span>{loadLabel(item, product)}</span>
-                                  {item.override && <span className="pick-tag">{item.override.source === 'manufacturer' ? 'Mfr' : 'Manual'}</span>}
-                                </button>
-                              </li>
-                            );
-                          };
-                          return (
-                            <li key={room.id}>
-                              <button type="button" className={`space-row${selection.kind === 'room' && selection.id === room.id ? ' active' : ''}`} onClick={() => select({ kind: 'room', id: room.id })}>
-                                <span className="space-name">{room.name || 'Space'}</span>
-                                <span className="panel-meta">{totals.count ? `${formatPower(totals.sensibleW, project.units)} S · ${formatPower(totals.latentW, project.units)} L` : 'No loads'}</span>
-                              </button>
-                              {heat.length > 0 && <ul className="load-rows">{heat.map(row)}</ul>}
-                              {fixtures.length > 0 && (
-                                <details className="load-fixtures" open={fixtures.some(item => selection.kind === 'load' && selection.id === item.id) || undefined}>
-                                  <summary>Fixtures and furniture · {fixtures.length}</summary>
-                                  <ul className="load-rows">{fixtures.map(row)}</ul>
-                                </details>
-                              )}
-                            </li>
-                          );
-                        })}
-                      </ul>
+                      <LoadsTree project={project} selection={selection} onSelect={select} onContextMenu={openMenu} />
                     )}
                   </section>
                 </>
@@ -1405,77 +1370,7 @@ export function Studio({
                     <h3>Construction, fixtures and site</h3>
                   </header>
                   <input className="panel-search" placeholder="Search construction, fixtures and site" aria-label="Search construction, fixtures and site" value={spaceQuery} onChange={event => setSpaceQuery(event.target.value)} />
-                  {spaceWalls.length > 0 && (
-                    <div className="load-group">
-                      <p className="load-group-title">Walls</p>
-                      <ul className="pick-list">
-                        {spaceWalls.map(type => (
-                          <li key={type.id}>
-                            <CatalogDragRow token={catalogToken({ kind: 'wall', id: type.id })} title={type.detail}>
-                              <i className="pick-swatch" style={{ background: ink(wallColor(type.assemblyId)) }} />
-                              <span>{type.label}</span>
-                            </CatalogDragRow>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                  {spaceOpenings.length > 0 && (
-                    <div className="load-group">
-                      <p className="load-group-title">Openings</p>
-                      <ul className="pick-list">
-                        {spaceOpenings.map(kind => (
-                          <li key={kind}>
-                            <CatalogDragRow token={catalogToken({ kind: 'opening', opening: kind })}>
-                              <DrawIcon kind={kind} />
-                              <span>{kind === 'door' ? 'Door' : 'Window'}</span>
-                            </CatalogDragRow>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                  {spaceWalls.length + spaceOpenings.length > 0 && <p className="panel-note">Drag a wall type, door, or window onto a wall.</p>}
-                  {spaceFixtures.map(({ group, items }) => (
-                    <div key={group} className="load-group">
-                      <p className="load-group-title">{group}</p>
-                      <ul className="pick-list">
-                        {items.map(item => (
-                          <li key={item.id}>
-                            <CatalogDragRow token={catalogToken({ kind: 'load', id: item.id })} title={`${item.name}. ${item.note}`}>
-                              <LoadIcon category={item.category} />
-                              <span>{item.name}</span>
-                            </CatalogDragRow>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  ))}
-                  {spaceFixtures.length > 0 && <p className="panel-note">Drag fixtures and furniture into a space. They have no heat gain, and toilets, sinks and shelves turn their backs to a wall they are dropped beside. Sizes are planning assumptions.</p>}
-                  {(['area', 'object'] as const).map(group =>
-                    siteItems(group).length === 0 ? null : (
-                      <div key={group} className="load-group">
-                        <p className="load-group-title">{group === 'area' ? 'Site areas' : 'Site objects'}</p>
-                        <ul className="pick-list">
-                          {siteItems(group).map(item => (
-                            <li key={item.id}>
-                              <CatalogDragRow
-                                token={catalogToken({ kind: 'outdoor', id: item.id })}
-                                title={item.form === 'area' ? `${item.hint}. Drag it in, or click it and draw on the plan.` : `${item.hint}. Drag it in, or click it and click where it goes.`}
-                                active={tool.kind === 'outdoor' && tool.outdoorId === item.id}
-                                onPick={() => armOutdoor(item.id)}
-                              >
-                                <i className={`pick-swatch${item.form === 'round' ? ' is-round' : ''}`} style={{ background: outdoorSwatch(item.id) }} />
-                                <span>{item.name}</span>
-                              </CatalogDragRow>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    ),
-                  )}
-                  {spaceWalls.length + spaceOpenings.length + spaceFixtures.length + siteItems('area').length + siteItems('object').length === 0 && <p className="panel-empty">Nothing matches.</p>}
-                  {siteItems('area').length + siteItems('object').length > 0 && <p className="panel-note">Site sizes and heights are planning assumptions.</p>}
+                  <SpaceCatalogTree query={spaceQuery} tool={tool} onArmOutdoor={armOutdoor} />
                 </section>
               )}
               {sidePanel === 'catalog' && step === 'loads' && (
@@ -1491,8 +1386,8 @@ export function Studio({
                       </button>
                     ))}
                   </div>
-                  <LoadCatalogList query={loadQuery} category={loadCategory} units={project.units} />
-                  <p className="panel-note">Drag a load into a space. Defaults are from ASHRAE Handbook—Fundamentals 2025, Ch. 18.</p>
+                  <LoadCatalogTree query={loadQuery} category={loadCategory} units={project.units} />
+                  <p className="panel-note">Drag a load into a space. The heat beside each is sensible and latent together. Defaults are from ASHRAE Handbook—Fundamentals 2025, Ch. 18.</p>
                 </section>
               )}
               {sidePanel === 'catalog' && step === 'systems' && (
@@ -1891,103 +1786,6 @@ export function Studio({
 
 const TREE_CATALOG_KEY = 'hvac-tree-catalog';
 
-function readExpanded(storageKey: string): Set<string> {
-  try {
-    const raw = window.localStorage.getItem(storageKey);
-    if (!raw) return new Set();
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return new Set();
-    return new Set(parsed.filter((item): item is string => typeof item === 'string'));
-  } catch {
-    return new Set();
-  }
-}
-
-function writeExpanded(storageKey: string, keys: Set<string>) {
-  try {
-    window.localStorage.setItem(storageKey, JSON.stringify([...keys]));
-  } catch {
-    /* storage unavailable */
-  }
-}
-
-function TreeNode({
-  active = false,
-  collapsed,
-  title,
-  toggleLabel,
-  onToggle,
-  onSelect,
-  onMenu,
-  dragId,
-  content,
-  children,
-}: {
-  active?: boolean;
-  collapsed?: boolean;
-  title?: string;
-  toggleLabel?: string;
-  onToggle?: () => void;
-  onSelect: () => void;
-  onMenu?: (event: ReactMouseEvent) => void;
-  dragId?: string;
-  content: ReactNode;
-  children?: ReactNode;
-}) {
-  const dragged = useRef(false);
-  return (
-    <li>
-      <div className={`tree-row${onToggle ? ' branch' : ''}${active ? ' active' : ''}`}>
-        {onToggle ? (
-          <button type="button" className="tree-exp" aria-expanded={!collapsed} aria-label={toggleLabel} onClick={event => { event.stopPropagation(); onToggle(); }}>
-            {collapsed ? '+' : '−'}
-          </button>
-        ) : (
-          <span className="tree-exp leaf" aria-hidden="true" />
-        )}
-        <div
-          role="button"
-          tabIndex={0}
-          className={`tree-item${dragId ? ' draggable' : ''}`}
-          title={title}
-          draggable={dragId != null}
-          onDragStart={event => {
-            if (!dragId) return;
-            dragged.current = true;
-            event.dataTransfer.setData(CATALOG_MIME, dragId);
-            event.dataTransfer.effectAllowed = 'copy';
-            setActiveCatalogDrag(dragId);
-          }}
-          onDragEnd={() => {
-            setActiveCatalogDrag(null);
-            window.setTimeout(() => {
-              dragged.current = false;
-            }, 50);
-          }}
-          onClick={event => {
-            if (dragged.current) return;
-            if (event.button !== 0) return;
-            onSelect();
-          }}
-          onKeyDown={event => {
-            if (event.key !== 'Enter' && event.key !== ' ') return;
-            event.preventDefault();
-            onSelect();
-          }}
-          onContextMenu={event => {
-            event.preventDefault();
-            event.stopPropagation();
-            onMenu?.(event);
-          }}
-        >
-          {content}
-        </div>
-      </div>
-      {onToggle && !collapsed ? <ul>{children}</ul> : null}
-    </li>
-  );
-}
-
 function CatalogTree({
   query,
   family,
@@ -2007,16 +1805,15 @@ function CatalogTree({
   onArm: (catalogId: string) => void;
   onArmDuct: (catalogId: string) => void;
 }) {
-  const [expanded, setExpanded] = useState<Set<string>>(() => readExpanded(TREE_CATALOG_KEY));
-  const closed = (key: string) => !expanded.has(key);
-  const toggle = (key: string) =>
-    setExpanded(current => {
-      const next = new Set(current);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      writeExpanded(TREE_CATALOG_KEY, next);
-      return next;
-    });
+  const tree = useExpanded(TREE_CATALOG_KEY);
+  const { toggle, open } = tree;
+  // Picking a family opens it and its groups, and a search opens everything it finds.
+  const searching = query.trim() !== '';
+  const closed = (key: string) => !searching && tree.closed(key);
+  useEffect(() => {
+    if (family !== 'all' && family !== 'ducts') open([family, ...FAMILY_CATEGORIES[family]]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [family]);
   const needle = query.trim().toLowerCase();
   const families = ductsOnly ? [] : FAMILY_ORDER.filter(item => family === 'all' || item === family);
   const ductNeedle = query.trim().toLowerCase();
@@ -2034,7 +1831,7 @@ function CatalogTree({
             dragId={catalogToken({ kind: 'duct', id: product.id })}
             title={`${product.name} — ${product.manufacturer}`}
             onSelect={() => onArmDuct(product.id)}
-            content={<><span className="tree-label">{product.name}</span><span className="tree-meta">{product.manufacturer}</span></>}
+            content={<><DuctPicture product={product} /><span className="tree-label">{product.name}</span><span className="tree-meta">{product.manufacturer}</span></>}
           />
         ))}
       </ul>
@@ -2069,7 +1866,7 @@ function CatalogTree({
                     dragId={catalogToken({ kind: 'package', id: item.id })}
                     title={`${item.description}\n${packageSummary(item)}`}
                     onSelect={() => {}}
-                    content={<><span className="tree-label">{item.name}</span><span className="tree-meta">Drag onto plan</span></>}
+                    content={<><PackagePicture item={item} /><span className="tree-label">{item.name}</span></>}
                   />
                 ))}
               </TreeNode>
@@ -2093,7 +1890,7 @@ function CatalogTree({
               dragId={catalogToken({ kind: 'duct', id: product.id })}
               title={product.model}
               onSelect={() => onArmDuct(product.id)}
-              content={<><span className="tree-label">{product.name}</span><span className="tree-meta">{product.manufacturer}</span></>}
+              content={<><DuctPicture product={product} /><span className="tree-label">{product.name}</span><span className="tree-meta">{product.manufacturer}</span></>}
             />
           ))}
         </TreeNode>
@@ -2155,7 +1952,7 @@ function CatalogTree({
                       onSelect={() => onArm(product.id)}
                       content={
                         <>
-                          <EquipmentIcon name={equipmentIconFor(product)} />
+                          <ProductSymbol product={product} />
                           <span className="tree-label">{product.name}</span>
                           {spec ? <span className="tree-meta">{spec}</span> : null}
                         </>
@@ -2481,7 +2278,7 @@ function ProjectTree({
                       onMenu={event => onContextMenu({ kind: 'equipment', id: item.id }, event.clientX, event.clientY)}
                       content={
                         <>
-                          {product ? <EquipmentIcon name={equipmentIconFor(product)} /> : null}
+                          {product ? <ProductSymbol product={product} item={item} w={24} h={18} /> : null}
                           <span className="tree-label">{equipmentTag(item)}</span>
                           <span className="tree-kind">{tagKind(product).kind}</span>
                           {item.quantity > 1 && <span className="tree-meta">× {item.quantity}</span>}
@@ -2509,7 +2306,7 @@ function ProjectTree({
         onMenu={target ? event => onContextMenu(target, event.clientX, event.clientY) : undefined}
         content={
           <>
-            {node.productId ? <EquipmentIcon name={equipmentIconFor(getProduct(node.productId)!)} /> : null}
+            {node.productId ? <ProductSymbol product={getProduct(node.productId)!} w={24} h={18} /> : null}
             {node.service ? <i className="tree-air" style={{ background: ink(SERVICE_COLOR[node.service]) }} aria-hidden="true" /> : null}
             {depth === 0 ? <strong>{label}</strong> : label}
             {node.kind ? <span className="tree-kind">{node.kind}</span> : null}
@@ -2886,89 +2683,6 @@ function LayersMenu({
 }
 
 /** A catalogue row to drag onto the plan. With `onPick`, a click arms it as a tool instead. */
-function CatalogDragRow({ token, title, active, onPick, children }: { token: string; title?: string; active?: boolean; onPick?: () => void; children: ReactNode }) {
-  const dragged = useRef(false);
-  return (
-    <button
-      type="button"
-      draggable
-      className={active ? 'active' : undefined}
-      aria-pressed={onPick ? !!active : undefined}
-      title={title ?? 'Drag onto the plan'}
-      onDragStart={event => {
-        dragged.current = true;
-        event.dataTransfer.setData(CATALOG_MIME, token);
-        event.dataTransfer.effectAllowed = 'copy';
-        setActiveCatalogDrag(token);
-      }}
-      onDragEnd={() => {
-        setActiveCatalogDrag(null);
-        window.setTimeout(() => {
-          dragged.current = false;
-        }, 50);
-      }}
-      onClick={event => {
-        if (dragged.current) event.preventDefault();
-        else onPick?.();
-      }}
-    >
-      {children}
-    </button>
-  );
-}
-
-function LoadCatalogList({
-  query,
-  category,
-  units,
-}: {
-  query: string;
-  category: LoadCategory | 'all';
-  units: Project['units'];
-}) {
-  const needle = query.trim().toLowerCase();
-  const categories = category === 'all' ? LOAD_CATEGORY_ORDER : [category];
-  const sections = categories
-    .map(id => ({
-      id,
-      groups: loadGroups(id)
-        .map(group => ({ ...group, items: group.items.filter(item => !needle || `${item.name} ${item.group}`.toLowerCase().includes(needle)) }))
-        .filter(group => group.items.length > 0),
-    }))
-    .filter(section => section.groups.length > 0);
-  if (sections.length === 0) return <p className="panel-empty">No loads match.</p>;
-  return (
-    <div className="load-catalog">
-      {sections.map(section => (
-        <section key={section.id}>
-          {category === 'all' && (
-            <h4 className="load-cat">
-              <LoadIcon category={section.id} />
-              {LOAD_CATEGORY_LABEL[section.id]}
-            </h4>
-          )}
-          {section.groups.map(group => (
-            <div key={group.group} className="load-group">
-              <p className="load-group-title">{group.group}</p>
-              <ul className="pick-list">
-                {group.items.map(item => (
-                  <li key={item.id}>
-                    <CatalogDragRow token={catalogToken({ kind: 'load', id: item.id })} title={`${item.name}. ${loadSpec(item, units)}. ${item.source}`}>
-                      <LoadIcon category={item.category} />
-                      <span>{item.name}</span>
-                      <span className="pick-meta">{loadSpec(item, units)}</span>
-                    </CatalogDragRow>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </section>
-      ))}
-    </div>
-  );
-}
-
 function DuctBar({
   project,
   tool,

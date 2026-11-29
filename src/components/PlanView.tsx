@@ -9,7 +9,8 @@ import { ductCrossings, ductFlows, ductSizeLabel, ductViewOf, endRise, equipment
 import { isUnit, SECTION_TAG, sectionSummary, unitFlows } from '@/domain/airUnits';
 import { PORT_ROLE_LABEL, UNIT_STREAM_LABEL, unitLayout, type UnitComponent, type UnitLayout, type UnitStream } from '@/domain/unitNetwork';
 import { LOOP_FLUID_LABEL, SENSOR_LABEL, VALVE_LABEL } from '@/domain/controls';
-import { AxialFan, CentrifugalFan, CondenserSection, ControlDamper, DuctCoil, DuctFilter, HeatExchanger, Humidifier, InstrumentBubble, MixingPlenum, PlanSymbol, Valve, type PlanSymbolKind } from './hvacSymbols';
+import { AxialFan, CentrifugalFan, CondenserSection, ControlDamper, DuctCoil, DuctFilter, HeatExchanger, Humidifier, InstrumentBubble, MixingPlenum, PlanSymbol, Valve } from './hvacSymbols';
+import { leastSymbolPx, terminalSymbol, UnitSymbol } from './unitSymbols';
 import type { ControlPoint, DuctRun, DuctService, DuctShape, EditorTool, LoadItem, LoadLights, Opening, OutdoorItem, PlacedEquipment, PlantLoop, Project, Room, Selection, UnitSection, WallFace, WallRun } from '@/domain/types';
 import { getLoadProduct, isFixtureLoad, LOAD_CATEGORY_COLOR } from '@/domain/loadCatalog';
 import { LoadSymbol } from './LoadIcon';
@@ -2606,24 +2607,6 @@ function ClearanceDimensions({
   );
 }
 
-/**
- * Plan symbol inside an item's outline (ASHRAE 134 / plan conventions). Units, hoods, and plant are drawn as their
- * true-size outline with a tag, which is how plans show them; they open into a diagram when zoomed in.
- */
-function planSymbolFor(product: ReturnType<typeof getProduct>): PlanSymbolKind {
-  if (!product) return 'none';
-  if (product.category === 'air-terminal') {
-    if (isTransferGrille(product.id)) return 'none';
-    if (product.id.startsWith('diff')) return 'supply-outlet';
-    if (product.id.startsWith('grille-ret')) return 'return-inlet';
-    if (product.id.startsWith('grille')) return 'exhaust-inlet';
-    if (product.id.startsWith('louver')) return 'louver';
-    return 'roof-hood';
-  }
-  if (product.category === 'exhaust-fan' || product.category === 'bathroom-exhaust') return /inline|mixed-flow|propeller/i.test(product.name) ? 'axial-fan' : 'centrifugal-fan';
-  return 'none';
-}
-
 function equipmentLabel(catalogId: string): { name: string; roof: boolean } {
   const product = getProduct(catalogId);
   const roof = product?.mount === 'roof';
@@ -3039,7 +3022,10 @@ function EquipmentMark({
   const stroke = size.stated ? color ?? MARK_COLOR.equipment : '#c4a574';
   const fill = active ? SELECT_FILL : size.stated ? 'rgba(31,78,95,0.12)' : 'rgba(196,165,116,0.18)';
   const chipH = systemName ? fontM * 1.7 : fontM * 0.95;
-  const planSymbol = planSymbolFor(product);
+  // The tag stands off the long way of its text when the item is turned, so it never lies over the outline.
+  const turned = Math.abs(Math.sin((item.yawDeg * Math.PI) / 180));
+  const tagReach = (chipH / 2) * (1 - turned) + ((label.length * fontM * 0.62 * textScale * 0.6) / 2 + fontM * 0.15) * turned;
+  const planSymbol = terminalSymbol(product);
   const layout = isUnit(product) ? unitLayout(item, length, width) : null;
   const open = !!layout && layout.components.length > 0 && (internals || (autoOpen && length * pxPerM >= UNIT_DETAIL_PX));
   const showSymbol = !open && planSymbol !== 'none' && Math.min(length, width) >= fontM * 0.5;
@@ -3144,10 +3130,15 @@ function EquipmentMark({
               detail={null}
             />
           ))}
+      {!open && planSymbol === 'none' && (
+        <g transform={`translate(${item.xM} ${item.yM})`}>
+          <UnitSymbol item={item} L={length} W={width} px={pxPerM} color={active ? SELECT : stroke} yaw={item.yawDeg} />
+        </g>
+      )}
       {showSymbol && (
         <PlanSymbol kind={planSymbol} x0={item.xM - length / 2} x1={item.xM + length / 2} y0={item.yM - width / 2} y1={item.yM + width / 2} color={ink(active ? SELECT : stroke)} />
       )}
-      <g transform={`translate(${item.xM} ${isTransferGrille(item.catalogId) ? item.yM - chipH / 2 - fontM * 1.15 : item.yM + width / 2 + chipH / 2 + fontM * 0.1}) rotate(${-item.yawDeg}) scale(1,-1)`} pointerEvents="none">
+      <g transform={`translate(${item.xM} ${isTransferGrille(item.catalogId) ? item.yM - chipH / 2 - fontM * 1.15 : item.yM + Math.max(width, leastSymbolPx(product) / pxPerM) / 2 + tagReach + fontM * 0.1}) rotate(${-item.yawDeg}) scale(1,-1)`} pointerEvents="none">
         <text data-label={active ? LABEL_ACTIVE : LABEL_PRIORITY.equipment} textAnchor="middle" dominantBaseline="middle" y={systemName ? -chipH * 0.18 : 0} fontSize={fontM * 0.62 * textScale} fill={ink(active ? SELECT : stroke)}>
           {label}
         </text>

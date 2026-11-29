@@ -14,7 +14,7 @@ import { unitLayout } from './unitNetwork';
 
 export type V3 = [number, number, number];
 
-/** What a part is made of. The colour and finish in each theme are in SCENE_LOOK (Viewport.tsx). */
+/** What a part is made of. The colour and finish in each theme are in SCENE_LOOK (sceneLook.ts). */
 export type UnitMaterial =
   | 'cabinet' // painted steel casing
   | 'panel' // doors and access panels, a shade lighter
