@@ -11,11 +11,11 @@ import { equipmentSizeM, getProduct } from './catalog';
 import { SERVICE_COLOR } from './ductCatalog';
 import { doorArc, doorHinge, doorSwingSide } from './doorSwing';
 import { ductFlows, ductSizeLabel, ductViewOf, endRise, portWorld } from './ducts';
-import { getLoadProduct, LOAD_CATEGORY_COLOR } from './loadCatalog';
-import { loadLabel, loadPlanSize } from './loads';
+import { addLoads } from './loadScene';
 import type { DuctService, Project, Room, Selection, WallFace } from './types';
 import { formatArea, formatFlow } from './units';
 import { equipmentTag } from './tags';
+import { unitModel, type UnitModel } from './unitModels';
 import { fade, ink } from './theme';
 import { LABEL_PRIORITY } from './viewRules';
 import { outlineCentroid, polygonArea, runGeom, solidSpans, WALL_THICK_M } from './wallDraw';
@@ -62,6 +62,8 @@ interface PieceBase {
   edges?: boolean;
   /** Painted marks (flow chevrons): flat colour, no lighting or shadow. */
   unlit?: boolean;
+  /** Casts no sun shadow (light fixtures). */
+  noShadow?: boolean;
 }
 
 export type ScenePiece =
@@ -72,7 +74,20 @@ export type ScenePiece =
   | (PieceBase & { shape: 'ball'; at: Vec3; radius: number })
   | (PieceBase & { shape: 'cone'; at: Vec3; toward: Vec3; radius: number; length: number })
   | (PieceBase & { shape: 'puck'; at: Vec3; radius: number; height: number })
-  | (PieceBase & { shape: 'chevron'; at: Vec3; yaw: number; width: number; length: number });
+  | (PieceBase & { shape: 'chevron'; at: Vec3; yaw: number; width: number; length: number })
+  /**
+   * Equipment or a load drawn part by part (`unitModels.ts`, `loadModels.ts`). `at` is the centre of its underside.
+   * With `copies`, the same model stands at each of them instead (people, chairs, lights).
+   */
+  | (PieceBase & { shape: 'model'; at: Vec3; yaw: number; model: UnitModel; copies?: { at: Vec3; yaw: number }[] });
+
+/** The plain box an item fills, for the clash check. It stays the same however the item is drawn. */
+export interface SolidBox {
+  equipmentId: string;
+  center: Vec3;
+  size: Vec3;
+  yaw: number;
+}
 
 export interface SceneLabel {
   key: string;
@@ -91,6 +106,8 @@ export interface SceneLabel {
 export interface Scene3D {
   pieces: ScenePiece[];
   labels: SceneLabel[];
+  /** Equipment envelopes, for the clash check. */
+  solids: SolidBox[];
   /** Air types drawn, for the air key. */
   services: DuctService[];
   /** Bounding box of the rooms (or a default), for camera poses. */
@@ -410,7 +427,7 @@ function hangingTerminals(project: Project): Map<string, Hang> {
   return hangs;
 }
 
-function addEquipment(pieces: ScenePiece[], labels: SceneLabel[], project: Project, hangs: Map<string, Hang>): void {
+function addEquipment(pieces: ScenePiece[], labels: SceneLabel[], solids: SolidBox[], project: Project, hangs: Map<string, Hang>): void {
   const ducted = new Set<string>();
   // Each ducted connection of a rooftop item: where its riser enters the underside, and the duct's reach.
   const entries = new Map<string, { at: { x: number; y: number }; reach: number }>();
@@ -439,14 +456,22 @@ function addEquipment(pieces: ScenePiece[], labels: SceneLabel[], project: Proje
     const top = bottom + size.heightM;
     const yaw = (item.yawDeg * Math.PI) / 180;
     const base = { category: terminal ? ('terminals' as const) : ('equipment' as const), yaw, color, systemId: item.systemId, pick };
-    if (terminal && product?.mount === 'ceiling') {
+    const solid = (center: Vec3, box: Vec3) => solids.push({ equipmentId: item.id, center, size: box, yaw });
+    const model = unitModel(item);
+    if (model) {
+      pieces.push({ ...base, key: `eq:${item.id}`, shape: 'model', at: [item.xM, item.yM, bottom], model });
+      solid([item.xM, item.yM, bottom + size.heightM / 2], [size.lengthM, size.widthM, size.heightM]);
+    } else if (terminal && product?.mount === 'ceiling') {
       // A ceiling diffuser or grille: a face plate with a plenum box above it, and a darker core on its face.
       const plate = Math.min(0.04, size.heightM * 0.3);
       pieces.push({ ...base, key: `eq:${item.id}`, shape: 'box', center: [item.xM, item.yM, bottom + plate / 2], size: [size.lengthM, size.widthM, plate], edges: true });
       pieces.push({ ...base, key: `eq:${item.id}:body`, shape: 'box', center: [item.xM, item.yM, bottom + plate + (size.heightM - plate) / 2], size: [size.lengthM * 0.76, size.widthM * 0.76, size.heightM - plate], edges: true });
       pieces.push({ ...base, key: `eq:${item.id}:core`, shape: 'box', center: [item.xM, item.yM, bottom - 0.003], size: [size.lengthM * 0.56, size.widthM * 0.56, 0.006], color: fade(color, 0.45), unlit: true });
+      solid([item.xM, item.yM, bottom + plate / 2], [size.lengthM, size.widthM, plate]);
+      solid([item.xM, item.yM, bottom + plate + (size.heightM - plate) / 2], [size.lengthM * 0.76, size.widthM * 0.76, size.heightM - plate]);
     } else {
       pieces.push({ ...base, key: `eq:${item.id}`, shape: 'box', center: [item.xM, item.yM, bottom + size.heightM / 2], size: [size.lengthM, size.widthM, size.heightM], edges: true });
+      solid([item.xM, item.yM, bottom + size.heightM / 2], [size.lengthM, size.widthM, size.heightM]);
     }
     if (hang) {
       // The neck: from the top of the terminal up into the duct, part of the duct run.
@@ -490,6 +515,7 @@ function addEquipment(pieces: ScenePiece[], labels: SceneLabel[], project: Proje
           systemId: item.systemId,
           pick,
         });
+        solid([at.x, at.y, stubZ], [side, side, stubH]);
       }
     }
 
@@ -663,37 +689,18 @@ function addDucts(pieces: ScenePiece[], labels: SceneLabel[], project: Project, 
   }
 }
 
-function addLoads(pieces: ScenePiece[], labels: SceneLabel[], project: Project): void {
-  const rooms = new Map(project.rooms.map(room => [room.id, room]));
-  for (const item of project.loads ?? []) {
-    const product = getLoadProduct(item.loadId);
-    const color = product ? LOAD_CATEGORY_COLOR[product.category] : '#7a7f85';
-    const floor = (item.roomId ? rooms.get(item.roomId)?.zM : undefined) ?? 0;
-    const size = loadPlanSize(item);
-    const pick: Selection = { kind: 'load', id: item.id };
-    let top = floor + 0.08;
-    if (size) {
-      const height = size.heightM ?? 0.9;
-      top = floor + height;
-      pieces.push({ key: `load:${item.id}`, category: 'loads', shape: 'box', center: [item.xM, item.yM, floor + SLAB_M + height / 2], size: [size.lengthM, size.widthM, height], yaw: (item.yawDeg * Math.PI) / 180, color, fill: true, edges: true, pick });
-    } else {
-      pieces.push({ key: `load:${item.id}`, category: 'loads', shape: 'puck', at: [item.xM, item.yM, floor + SLAB_M + 0.04], radius: 0.3, height: 0.08, color, pick });
-    }
-    labels.push({ key: `load:${item.id}:label`, category: 'loads', text: loadLabel(item, product), at: [item.xM, item.yM, top + 0.3], priority: LABEL_PRIORITY.load, detailOnly: true, pick });
-  }
-}
-
 /** Everything the 3D view draws for a project. */
 export function buildScene(project: Project): Scene3D {
   const pieces: ScenePiece[] = [];
   const labels: SceneLabel[] = [];
+  const solids: SolidBox[] = [];
   const services = new Set<DuctService>();
   for (const room of project.rooms) addRoom(pieces, labels, project, room);
   addDrawnWalls(pieces, project);
   const hangs = hangingTerminals(project);
-  addEquipment(pieces, labels, project, hangs);
+  addEquipment(pieces, labels, solids, project, hangs);
   addDucts(pieces, labels, project, services, hangs);
-  addLoads(pieces, labels, project);
+  addLoads(pieces, labels, project, SLAB_M);
   const min: Vec3 = [Infinity, Infinity, Infinity];
   const max: Vec3 = [-Infinity, -Infinity, -Infinity];
   for (const room of project.rooms) {
@@ -708,7 +715,7 @@ export function buildScene(project: Project): Scene3D {
     max[2] = Math.max(max[2], room.zM + room.heightM);
   }
   const bounds = Number.isFinite(min[0]) ? { min, max } : { min: [0, 0, 0] as Vec3, max: [8, 8, 3] as Vec3 };
-  return { pieces, labels, services: [...services], bounds };
+  return { pieces, labels, solids, services: [...services], bounds };
 }
 
 /** Does a piece belong to the selection, so it is highlighted? A selected room lights up its surfaces and openings. */

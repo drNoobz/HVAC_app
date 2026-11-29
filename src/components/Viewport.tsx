@@ -7,8 +7,9 @@
  */
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Grid, OrbitControls } from '@react-three/drei';
-import { memo, useEffect, useMemo, useRef, type MutableRefObject } from 'react';
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, type MutableRefObject, type ReactNode } from 'react';
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { CATALOG_MIME } from '@/domain/catalog';
 import { parseCatalogDrag } from '@/domain/catalogDrag';
@@ -20,9 +21,11 @@ import { ink, PLAN_COLOR, useTheme, wash, type Theme } from '@/domain/theme';
 import type { DuctService, EditorTool, Project, Selection } from '@/domain/types';
 import { categoryOpacity, GHOST_OPACITY, type LayerSwitches, type View3DSettings } from '@/domain/view3d';
 import type { DuctClash } from '@/domain/clashes';
+import type { UnitMaterial } from '@/domain/unitModels';
 import { LABEL_ACTIVE } from '@/domain/viewRules';
 import { MARK_COLOR, northDegrees, snapDrawnRect, snapPointToWalls } from '@/domain/walls';
 import { AIR_KEY_LABEL, AIR_KEY_ORDER, AirKey, NorthGlyph, type AirKeyEntry } from './PlanView';
+import { unitGeometry } from './unitGeometry';
 
 const SNAP_M = 0.05;
 const MIN_DRAW_M = 0.4;
@@ -52,13 +55,116 @@ export interface ViewportProps {
   onContextMenu: (selection: Selection, x: number, y: number) => void;
 }
 
+interface Finish {
+  color: number;
+  roughness: number;
+  metalness: number;
+  /** Lights and hot things shine in their own colour by this much. */
+  glow?: number;
+  /** See-through materials (glass). */
+  opacity?: number;
+}
+
+interface SceneLook {
+  background: number;
+  sky: number;
+  groundLight: number;
+  light: number;
+  sun: number;
+  fill: number;
+  gridMajor: number;
+  gridMinor: number;
+  edge: number;
+  selectEdge: number;
+  /** How strongly units mirror a soft studio around them, so metal reads as metal. */
+  reflection: number;
+  /** What equipment is made of. 'air' parts take the item's own air colour instead. */
+  finishes: Record<Exclude<UnitMaterial, 'air'>, Finish>;
+}
+
+const finish = (color: number, roughness: number, metalness: number): Finish => ({ color, roughness, metalness });
+
 /**
- * Sky, light, grid and edges for each theme. Data colours (rooms, walls, air, equipment, loads) are not here: they come
- * from the plan's colours through ink() / wash() and sceneColor(), so they match the plan in both themes.
+ * Sky, light, grid, edges and equipment finishes for each theme. Data colours (rooms, walls, air, loads) are not here:
+ * they come from the plan's colours through ink() / wash() and sceneColor(), so they match the plan in both themes.
  */
-const SCENE_LOOK: Record<Theme, { background: number; sky: number; groundLight: number; light: number; sun: number; fill: number; gridMajor: number; gridMinor: number; edge: number; selectEdge: number }> = {
-  light: { background: 0xd7e1e8, sky: 0xf7fafc, groundLight: 0xc5d0d6, light: 1.0, sun: 1.15, fill: 0.3, gridMajor: 0x8aa0ae, gridMinor: 0xbfcbd3, edge: 0x5c6d78, selectEdge: 0xd9843f },
-  dark: { background: 0x0c1115, sky: 0xdde6ee, groundLight: 0x33404b, light: 0.95, sun: 1.05, fill: 0.25, gridMajor: 0x3b4a55, gridMinor: 0x222c34, edge: 0x8796a1, selectEdge: 0xd9843f },
+const SCENE_LOOK: Record<Theme, SceneLook> = {
+  light: {
+    background: 0xd7e1e8, sky: 0xf7fafc, groundLight: 0xc5d0d6, light: 1.0, sun: 1.15, fill: 0.3, gridMajor: 0x8aa0ae, gridMinor: 0xbfcbd3, edge: 0x5c6d78, selectEdge: 0xd9843f,
+    reflection: 0.5,
+    finishes: {
+      cabinet: finish(0xa8a79c, 0.5, 0.1),
+      panel: finish(0xb3b2a8, 0.48, 0.1),
+      base: finish(0x6b7074, 0.55, 0.35),
+      galvanized: finish(0xa2a9ad, 0.5, 0.35),
+      stainless: finish(0xb2b8bb, 0.4, 0.5),
+      aluminum: finish(0xb0b6ba, 0.42, 0.4),
+      coil: finish(0x5d6468, 0.6, 0.4),
+      dark: finish(0x24292c, 0.85, 0.1),
+      motor: finish(0x3c4347, 0.5, 0.35),
+      white: finish(0xd0d3d3, 0.45, 0),
+      charcoal: finish(0x41474c, 0.45, 0.25),
+      copper: finish(0xb06a3c, 0.32, 0.7),
+      gas: finish(0xc79a2c, 0.5, 0.15),
+      screen: finish(0x2d6f8a, 0.15, 0.2),
+      iron: finish(0x2b2d2f, 0.6, 0.3),
+      glass: { ...finish(0xa9c6cf, 0.08, 0.1), opacity: 0.28 },
+      glow: { ...finish(0xd9581f, 0.6, 0), glow: 0.55 },
+      flame: { ...finish(0x3d7fe0, 0.6, 0), glow: 0.7 },
+      lamp: { ...finish(0xfff3d6, 0.6, 0), glow: 0.6 },
+      wood: finish(0x8f6a45, 0.65, 0),
+      food: finish(0xb98038, 0.75, 0),
+      greens: finish(0x5f8a45, 0.8, 0),
+      knob: finish(0xa83a30, 0.45, 0.05),
+      linen: finish(0xd8d6cf, 0.85, 0),
+      sand: finish(0xb7a27e, 0.85, 0),
+      slate: finish(0x444c57, 0.85, 0),
+      brick: finish(0x93493a, 0.85, 0),
+      denim: finish(0x3f5574, 0.85, 0),
+      skinA: finish(0xdcae8c, 0.7, 0),
+      skinB: finish(0xa8744f, 0.7, 0),
+      skinC: finish(0x6d4630, 0.7, 0),
+      hair: finish(0x33271f, 0.8, 0),
+    },
+  },
+  dark: {
+    background: 0x0c1115, sky: 0xdde6ee, groundLight: 0x33404b, light: 0.95, sun: 1.05, fill: 0.25, gridMajor: 0x3b4a55, gridMinor: 0x222c34, edge: 0x8796a1, selectEdge: 0xd9843f,
+    reflection: 0.4,
+    finishes: {
+      cabinet: finish(0x95958d, 0.5, 0.1),
+      panel: finish(0xa2a299, 0.48, 0.1),
+      base: finish(0x565c61, 0.55, 0.35),
+      galvanized: finish(0x8b9398, 0.5, 0.35),
+      stainless: finish(0x9ea5a9, 0.4, 0.5),
+      aluminum: finish(0xa5acb0, 0.42, 0.4),
+      coil: finish(0x484f54, 0.6, 0.4),
+      dark: finish(0x15191c, 0.85, 0.1),
+      motor: finish(0x33393d, 0.5, 0.35),
+      white: finish(0xb4b9ba, 0.45, 0),
+      charcoal: finish(0x3f464b, 0.45, 0.25),
+      copper: finish(0xa9683f, 0.32, 0.7),
+      gas: finish(0xb58c2a, 0.5, 0.15),
+      screen: finish(0x3383a3, 0.15, 0.2),
+      iron: finish(0x26292b, 0.6, 0.3),
+      glass: { ...finish(0x8fb0ba, 0.08, 0.1), opacity: 0.28 },
+      glow: { ...finish(0xd0591f, 0.6, 0), glow: 0.55 },
+      flame: { ...finish(0x3d7fe0, 0.6, 0), glow: 0.7 },
+      lamp: { ...finish(0xffeec8, 0.6, 0), glow: 0.6 },
+      wood: finish(0x7d5d3d, 0.65, 0),
+      food: finish(0xa57234, 0.75, 0),
+      greens: finish(0x567c40, 0.8, 0),
+      knob: finish(0xa83a30, 0.45, 0.05),
+      linen: finish(0xb5b4ae, 0.85, 0),
+      sand: finish(0x9c8b6c, 0.85, 0),
+      slate: finish(0x4a535f, 0.85, 0),
+      brick: finish(0x8a4638, 0.85, 0),
+      denim: finish(0x435c7f, 0.85, 0),
+      skinA: finish(0xc49a7b, 0.7, 0),
+      skinB: finish(0x986947, 0.7, 0),
+      skinC: finish(0x6a4530, 0.7, 0),
+      hair: finish(0x33271f, 0.8, 0),
+    },
+  },
 };
 
 const MOUSE_BUTTONS = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
@@ -211,6 +317,102 @@ const Piece = memo(function Piece({ piece, opacity, selected, theme, shadows }: 
         </lineSegments>
       )}
     </mesh>
+  );
+});
+
+/** A soft studio that metal finishes mirror. Only units use it, so walls and ducts keep their flat plan colours. */
+const ReflectionContext = createContext<THREE.Texture | null>(null);
+
+function Reflections({ children }: { children: ReactNode }) {
+  const gl = useThree(state => state.gl);
+  const target = useMemo(() => {
+    const generator = new THREE.PMREMGenerator(gl);
+    const room = new RoomEnvironment();
+    const made = generator.fromScene(room, 0.04);
+    generator.dispose();
+    room.dispose();
+    return made;
+  }, [gl]);
+  useEffect(() => () => target.dispose(), [target]);
+  return <ReflectionContext.Provider value={target.texture}>{children}</ReflectionContext.Provider>;
+}
+
+/** The studio's up is y; the model's is z. */
+const REFLECTION_TURN = new THREE.Euler(Math.PI / 2, 0, 0);
+
+/** One mesh per copy of a model, drawn together: people, chairs and lights. */
+function Copies({ geometry, copies, children, ...mesh }: { geometry: THREE.BufferGeometry; copies: { at: Vec3; yaw: number }[]; children: ReactNode; userData: object; renderOrder: number; castShadow: boolean; receiveShadow: boolean }) {
+  const ref = useRef<THREE.InstancedMesh>(null);
+  const invalidate = useThree(state => state.invalidate);
+  useLayoutEffect(() => {
+    const instanced = ref.current;
+    if (!instanced) return;
+    const up = new THREE.Vector3(0, 0, 1);
+    const one = new THREE.Vector3(1, 1, 1);
+    copies.forEach((copy, index) => instanced.setMatrixAt(index, new THREE.Matrix4().compose(new THREE.Vector3(...copy.at), new THREE.Quaternion().setFromAxisAngle(up, copy.yaw), one)));
+    instanced.instanceMatrix.needsUpdate = true;
+    instanced.computeBoundingSphere();
+    instanced.computeBoundingBox();
+    invalidate();
+  }, [copies, geometry, invalidate]);
+  return (
+    <instancedMesh key={copies.length} ref={ref} args={[geometry, undefined, copies.length]} {...mesh}>
+      {children}
+    </instancedMesh>
+  );
+}
+
+/** A unit or load drawn part by part: one mesh per material, and faint outlines on its main panels. */
+const UnitModelPiece = memo(function UnitModelPiece({ piece, opacity, selected, theme, shadows }: { piece: Extract<ScenePiece, { shape: 'model' }>; opacity: number; selected: boolean; theme: Theme; shadows: boolean }) {
+  const reflections = useContext(ReflectionContext);
+  const geometry = unitGeometry(piece.model);
+  const look = SCENE_LOOK[theme];
+  const air = useMemo(() => sceneColor(ink(piece.color)), [piece.color, theme]);
+  const select = useMemo(() => sceneColor(PLAN_COLOR.select), [theme]);
+  const shown = selected ? Math.max(opacity, 0.5) : opacity;
+  const userData = { piece, opacity: shown };
+  const meshes = geometry.meshes.map(({ material, geometry: shape }) => {
+    const surface: Finish = material === 'air' ? finish(air, 0.5, 0.1) : look.finishes[material];
+    const opacity = shown * (surface.opacity ?? 1);
+    const seeThrough = opacity < 0.999;
+    const shared = { userData, renderOrder: seeThrough ? 2 : 0, castShadow: shadows && !seeThrough && !piece.noShadow, receiveShadow: shadows };
+    const skin = (
+      <meshStandardMaterial
+        key={seeThrough ? 'see-through' : 'solid'}
+        color={surface.color}
+        roughness={surface.roughness}
+        metalness={surface.metalness}
+        envMap={reflections}
+        envMapIntensity={look.reflection}
+        envMapRotation={REFLECTION_TURN}
+        emissive={selected ? select : surface.glow ? surface.color : 0x000000}
+        emissiveIntensity={selected ? 0.3 : surface.glow ?? 0}
+        transparent={seeThrough}
+        opacity={opacity}
+        depthWrite={surface.opacity == null}
+        side={THREE.DoubleSide}
+      />
+    );
+    return piece.copies ? (
+      <Copies key={material} geometry={shape} copies={piece.copies} {...shared}>
+        {skin}
+      </Copies>
+    ) : (
+      <mesh key={material} geometry={shape} {...shared}>
+        {skin}
+      </mesh>
+    );
+  });
+  if (piece.copies) return <group>{meshes}</group>;
+  return (
+    <group position={piece.at} rotation={[0, 0, piece.yaw]}>
+      {meshes}
+      {geometry.edges && (
+        <lineSegments geometry={geometry.edges} raycast={noRaycast} renderOrder={4}>
+          <lineBasicMaterial color={selected ? look.selectEdge : look.edge} transparent opacity={(selected ? 0.9 : 0.45) * shown} depthWrite={false} />
+        </lineSegments>
+      )}
+    </group>
   );
 });
 
@@ -660,13 +862,17 @@ export default function Viewport({ project, step, clashes = [], layers, view3d, 
             infiniteGrid
             side={THREE.DoubleSide}
           />
+          <Reflections>
           <group ref={piecesRef}>
             {scene.pieces.map(piece => {
               const opacity = opacityOf(piece.category);
               if (opacity <= 0) return null;
-              return <Piece key={piece.key} piece={piece} opacity={opacity} selected={selection.kind !== 'project' && pieceSelected(piece, selection)} theme={theme} shadows={view3d.shadows} />;
+              const selected = selection.kind !== 'project' && pieceSelected(piece, selection);
+              if (piece.shape === 'model') return <UnitModelPiece key={piece.key} piece={piece} opacity={opacity} selected={selected} theme={theme} shadows={view3d.shadows} />;
+              return <Piece key={piece.key} piece={piece} opacity={opacity} selected={selected} theme={theme} shadows={view3d.shadows} />;
             })}
           </group>
+          </Reflections>
           <mesh ref={previewRef} visible={false} raycast={noRaycast}>
             <boxGeometry args={[1, 1, 1]} />
             <meshStandardMaterial color={previewColor} transparent opacity={0.35} roughness={0.8} depthWrite={false} />

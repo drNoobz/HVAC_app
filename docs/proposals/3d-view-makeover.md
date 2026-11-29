@@ -224,6 +224,10 @@ Either way, `buildScene` (A1) stays in the domain and is shared.
   fans and hid the duct; they moved about 1.2 m away with an L-shaped duct.
 - **Look:** sun with soft shadows (PCF, 2048 map fitted to the model) and a fill light; ducts slightly metallic.
   Shadows is a Visibility and graphics setting, on by default. Ambient occlusion and outlines stay in phase 2.
+- **Realistic units** (2026-11-29, asked for by the user): equipment is drawn part by part with material finishes and
+  soft reflections instead of one block; see `unitModels.ts` and the 3D section of plan-view-conventions.
+- **Realistic loads** (2026-11-29, asked for by the user): the same part lists for appliances, people, furniture and
+  light fixtures (`loadModels.ts`, `loadScene.ts`). See plan-view-conventions.md.
 - **Units** show a coloured collar at each duct connection; outside air is a vertical arrow, green in and brown out,
   with an OUTSIDE AIR tag, where the plan draws one.
 - **Visibility and graphics** (Layers menu, 3D only): Fade by phase (default on, the plan's `stepFade`; ceilings fade

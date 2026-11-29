@@ -315,13 +315,15 @@ export const SIMPLE_OFFICE: Tutorial = {
       title: 'See it in 3D',
       image: '17-3d.webp',
       alt: 'The 3D view',
-      callouts: ['Click **3D** at the top of the canvas to see the building, the equipment and the ducts in their air colours. Click **Plan** to go back.'],
+      callouts: ['Click **3D** at the top of the canvas to see the building, the loads, the equipment and the ducts in their air colours. Click **Plan** to go back.'],
       after: [
         {
           kind: 'list',
           items: [
             'Drag to orbit, right-drag to pan, scroll to zoom toward the pointer. **Fit** frames the whole project again.',
             'Click anything to select it, as on the plan. Layers outside the current phase recede, and a click goes through them to what is behind.',
+            'Units, fans and hoods are drawn as the kind of equipment they are, in their catalogue size: doors, coils, fans and hoods. They are generic shapes, not a manufacturer’s drawing. Diffusers and grilles keep the colour of their air.',
+            'Loads look like what they are too: appliances in their own size, with an outline on the floor in their category colour, and people, desks and light fixtures. The app stores one marker for people, lights and loads per area, so where each person, desk or fixture stands is an illustration; the numbers come from the load itself. Click any of them to select the load.',
             'Green arrows show outside air coming in, brown arrows air going out, as on the plan.',
             'Pale chevrons painted on each duct point the way the air flows, like the Flow mark in the air key. Diffusers and grilles hang from the end of their duct.',
           ],

@@ -166,6 +166,23 @@ The 3D view follows these conventions too. It draws the list `buildScene(project
 - **Avoid clashes in templates:** a duct must not pass over a diffuser or grille it does not feed, and supply and
   return should not cross at the same height. Branch off beside a terminal, never run past it and double back. Check
   lists clashes (`clashIssues` in `checks.ts`, geometry in `clashes.ts`); a template must show none. Look in 3D too.
+- **Units look like equipment** (`unitModels.ts`, drawn by `UnitModelPiece` in `Viewport.tsx`): rooftops, make-up air,
+  ERVs, air handlers, fans, hoods, splits, plant, roof hoods and louvers are lists of parts (casing, doors, coils, fans,
+  pipes), each with a material. Rules: every part stays inside the catalogue's stated size; the model is generic, not a
+  manufacturer's drawing; it agrees with the plan (intake at −x, condenser on −y, a wall hood or high-wall unit backs
+  onto +y). Ceiling diffusers and grilles stay simple blocks in their air colour; roof hoods and louvers carry a band or
+  frame in it. A new catalogue product needs a line in `build()`, or it is drawn as a block.
+- **Loads look like what they are** (`loadModels.ts` for the shapes, `loadScene.ts` for where they stand). Same part
+  lists and rules as units: an appliance stays inside its item's own size, front on −y; the front turns away from a wall
+  right in front of it (`facing`). A thin floor outline in `LOAD_CATEGORY_COLOR` ties it to the plan's rectangle.
+  Counter appliances (`standHeight`) stand on a plain table, or on the load they were dropped on. People are drawn one
+  by one up to 200 (posed and seated by `groupOf`), area office loads as one workstation per 11.6 m², lights as fixtures
+  clear of diffusers, hoods and ducts. Their places are an illustration found by `places()`, nearest the marker first;
+  never read counts or gains from them. If nothing can be drawn, a floor marker is. Copies of one model share one piece
+  (`copies`, drawn instanced). A new load product needs a line in `build()`, or it is drawn as a block.
+- **Clashes use envelopes, not models:** `scene.solids` holds each item's plain box. Push to it whenever equipment is
+  drawn a new way; never make the clash check read model parts.
+- **Keep models cheap:** `unitGeometry.ts` merges a model's parts into one mesh per material and caches it by model key.
 - **Clash marks:** Studio finds clashes once (`projectClashes`) and passes them to Check, the plan and 3D. In the
   Systems and Check phases each clash gets a red ring with "!" (`PLAN_COLOR.clash`, `--plan-clash-fill`; in 3D the HTML
   `.viewport-clash`, drawn over everything so ceilings never hide it). Clicking a mark selects the duct. In Check, a

@@ -1,9 +1,9 @@
 /**
  * Clash detection on the 3D scene: duct against duct, and duct through equipment it does not serve.
  *
- * It works on the pieces `buildScene()` draws, so it sees what the 3D view shows: duct heights, risers, hanging
+ * It works on the scene `buildScene()` makes, so it sees what the 3D view shows: duct heights, risers, hanging
  * terminals and rooftop collars. Each duct segment is a capsule (a round duct, or a rectangular one taken at half its
- * larger side); each piece of equipment is its box. Runs that meet at a node or at a port are joined on purpose and
+ * larger side); each piece of equipment is its plain box (`scene.solids`), whatever detail it is drawn with. Runs that meet at a node or at a port are joined on purpose and
  * never reported against each other, and a duct is never reported against equipment it connects to.
  *
  * A clash here means the drawn shapes overlap. It is a layout check, not a clearance or code check.
@@ -120,10 +120,8 @@ export function findClashes(project: Project, scene: Scene3D): DuctClash[] {
   }
 
   // Ducts through equipment: test points along each segment against the equipment's box, grown by the duct radius.
-  for (const piece of scene.pieces) {
-    if (piece.shape !== 'box' || piece.pick?.kind !== 'equipment') continue;
-    if (piece.key.endsWith(':core')) continue;
-    const equipmentId = piece.pick.id;
+  for (const piece of scene.solids) {
+    const { equipmentId } = piece;
     const cos = Math.cos(-piece.yaw);
     const sin = Math.sin(-piece.yaw);
     const halfDiagonal = Math.sqrt(dot(piece.size, piece.size)) / 2;
