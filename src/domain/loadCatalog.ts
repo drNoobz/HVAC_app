@@ -1,4 +1,4 @@
-export type LoadCategory = 'people' | 'cooking' | 'refrigeration' | 'warewashing' | 'lighting' | 'plug';
+export type LoadCategory = 'people' | 'cooking' | 'refrigeration' | 'warewashing' | 'lighting' | 'plug' | 'fixtures';
 
 /** Per person, per appliance, or per m² of the host space. */
 export type LoadBasis = 'person' | 'unit' | 'area';
@@ -38,9 +38,10 @@ export const LOAD_CATEGORY_LABEL: Record<LoadCategory, string> = {
   warewashing: 'Dishwashing',
   lighting: 'Lighting',
   plug: 'Office and plug loads',
+  fixtures: 'Fixtures and furniture',
 };
 
-export const LOAD_CATEGORY_ORDER: LoadCategory[] = ['people', 'cooking', 'warewashing', 'refrigeration', 'lighting', 'plug'];
+export const LOAD_CATEGORY_ORDER: LoadCategory[] = ['people', 'cooking', 'warewashing', 'refrigeration', 'lighting', 'plug', 'fixtures'];
 
 export const LOAD_CATEGORY_COLOR: Record<LoadCategory, string> = {
   people: '#2f5f8a',
@@ -49,6 +50,7 @@ export const LOAD_CATEGORY_COLOR: Record<LoadCategory, string> = {
   refrigeration: '#4f6fb0',
   lighting: '#a07a12',
   plug: '#6b5b8a',
+  fixtures: '#5b6b74',
 };
 
 const F25 = 'ASHRAE Handbook—Fundamentals 2025 (SI), Ch. 18';
@@ -199,6 +201,33 @@ function plug(
   };
 }
 
+const SEATS = new Set(['fix-table-4', 'fix-table-2', 'fix-booth', 'fix-bar', 'fix-bench', 'fix-desk']);
+
+/** Toilets, sinks, work tables, shelves: no heat gain. They furnish a space, and people and desks keep clear of them. */
+function fixture(id: string, group: string, name: string): LoadProduct {
+  return {
+    id,
+    category: 'fixtures',
+    group,
+    name,
+    basis: 'unit',
+    fuel: null,
+    hooded: null,
+    ratedW: null,
+    standbyW: null,
+    sensibleW: 0,
+    radiantW: 0,
+    latentW: 0,
+    source: 'No heat gain',
+    note: SEATS.has(id) ? 'Empty seats. People loads bring their own tables and chairs, so use one or the other.' : 'Placed to plan the space. It adds nothing to the loads.',
+    size: null,
+  };
+}
+
+export function isFixtureLoad(loadId: string): boolean {
+  return BY_ID.get(loadId)?.category === 'fixtures';
+}
+
 /** One stated plan length. The other sides are left empty. */
 function statedLength(product: LoadProduct, lengthM: number, stated: string): LoadProduct {
   return { ...product, size: { lengthM, widthM: null, heightM: null, note: `${stated} Depth and height are not stated.` } };
@@ -284,6 +313,31 @@ const PLANNING: Record<string, PlanBox> = {
   'plug-pos': box(15, 16, 14, 'Planning envelope for a touch-screen POS terminal.'),
   'plug-register': box(16, 17, 12, 'Planning envelope for a cash register.'),
   'plug-microwave': box(22, 18, 13, 'Planning envelope for a microwave of about 25 to 34 L.'),
+  'fix-toilet': box(18, 28, 30, 'Planning envelope for a floor-mounted tank toilet.'),
+  'fix-urinal': box(15, 14, 48, 'Planning envelope for a wall-hung urinal, to its flush valve.'),
+  'fix-lavatory': box(20, 18, 74, 'Planning envelope for a wall-hung lavatory with a mirror over it.'),
+  'fix-hand-sink': box(17, 16, 46, 'Planning envelope for a wall-hung kitchen hand sink with a splash.'),
+  'fix-sink-2': box(60, 27, 44, 'Planning envelope for a two-compartment prep sink with two drainboards.'),
+  'fix-mop-sink': box(24, 24, 36, 'Planning envelope for a floor mop sink and its faucet.'),
+  'fix-table': box(60, 30, 36, 'Planning envelope for a stainless work table with an undershelf.'),
+  'fix-pass': box(72, 30, 54, 'Planning envelope for a chef’s counter with a pass shelf over it.'),
+  'fix-dish-table': box(48, 30, 42, 'Planning envelope for a soiled or clean dish table.'),
+  'fix-shelf': box(48, 18, 74, 'Planning envelope for four-tier wire shelving.'),
+  'fix-table-4': box(48, 70, 36, 'Planning envelope for a 4 ft table with two chairs a side. A longer one gets more chairs.'),
+  'fix-table-2': box(28, 70, 36, 'Planning envelope for a small table with a chair on each side.'),
+  'fix-booth': box(46, 72, 48, 'Planning envelope for a booth: two benches and their table.'),
+  'fix-bar': box(96, 48, 46, 'Planning envelope for a bar counter with its stools, 2 ft of bar each.'),
+  'fix-back-bar': box(96, 24, 84, 'Planning envelope for a back bar with coolers and shelves.'),
+  'fix-chair': box(17, 17, 34, 'Planning envelope for a chair.'),
+  'fix-bench': box(48, 24, 34, 'Planning envelope for an upholstered waiting bench.'),
+  'fix-sofa': box(78, 34, 32, 'Planning envelope for a three-seat sofa.'),
+  'fix-low-table': box(44, 24, 17, 'Planning envelope for a low table.'),
+  'fix-reception': box(72, 30, 44, 'Planning envelope for a reception or host counter.'),
+  'fix-plant': box(18, 18, 54, 'Planning envelope for a plant in a pot.'),
+  'fix-desk': box(55, 58, 40, 'Planning envelope for a desk with its chair.'),
+  'fix-meeting': box(96, 84, 36, 'Planning envelope for a meeting table with chairs along both sides.'),
+  'fix-cabinet': box(18, 25, 52, 'Planning envelope for a four-drawer file cabinet.'),
+  'fix-lockers': box(36, 15, 72, 'Planning envelope for a bank of three staff lockers.'),
   'plug-coffee': box(10, 8, 14, 'Planning envelope for a 12-cup coffee maker.'),
 };
 
@@ -406,6 +460,31 @@ export const LOAD_CATALOG: LoadProduct[] = withPlanning([
   plug('plug-pos', 'plug', 'Equipment', 'Touch screen computer (POS)', 'unit', 58, null, '13', 'Peak 15-min heat gain.'),
   plug('plug-register', 'plug', 'Equipment', 'Cash register', 'unit', 9, null, '13', 'Peak 15-min heat gain.'),
   plug('plug-microwave', 'plug', 'Equipment', 'Microwave oven, 25 to 34 L', 'unit', 822, null, '13', 'Upper end of the listed 713 to 822 W peak heat gain.'),
+  fixture('fix-toilet', 'Restrooms', 'Toilet'),
+  fixture('fix-urinal', 'Restrooms', 'Urinal'),
+  fixture('fix-lavatory', 'Restrooms', 'Restroom sink and mirror'),
+  fixture('fix-table-4', 'Tables and seating', 'Table with chairs, for 4'),
+  fixture('fix-table-2', 'Tables and seating', 'Table with chairs, for 2'),
+  fixture('fix-booth', 'Tables and seating', 'Booth'),
+  fixture('fix-bar', 'Tables and seating', 'Bar counter and stools'),
+  fixture('fix-back-bar', 'Tables and seating', 'Back bar'),
+  fixture('fix-chair', 'Tables and seating', 'Chair'),
+  fixture('fix-bench', 'Tables and seating', 'Waiting bench'),
+  fixture('fix-sofa', 'Tables and seating', 'Sofa'),
+  fixture('fix-low-table', 'Tables and seating', 'Low table'),
+  fixture('fix-reception', 'Tables and seating', 'Reception counter'),
+  fixture('fix-plant', 'Tables and seating', 'Potted plant'),
+  fixture('fix-hand-sink', 'Sinks', 'Hand sink'),
+  fixture('fix-sink-2', 'Sinks', 'Prep sink, 2 compartments'),
+  fixture('fix-mop-sink', 'Sinks', 'Mop sink'),
+  fixture('fix-table', 'Kitchen', 'Work table'),
+  fixture('fix-pass', 'Kitchen', 'Chef’s counter with pass shelf'),
+  fixture('fix-dish-table', 'Kitchen', 'Dish table'),
+  fixture('fix-shelf', 'Storage and office', 'Wire shelving'),
+  fixture('fix-desk', 'Storage and office', 'Desk and chair'),
+  fixture('fix-meeting', 'Storage and office', 'Meeting table'),
+  fixture('fix-cabinet', 'Storage and office', 'File cabinet'),
+  fixture('fix-lockers', 'Storage and office', 'Staff lockers'),
   plug('plug-coffee', 'plug', 'Equipment', 'Coffee maker, up to 12 cups', 'unit', 780, null, '13', 'Peak 15-min heat gain.'),
 ]);
 

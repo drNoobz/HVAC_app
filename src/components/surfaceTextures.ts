@@ -251,6 +251,74 @@ const PATTERNS: Record<PatternFinish, { w: number; h: number; draw: (pen: Pen) =
       pen.speckle(6000, 0.006, 0.12);
     },
   },
+  grass: {
+    w: 6,
+    h: 6,
+    draw: pen => {
+      pen.rect(0, 0, 6, 6, pen.base, 0.5);
+      // Blades: short strokes of the two greens, then fine mottling.
+      for (let index = 0; index < 26000; index += 1) {
+        pen.rect(pen.random() * 6, pen.random() * 6, 0.012 + pen.random() * 0.012, 0.04 + pen.random() * 0.06, pen.random() < 0.3 ? pen.joint : pen.vary(0.1), 0.35 + pen.random() * 0.5);
+      }
+      pen.speckle(5000, 0.03, 0.08);
+    },
+  },
+  soil: {
+    w: 2,
+    h: 2,
+    draw: pen => {
+      pen.rect(0, 0, 2, 2, pen.joint, 0.3);
+      for (let index = 0; index < 5200; index += 1) pen.rect(pen.random() * 2, pen.random() * 2, 0.02 + pen.random() * 0.05, 0.01 + pen.random() * 0.015, pen.vary(0.2), 0.4 + pen.random() * 0.6);
+    },
+  },
+  gravel: {
+    w: 2,
+    h: 2,
+    draw: pen => {
+      pen.rect(0, 0, 2, 2, pen.joint, 0.2);
+      for (let index = 0; index < 9000; index += 1) {
+        const size = 0.014 + pen.random() * 0.02;
+        pen.rect(pen.random() * 2, pen.random() * 2, size, size * (0.7 + pen.random() * 0.4), pen.vary(0.2), 0.5 + pen.random() * 0.5);
+      }
+    },
+  },
+  water: {
+    w: 5,
+    h: 5,
+    draw: pen => {
+      pen.rect(0, 0, 5, 5, pen.base, 0.5);
+      for (let index = 0; index < 900; index += 1) pen.rect(pen.random() * 5, pen.random() * 5, 0.2 + pen.random() * 0.5, 0.012, pen.random() < 0.25 ? pen.joint : pen.vary(0.06), 0.4 + pen.random() * 0.3);
+    },
+  },
+  asphalt: {
+    w: 3,
+    h: 3,
+    draw: pen => {
+      pen.rect(0, 0, 3, 3, pen.base, 0.5);
+      pen.speckle(26000, 0.012, 0.16);
+      pen.speckle(500, 0.02, 0.22);
+    },
+  },
+  paving: {
+    w: 3,
+    h: 3,
+    draw: pen => {
+      for (const x of [0, 1.5]) for (const y of [0, 1.5]) pen.rect(x, y, 1.5, 1.5, pen.vary(0.03), 0.9);
+      pen.speckle(9000, 0.012, 0.08);
+      for (const at of [0, 1.5]) {
+        pen.rect(at, 0, 0.014, 3, pen.joint, 0);
+        pen.rect(0, at, 3, 0.014, pen.joint, 0);
+      }
+    },
+  },
+  marking: {
+    w: 1,
+    h: 1,
+    draw: pen => {
+      pen.rect(0, 0, 1, 1, pen.base, 0.5);
+      pen.speckle(3000, 0.012, 0.1);
+    },
+  },
 };
 
 const PX = 1024;

@@ -54,7 +54,27 @@ export type UnitMaterial =
   | 'glazing' // tinted window glass
   | 'doorPaint' // painted metal leaves
   | 'doorFrame'
+  // The site (outdoorScene.ts) also uses:
+  | 'leaf' // tree leaves; with 'leafDark' and 'needle' only on 'leaves' parts
+  | 'leafDark' // shrub and hedge leaves
+  | 'leafCore' // the dark inside of a hedge
+  | 'needle'
+  | 'bark' // only on 'tube' parts
+  | 'tyre'
+  | 'carGlass'
   | 'air'; // the piece's own colour: the air it handles, or a load's category
+
+/** One card: its middle, its half sides, the way it is lit, how light it is (1 is as drawn), and which of four sprays. */
+export interface LeafCard {
+  at: V3;
+  u: V3;
+  v: V3;
+  n: V3;
+  tone: number;
+  tile: number;
+  /** How light its −v edge is against its +v edge: boughs are darker at the trunk. */
+  inner?: number;
+}
 
 export type UnitPart = { m: UnitMaterial; rot?: V3 } & (
   | { k: 'box'; c: V3; s: V3; bevel?: number; edge?: boolean }
@@ -65,6 +85,10 @@ export type UnitPart = { m: UnitMaterial; rot?: V3 } & (
   | { k: 'ball'; c: V3; r: number; scale?: V3 }
   /** A rounded bar from a to b, r thick at a and r2 at b. */
   | { k: 'limb'; a: V3; b: V3; r: number; r2?: number }
+  /** A bent, tapered bar through points, with its thickness at each. */
+  | { k: 'tube'; path: V3[]; radii: number[]; sides: number }
+  /** Foliage: flat cards that each carry a spray of leaves (`foliageTextures.ts`). */
+  | { k: 'leaves'; cards: LeafCard[]; tint: V3 }
   /** An outline in the x–z plane pushed along y, or in the y–z plane pushed along x. */
   | { k: 'prism'; plane: 'xz' | 'yz'; outline: [number, number][]; from: number; to: number; edge?: boolean }
 );

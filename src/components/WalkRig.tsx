@@ -284,18 +284,6 @@ export function WalkHud({ project, world, report }: { project: Project; world: W
   const [here, setHere] = useState<{ roomId: string | null; level: number }>({ roomId: null, level: 0 });
   const hereRef = useRef(here);
   const marker = useRef<SVGGElement | null>(null);
-  useEffect(() => {
-    report.current = at => {
-      marker.current?.setAttribute('transform', `translate(${at.x.toFixed(2)} ${at.y.toFixed(2)}) rotate(${((at.yaw * 180) / Math.PI).toFixed(1)})`);
-      if (hereRef.current.roomId === at.roomId && Math.abs(hereRef.current.level - at.z) < 0.01) return;
-      hereRef.current = { roomId: at.roomId, level: at.z };
-      setHere(hereRef.current);
-    };
-    return () => {
-      report.current = null;
-    };
-  }, [report]);
-
   const map = useMemo(() => {
     const floor = world.rooms.filter(room => Math.abs(room.z - here.level) < 1.5);
     const points = (floor.length > 0 ? floor : world.rooms).flatMap(room => room.loop);
@@ -306,6 +294,21 @@ export function WalkHud({ project, world, report }: { project: Project; world: W
     const span = Math.max(x1 - x0, y1 - y0, 4);
     return { floor, x0, x1, y0, y1, pad: span * 0.07, span };
   }, [world, here.level]);
+  useEffect(() => {
+    report.current = at => {
+      // Out on the site, the marker waits at the map's edge.
+      const x = Math.min(map.x1 + map.pad / 2, Math.max(map.x0 - map.pad / 2, at.x));
+      const y = Math.min(map.y1 + map.pad / 2, Math.max(map.y0 - map.pad / 2, at.y));
+      marker.current?.setAttribute('transform', `translate(${x.toFixed(2)} ${y.toFixed(2)}) rotate(${((at.yaw * 180) / Math.PI).toFixed(1)})`);
+      if (hereRef.current.roomId === at.roomId && Math.abs(hereRef.current.level - at.z) < 0.01) return;
+      hereRef.current = { roomId: at.roomId, level: at.z };
+      setHere(hereRef.current);
+    };
+    return () => {
+      report.current = null;
+    };
+  }, [report, map]);
+
   const room = project.rooms.find(item => item.id === here.roomId);
   const uses = useMemo(() => new Map(project.rooms.map(item => [item.id, item.use])), [project.rooms]);
   const width = map.x1 - map.x0 + map.pad * 2;

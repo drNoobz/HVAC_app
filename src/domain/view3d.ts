@@ -22,6 +22,8 @@ export interface View3DSettings {
   shadows: boolean;
   /** Walls, openings, floors and roofs in the materials of their constructions, rather than flat plan colours. */
   realistic: boolean;
+  /** A sky over the horizon; off shows a plain background. */
+  sky: boolean;
   categories: Record<SceneCategory, CategoryGraphics>;
 }
 
@@ -33,7 +35,7 @@ export const GHOST_OPACITY = 0.22;
 export function defaultView3D(): View3DSettings {
   const categories = {} as Record<SceneCategory, CategoryGraphics>;
   for (const entry of SCENE_CATEGORIES) categories[entry.id] = { visible: true, transparency: 0 };
-  return { fadeByPhase: true, ghostSurfaces: false, shadows: true, realistic: true, categories };
+  return { fadeByPhase: true, ghostSurfaces: false, shadows: true, realistic: true, sky: true, categories };
 }
 
 export function loadView3D(): View3DSettings {
@@ -52,7 +54,7 @@ export function loadView3D(): View3DSettings {
         transparency: Math.max(0, Math.min(100, Math.round(Number(saved.transparency) || 0))),
       };
     }
-    return { fadeByPhase: raw.fadeByPhase !== false, ghostSurfaces: raw.ghostSurfaces === true, shadows: raw.shadows !== false, realistic: raw.realistic !== false, categories };
+    return { fadeByPhase: raw.fadeByPhase !== false, ghostSurfaces: raw.ghostSurfaces === true, shadows: raw.shadows !== false, realistic: raw.realistic !== false, sky: raw.sky !== false, categories };
   } catch {
     return base;
   }
@@ -69,6 +71,7 @@ export interface LayerSwitches {
   loads: boolean;
   equipment: boolean;
   ducts: boolean;
+  site: boolean;
 }
 
 /** How opaque a category is drawn right now; 0 means it is not drawn at all. */
@@ -78,7 +81,7 @@ export function categoryOpacity(settings: View3DSettings, category: SceneCategor
   if (!entry || !graphics.visible || !layers[entry.layer]) return 0;
   let opacity = 1 - graphics.transparency / 100;
   if (settings.fadeByPhase) {
-    const fade = stepFade(step)[entry.layer];
+    const fade = stepFade(step)[entry.fade ?? entry.layer];
     // Ceilings sit between the eye and the ductwork, so when the spaces recede they recede twice as far.
     opacity *= (category === 'ceilings' || category === 'roofs') && fade < 1 ? fade / 2 : fade;
   }

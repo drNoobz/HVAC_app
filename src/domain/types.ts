@@ -379,7 +379,29 @@ export interface LoadItem {
   quantity: number;
   override: LoadOverride | null;
   notes: string;
+  /** People: how they sit. Only drawn. Not set means by the space's use (`loadLayout.ts`). */
+  seating?: LoadSeating;
+  /** People: what they wear. Only drawn. Not set means by the space's use. */
+  outfit?: LoadOutfit;
+  /** Lighting: the fixtures and where they hang. Only drawn. Not set means by the space's use and size. */
+  lights?: LoadLights;
 }
+
+export const LOAD_FIXTURES = ['troffer', 'pendant', 'disc'] as const;
+export type LoadFixture = (typeof LOAD_FIXTURES)[number];
+export interface LoadLights {
+  fixture?: LoadFixture;
+  /** Lights along the space's x and y. */
+  columns?: number;
+  rows?: number;
+  /** Lights moved by hand: metres off their place on the grid, by "column,row". */
+  moved?: Record<string, [number, number]>;
+}
+
+export const LOAD_SEATINGS = ['tables-4', 'tables-2', 'booths', 'bar', 'bench', 'rows', 'desks', 'workbench', 'standing'] as const;
+export type LoadSeating = (typeof LOAD_SEATINGS)[number];
+export const LOAD_OUTFITS = ['casual', 'service', 'kitchen', 'office', 'heavy'] as const;
+export type LoadOutfit = (typeof LOAD_OUTFITS)[number];
 
 export interface ProjectOrigin {
   kind: 'blank' | 'template' | 'sample' | 'custom-template';
@@ -403,6 +425,23 @@ export interface WallRun {
   x1: number;
   y1: number;
   openings: WallRunOpening[];
+}
+
+/** Something on the site around the building: a ground area or an object. The kinds are in `outdoor.ts`. */
+export interface OutdoorItem {
+  id: string;
+  /** Catalogue kind. */
+  kind: string;
+  /** Plan position of its centre, meters. */
+  xM: number;
+  yM: number;
+  lengthM: number;
+  widthM: number;
+  /** Height, meters; 0 for ground areas. Kept for shading by the planned solver. */
+  heightM: number;
+  /** Rotation about +Z, degrees. */
+  yawDeg: number;
+  name?: string;
 }
 
 export interface Project {
@@ -432,6 +471,8 @@ export interface Project {
   controlPoints?: ControlPoint[];
   loads?: LoadItem[];
   site?: SiteClimate;
+  /** The site around the building: lawn, roads, trees, neighbouring buildings. Missing means none. */
+  outdoor?: OutdoorItem[];
   /** One stack per interface stretch, shared or outside air. The adapter checks the envelope and does not write these stacks into GeometryDocument. */
   interfaceWalls?: Record<string, SurfaceAssignment>;
   /** Stage 1 projects stay preliminary. Solver sizing is not available. */
@@ -461,6 +502,8 @@ export type Selection =
   | { kind: 'wallOpening'; wallId: string; id: string }
   | { kind: 'duct'; id: string }
   | { kind: 'load'; id: string }
+  /** An item on the site around the building (`Project.outdoor`); `site` is the climate. */
+  | { kind: 'outdoor'; id: string }
   | { kind: 'loop'; id: string }
   | { kind: 'point'; id: string }
   /** One section inside a unit, picked on the plan's unit internals or the unit inspector. */
@@ -476,7 +519,8 @@ export type EditorTool =
   | { kind: 'window' }
   | { kind: 'duct'; catalogId: string; systemId: string; service: DuctService; shape: DuctShape; widthM: number; heightM: number | null }
   | { kind: 'place'; catalogId: string }
-  | { kind: 'load'; loadId: string };
+  | { kind: 'load'; loadId: string }
+  | { kind: 'outdoor'; outdoorId: string };
 
 export const BUILDING_TYPES: { id: BuildingType; label: string }[] = [
   { id: 'restaurant', label: 'Restaurant' },

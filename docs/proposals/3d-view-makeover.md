@@ -228,6 +228,10 @@ Either way, `buildScene` (A1) stays in the domain and is shared.
   soft reflections instead of one block; see `unitModels.ts` and the 3D section of plan-view-conventions.
 - **Realistic loads** (2026-11-29, asked for by the user): the same part lists for appliances, people, furniture and
   light fixtures (`loadModels.ts`, `loadScene.ts`). See plan-view-conventions.md.
+- **Fixtures and furniture, and one layout for plan and 3D** (2026-11-29, asked for by the user): toilets, sinks, tables,
+  shelves as loads with no heat gain; people, tables and lights stand in the same places in both views.
+- **Trees** (2026-11-29, asked for by the user): branching trunks and leaf cards with drawn sprays (`plantModels.ts`,
+  `foliageTextures.ts`) instead of balls and cones.
 - **Units** show a coloured collar at each duct connection; outside air is a vertical arrow, green in and brown out,
   with an OUTSIDE AIR tag, where the plan draws one.
 - **Visibility and graphics** (Layers menu, 3D only): Fade by phase (default on, the plan's `stepFade`; ceilings fade
@@ -265,3 +269,11 @@ nothing. **Realistic materials** in Visibility and graphics turns it off. Measur
 
 **Walk** puts the camera at eye height (1.6 m): WASD, captured mouse, Esc to leave. Walls and windows stop you, doors do
 not. Full view (F), ceilings on or off (C). Hung ceilings hide the ducts. How it works is in [plan-view-conventions.md](../agents/plan-view-conventions.md), "Walking in 3D".
+
+## Site as built (2026-11-29)
+
+Asked for by the user: what lies around the building. Lawn, beds, water, driveway, road, parking and sidewalk are drawn
+as areas; trees, hedges, cars, lamps, fences and neighbouring buildings are placed as objects; **Default surroundings**
+adds a starting set. 3D shows a sky and horizon (Visibility and graphics). Nothing is fetched from a map service: it works
+offline and no address leaves the browser. Heights are kept for a later shading calculation. How it works is in
+[plan-view-conventions.md](../agents/plan-view-conventions.md), "The site".

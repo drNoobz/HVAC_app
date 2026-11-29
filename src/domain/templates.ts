@@ -5,9 +5,10 @@ import { defaultAssemblyId } from './envelopeDefaults';
 import { defaultSections } from './airUnits';
 import { createId, nowIso } from './ids';
 import { getLoadProduct } from './loadCatalog';
+import { buildOutdoor } from './outdoor';
 import { placementZ } from './projectOps';
 import { applySystemPackage, GENERAL_EXHAUST, KITCHEN_HOOD_MAU, OFFICE_ERV, RESTROOM_EXHAUST, RTU_DUCTED, type PackageDuct, type PackageRef, type PackageSection, type SystemPackage } from './systemPackages';
-import type { HvacSystem, LoadItem, Opening, PlacedEquipment, Project, Room, SiteClimate, SurfaceAssignment, SystemKind } from './types';
+import type { HvacSystem, LoadItem, Opening, OutdoorItem, PlacedEquipment, Project, Room, SiteClimate, SurfaceAssignment, SystemKind } from './types';
 import { interfaceTargets, isOutsideInterfaceKey, repeatedWalls, separateSharedWalls } from './walls';
 
 const PLANNING_NOTE = 'Planning default from the construction library. The stack is copied onto this surface. Confirm the climate zone and the tested assembly before design use.';
@@ -247,16 +248,22 @@ const CFM = 0.0004719474432;
  * and amendments its jurisdiction adopted.
  */
 const CODE_BASIS =
-  'Code basis (planning, generic and unamended): IMC 2021 §403 and ASHRAE 62.1-2022 for ventilation and exhaust; IMC 2021 §506–508, NFPA 96-2021, and the UL 710 hood listing for kitchen exhaust and make-up air; IBC 2021 Table 1004.5 for occupant load and Chapter 10 for the two exits and the door swings; ADA Standards §404 for the entrance doors; IECC 2021 §C403 for economizer and demand-controlled ventilation. A Chicago project follows the Chicago Construction Codes, the Chicago energy code, and the Illinois Food Code: confirm editions with the city.';
+  'Code basis (planning, generic and unamended): IMC 2021 §403 and ASHRAE 62.1-2022 for ventilation and exhaust; IMC 2021 §506–508, NFPA 96-2021, and the UL 710 hood listing for kitchen exhaust and make-up air; IBC 2021 Table 1004.5 for occupant load and Chapter 10 for the two exits and the door swings; ADA Standards §404 for the entrance doors; IBC 2021 §1028 and Chapter 11, with ADA Standards §206, §208 and §502, for the exit walks, the accessible route and the van-accessible stall; IFC 2021 §503 for fire access; IMC 2021 §401.4 and ASHRAE 62.1 Table 5-1 for the distance from intakes to cars and refuse; IECC 2021 §C403 for economizer and demand-controlled ventilation. A Chicago project follows the Chicago Construction Codes, the Chicago energy code, and the Illinois Food Code: confirm editions with the city.';
 
 /**
- * Design occupancy, which also sets the ventilation outdoor air. Full-service dining at about 15 ft² per seat
- * (the IBC occupant load for unconcentrated tables): 1,033 ft² → 70. Bar: 237 ft² → 16 seats.
+ * Occupancy for ventilation and exits: the code's density, whatever the furniture. Dining at about 15 ft² per person
+ * (the IBC occupant load for unconcentrated tables; IMC Table 403.3.1.1 gives 70 per 1,000 ft²): 1,033 ft² → 70.
+ * Bar: 237 ft² → 16. IMC §403.3.1.1 asks for approved data before a lower number may be used, so the outdoor air stays
+ * at this, and demand-controlled ventilation turns it down to the people who are there.
  */
 const DINING_SEATS = 70;
 const BAR_SEATS = 16;
 /** Waiting area: 193 ft² at about 15 ft² per waiting guest (the same IBC factor), 12, plus the host. */
 const WAITING_GUESTS = 12;
+/** What the floor plan seats, with ways for servers and guests: 23 ft² (2.2 m²) a seat in the dining room. */
+const DINING_LAYOUT = 44;
+const BAR_LAYOUT = 8;
+const WAITING_SEATS = 6;
 
 /** RTU minimum outdoor air from the ASHRAE 62.1 multiple-zone check in docs/agents/restaurant-template-ventilation-review.md. */
 const RTU_MIN_OA_CFM = 1200;
@@ -267,7 +274,7 @@ const rtuSections = (): PackageSection[] =>
       ? {
           ...section,
           flowM3s: RTU_MIN_OA_CFM * CFM,
-          note: `Economizer outdoor-air hood. Minimum outdoor air ${RTU_MIN_OA_CFM.toLocaleString('en-US')} CFM for ${DINING_SEATS} dining and ${BAR_SEATS} bar seats and ${WAITING_GUESTS + 1} in the waiting area (ASHRAE 62.1, planning check). Reset it when the seat count changes.`,
+          note: `Economizer outdoor-air hood. Minimum outdoor air ${RTU_MIN_OA_CFM.toLocaleString('en-US')} CFM for the code occupancy: ${DINING_SEATS} in the dining room, ${BAR_SEATS} in the bar and ${WAITING_GUESTS + 1} in the waiting area (ASHRAE 62.1, planning check). The floor plan seats ${DINING_LAYOUT}, ${BAR_LAYOUT} and ${WAITING_SEATS}.`,
         }
       : section,
   );
@@ -289,7 +296,7 @@ const DINING_BAR_RTU: SystemPackage = {
   systems: [
     {
       ...RTU_DUCTED.systems[0],
-      notes: `One rooftop for the dining room, bar, waiting area, corridor, and storage: same hours and similar loads. Supply 3,750 CFM = dining 2,700 + bar 550 + waiting 300 + corridor 120 + storage 80. Minimum outdoor air ${RTU_MIN_OA_CFM.toLocaleString('en-US')} CFM ventilates all five for ${DINING_SEATS} dining and ${BAR_SEATS} bar seats, ${WAITING_GUESTS} waiting guests and the host (IMC §403 / ASHRAE 62.1); return 2,550 CFM = 2 dining grilles × 1,050 + bar 450. Each return sits among the diffusers it draws from, about 3 m (10 ft) away, so no supply air has to cross the room to reach a return. Dining and bar are both class 1 air, so both may return to the unit. The waiting area has no return: its 300 CFM goes through the opening to the dining room. The bar takes 550 supply and 80 from storage and returns 450, so about 180 CFM spills to the dining room and the bar stays slightly positive. Storage returns through its door to the bar; the corridor air is drawn on by the restroom exhaust and the kitchen. The dining room is over 500 ft² at more than 25 people per 1,000 ft² on an economizer unit, so demand-controlled ventilation applies (IECC §C403.7.1): CO2-2 resets the outdoor air down from the minimum when the room is not full. Best-guess cooling (no solver yet): people 99 × 615 Btu/h ≈ 61,000; outdoor air 4.5 × 1,200 CFM × 9.9 Btu/lb ≈ 53,000 at the Chicago design day; lights ≈ 6,000; envelope and sun ≈ 24,000 (the entrance adds glass and door air); about 144,000 Btu/h, 12 tons, just inside the unit's 12.5. Terminal airflows and positions are planning values; check each diffuser's throw against its data.`,
+      notes: `One rooftop for the dining room, bar, waiting area, corridor, and storage: same hours and similar loads. Supply 3,750 CFM = dining 2,700 + bar 550 + waiting 300 + corridor 120 + storage 80. Minimum outdoor air ${RTU_MIN_OA_CFM.toLocaleString('en-US')} CFM ventilates all five for the code occupancy, ${DINING_SEATS} in the dining room, ${BAR_SEATS} in the bar, ${WAITING_GUESTS} waiting guests and the host (IMC §403 / ASHRAE 62.1); the floor plan seats ${DINING_LAYOUT}, ${BAR_LAYOUT} and ${WAITING_SEATS}, and lower ventilation than the code occupancy needs the authority's approval (IMC §403.3.1.1); return 2,550 CFM = 2 dining grilles × 1,050 + bar 450. Each return sits among the diffusers it draws from, about 3 m (10 ft) away, so no supply air has to cross the room to reach a return. Dining and bar are both class 1 air, so both may return to the unit. The waiting area has no return: its 300 CFM goes through the opening to the dining room. The bar takes 550 supply and 80 from storage and returns 450, so about 180 CFM spills to the dining room and the bar stays slightly positive. Storage returns through its door to the bar; the corridor air is drawn on by the restroom exhaust and the kitchen. The dining room is over 500 ft² at more than 25 people per 1,000 ft² on an economizer unit, so demand-controlled ventilation applies (IECC §C403.7.1): CO2-2 resets the outdoor air down from the minimum when the room is not full. Best-guess cooling (no solver yet): at the code occupancy, people 99 × 615 Btu/h ≈ 61,000; outdoor air 4.5 × 1,200 CFM × 9.9 Btu/lb ≈ 53,000 at the Chicago design day; lights ≈ 6,000; envelope and sun ≈ 24,000 (the entrance adds glass and door air); about 144,000 Btu/h, 12 tons, just inside the unit's 12.5. With the 63 people the floor plan shows, people are about 38,000 and the total about 10 tons. Terminal airflows and positions are planning values; check each diffuser's throw against its data.`,
     },
   ],
   // Offsets are from the drop point, the middle of the dining room (6, 4 m). Turned 90°, the unit's return
@@ -450,13 +457,13 @@ const DISH_EXHAUST: SystemPackage = {
   })),
   members: [
     { key: 'fan', catalogId: 'fan-inline-8', planOffset: { xM: 0, yM: 0 }, yawDeg: 0, designCfm: 400, notes: 'Inline fan. Inlet from the dishwasher hood; outlet to the roof hood.' },
-    { key: 'hood2', catalogId: 'hood-type2-4', planOffset: { xM: -0.9, yM: -0.2 }, designCfm: 400, notes: 'Type II condensate hood over the door-type dishwasher.' },
-    { key: 'hood', catalogId: 'hood-relief-roof', planOffset: { xM: 1.4, yM: 0.8 }, notes: 'Roof discharge.' },
+    { key: 'hood2', catalogId: 'hood-type2-4', planOffset: { xM: -1.25, yM: 0 }, designCfm: 400, notes: 'Type II condensate hood over the door-type dishwasher.' },
+    { key: 'hood', catalogId: 'hood-relief-roof', planOffset: { xM: 1.4, yM: 0 }, notes: 'Roof discharge.' },
   ],
   nodes: [],
   ducts: [
-    roundDuct('exhaust', 10, memberPort('hood2', 'exhaust'), memberPort('fan', 'in'), [{ x: -0.9, y: 0 }]),
-    roundDuct('exhaust', 10, memberPort('fan', 'out'), memberPort('hood', 'throat'), [{ x: 1.4, y: 0 }]),
+    roundDuct('exhaust', 10, memberPort('hood2', 'exhaust'), memberPort('fan', 'in')),
+    roundDuct('exhaust', 10, memberPort('fan', 'out'), memberPort('hood', 'throat')),
   ],
 };
 
@@ -506,6 +513,71 @@ const OFFICE_SPLIT: SystemPackage = {
   points: [{ tag: 'T-2', sensor: 'temperature', member: 'split', room: true }],
 };
 
+/**
+ * The site, derived like the rooms (requirements in docs/agents/restaurant-template-ventilation-review.md, finding 12):
+ * a walk from the street door and from the second exit to the sidewalk, one van-accessible stall with its aisle and a
+ * level walk to the entrance, a driveway a fire engine can use, and refuse and cars clear of the outdoor-air intakes.
+ * The street runs along y = -11.4 m. The lot's size is a guess: zoning sets the number of stalls.
+ */
+function fullServiceOutdoor(): OutdoorItem[] {
+  const items: OutdoorItem[] = [];
+  const put = (kind: string, xM: number, yM: number, patch: Partial<OutdoorItem> = {}) => {
+    const item = buildOutdoor(kind, { xM, yM }, patch);
+    if (!item) throw new Error(`No site item ${kind}`);
+    items.push(item);
+  };
+  const area = (kind: string, x0: number, y0: number, x1: number, y1: number, name?: string) =>
+    put(kind, (x0 + x1) / 2, (y0 + y1) / 2, { lengthM: Number((x1 - x0).toFixed(2)), widthM: Number((y1 - y0).toFixed(2)), ...(name ? { name } : {}) });
+
+  area('lawn', -14, -26, 48, 25);
+  area('road', -14, -18.4, 48, -11.4, 'Street');
+  area('paving', -14, -11, 48, -9.2, 'Public sidewalk');
+  // Ways out to the sidewalk, and the staff walk around the back to the refuse enclosure.
+  area('paving', 14.35, -9.2, 16.75, -3.25, 'Entrance walk');
+  area('paving', -2.2, -9.2, -0.4, 9.8, 'Exit walk');
+  area('paving', -0.4, 8, -0.05, 9.8, 'Exit landing');
+  area('paving', -2.2, 9.8, -0.4, 19.2, 'Staff walk');
+  area('paving', -0.4, 17.7, 29.1, 19.2, 'Staff walk');
+  // The lot: a 7.3 m (24 ft) aisle between two rows, 4 m from the building so cars stay 3 m (10 ft) from the office ERV's intake.
+  area('driveway', 29.1, -11.4, 36.4, 20, 'Driveway and fire lane');
+  // One stall and, beside it at the same width (2.57 m, 8 ft 5 in), its access aisle.
+  put('parking', 26.35, -1.745, { lengthM: 2.57, widthM: 5.5, yawDeg: 90, name: 'Van-accessible stall' });
+  area('paving', 23.6, -5.6, 29.1, -3.03, 'Access aisle');
+  area('paving', 16.75, -5.5, 23.6, -3.7, 'Accessible route');
+  const row = (xM: number, yawDeg: number, stalls: number, y0: number, taken: number[]) => {
+    const length = stalls * 2.7;
+    put('parking', xM, y0 + length / 2, { lengthM: Number(length.toFixed(2)), widthM: 5.5, yawDeg: 90 });
+    taken.forEach(stall => put('car', xM, y0 + 2.7 * (stall + 0.5), { yawDeg }));
+  };
+  row(26.35, 180, 6, -0.46, [1, 2, 4]);
+  row(39.15, 0, 7, -3.16, [0, 2, 3, 6]);
+  put('car', 4, -13.2, { yawDeg: 0 });
+  put('car', 22, -16.6, { yawDeg: 180 });
+  // Refuse, at the back of the driveway: more than 4.6 m (15 ft) from every intake.
+  area('pad', 30, 20.2, 35.5, 23.2, 'Refuse enclosure');
+  put('screen', 32.75, 23.3, { lengthM: 5.7 });
+  put('screen', 29.9, 21.75, { lengthM: 3, yawDeg: 90 });
+  put('screen', 35.6, 21.75, { lengthM: 3, yawDeg: 90 });
+  // Planting, clear of the doors, walks and the driveway's sight lines.
+  area('planting', 0.3, -1.4, 8.1, -0.1);
+  for (let x = 0.9; x < 8; x += 1.4) put('shrub', x, -0.75, { heightM: 0.7 });
+  area('planting', 8.7, -4.5, 13.9, -3.3);
+  for (let x = 9.3; x < 13.8; x += 1.4) put('shrub', x, -3.9, { heightM: 0.7 });
+  put('bench', 18.6, -2.9);
+  put('hedge', 26.1, -7.4, { lengthM: 5, heightM: 0.9 });
+  put('hedge', 39.4, -7.4, { lengthM: 5, heightM: 0.9 });
+  for (const x of [-9, 3, 10.5, 20.5]) put('tree', x, -7, { lengthM: 4, widthM: 4, heightM: 6 });
+  for (const x of [-10, -1, 8, 17, 26, 40]) put('tree', x, -22.2);
+  [-8, 0, 7, 14, 21].forEach((x, index) => put(index % 2 === 1 ? 'conifer' : 'tree', x, 22));
+  put('tree', -8, 2);
+  put('conifer', -8.5, 11);
+  for (const y of [1, 12]) put('tree', 45, y);
+  put('fence', 17, 24.7, { lengthM: 62 });
+  for (const x of [6, 27]) put('lamp', x, -10.9, { yawDeg: 90 });
+  for (const y of [3, 13]) put('lamp', 42.6, y, { yawDeg: 180 });
+  return items;
+}
+
 export function createFullServiceProject(): Project {
   const plan = fullServiceRooms();
   const project = base(
@@ -528,7 +600,7 @@ export function createFullServiceProject(): Project {
   };
   drop(KITCHEN_LINE, 3.6, 15.39);
   drop(RESTROOMS, 13.1, 6.5);
-  drop(DISH_EXHAUST, 12.2, 14.5);
+  drop(DISH_EXHAUST, 13.1, 15.3);
   drop(OFFICE_VENTILATION, 19.0, 7.0);
   drop(DINING_BAR_RTU, 6, 4, 'Dining & bar comfort');
   drop(OFFICE_SPLIT, 16.62, 7.0);
@@ -537,35 +609,126 @@ export function createFullServiceProject(): Project {
   return {
     ...next,
     location: "Chicago O'Hare, IL (planning climate)",
-    details: `${TEMPLATE_DETAILS} ${CODE_BASIS} Equipment, loads, and ducts are planning placements sized by best guess until the solver is connected, not a design. Exterior conditions use Chicago O'Hare ASHRAE 2009 design-day values; confirm the project site before design use. Guests come in from the street through a vestibule (its two doors about 2.5 m, 8 ft, apart; not heated or cooled) to a waiting area with the host stand, open to the dining room and the bar. The second way out is the door at the west end of the corridor; both swing out. Two exits because the occupant load is over 49 (IBC Chapter 10): confirm exit widths, distances and hardware with the architect. Every duct ends at a unit, a fan, or a terminal, and branch airflows add up to the unit airflow.`,
+    details: `${TEMPLATE_DETAILS} ${CODE_BASIS} Equipment, loads, and ducts are planning placements sized by best guess until the solver is connected, not a design. Exterior conditions use Chicago O'Hare ASHRAE 2009 design-day values; confirm the project site before design use. Guests come in from the street through a vestibule (its two doors about 2.5 m, 8 ft, apart; not heated or cooled) to a waiting area with the host stand, open to the dining room and the bar. The second way out is the door at the west end of the corridor; both swing out. Two exits because the occupant load is over 49 (IBC Chapter 10): confirm exit widths, distances and hardware with the architect. The site is a planning layout: a street, sidewalk, entrance and exit walks, a lot with one van-accessible stall, and a refuse enclosure. Zoning sets the number of stalls, and a civil engineer the levels: confirm both. Every duct ends at a unit, a fan, or a terminal, and branch airflows add up to the unit airflow.`,
     site: fullServiceSite(),
+    outdoor: fullServiceOutdoor(),
     loads: [
-      load('people-restaurant', plan.dining, 4, 3.2, DINING_SEATS),
-      load('people-restaurant', plan.bar, 14.2, 2.2, BAR_SEATS),
-      load('people-standing', plan.kitchen, 1.6, 12.4, 4),
-      load('people-standing', plan.prep, 11.5, 11.6, 2),
-      load('people-standing', plan.dish, 15.6, 13.8, 2),
+      ...diningLoads(plan.dining),
+      ...barLoads(plan.bar),
+      ...kitchenLoads(plan),
+      ...fixtures(plan),
       load('people-office', plan.office, 17.6, 6.2, 2),
       load('lpd-dining-family', plan.dining, 8.2, 2),
       load('lpd-food-prep', plan.kitchen, 1.8, 14.2),
       load('lpd-restroom', plan.restroomA, 13.1, 7.2),
-      // Cooking line against the back wall (y = 16.0 m), so the 4 ft deep hood overhangs the fronts by more than 6 in.
-      load('cook-g-range-6', plan.kitchen, 2.7, 15.55),
-      load('cook-g-fryer-open', plan.kitchen, 3.55, 15.55),
-      load('cook-g-griddle-flat', plan.kitchen, 4.45, 15.55),
-      load('fridge-reach-in', plan.kitchen, 1.15, 11.1),
-      load('fridge-prep', plan.prep, 15.2, 10.6),
-      load('ware-sink-3', plan.dish, 14.2, 15.5),
-      load('ware-door-high', plan.dish, 11.3, 14.3),
-      load('plug-pos', plan.dining, 10.4, 6.2),
-      // Waiting area: guests along the street windows, the host at a stand beside the opening to the dining room.
-      load('people-theater', plan.waiting, 11.2, -2.4, WAITING_GUESTS),
-      load('people-standing', plan.waiting, 11.9, -0.5, 1),
+      load('lpd-restroom', plan.restroomB, 15.3, 7.2),
+      load('lpd-dining-bar', plan.bar, 14.2, 2.4),
+      load('lpd-food-prep', plan.prep, 13.2, 11.4),
+      load('lpd-food-prep', plan.dish, 13.2, 14.5),
+      load('lpd-storage', plan.storage, 18, 2.1),
+      load('lpd-office-small', plan.office, 18, 7),
+      // The servers' station, by the way to the kitchen.
+      load('plug-pos', plan.dining, 4.9, 7.6),
+      // Waiting area: a bench under the street windows and one on the west wall, the host at a stand beside the opening.
+      { ...load('people-theater', plan.waiting, 10.6, -2.8, WAITING_SEATS - 2, 180), seating: 'bench' as const },
+      { ...load('people-theater', plan.waiting, 8.8, -1.5, 2, 90), seating: 'bench' as const },
+      { ...load('people-standing', plan.waiting, 11.9, -0.45, 1, 180), outfit: 'service' as const },
       load('plug-pos', plan.waiting, 11.2, -0.75),
       load('lpd-breakroom', plan.waiting, 12.6, -1.4),
       load('plug-desktop', plan.office, 17.2, 5.2),
     ],
   };
+}
+
+/**
+ * Dining, 44 seats: four booths on the west wall, six tables of four and two of two, each its own load so each can be
+ * moved. Ways kept clear: 1.1 m (43 in) beside the booths, 1.4 m from the kitchen door to the front, the whole run from
+ * the waiting area to the bar, and at least 0.9 m (36 in, ADA Standards §403) between chair backs.
+ */
+function diningLoads(dining: Room): LoadItem[] {
+  return [
+    ...[0.98, 2.84, 4.7, 6.56].map(y => ({ ...load('people-restaurant', dining, 0.72, y, 4), seating: 'booths' as const })),
+    ...[3.4, 7.95].flatMap(x => [1.3, 3.95, 6.6].map(y => ({ ...load('people-restaurant', dining, x, y, 4), seating: 'tables-4' as const }))),
+    ...[4.75, 6.75].map(y => ({ ...load('people-restaurant', dining, 11.4, y, 2), seating: 'tables-2' as const })),
+    // Servers: one on the way from the kitchen, one by the booths, one at the front.
+    ...([[6.1, 5.4, 200], [1.95, 3.6, 90], [10.2, 2.4, 20]] as const).map(([x, y, yaw]) => ({ ...load('people-walking', dining, x, y, 1, yaw), outfit: 'service' as const })),
+  ];
+}
+
+/** The bar: six stools at a counter along the restroom wall with the bartender behind it, and two tables by the front. */
+function barLoads(bar: Room): LoadItem[] {
+  return [
+    { ...load('people-restaurant', bar, 14.35, 3.55, 6), seating: 'bar' },
+    { ...load('people-standing', bar, 13.9, 3.75, 1), outfit: 'service' },
+    ...[14.75].map(x => ({ ...load('people-restaurant', bar, x, 0.65, 2, 90), seating: 'tables-2' as const })),
+  ];
+}
+
+type FullServicePlan = ReturnType<typeof fullServiceRooms>;
+
+/** Back of house: what gives off heat. Each item stands at a wall or in a line with a way of 1.1 m or more before it. */
+function kitchenLoads(plan: FullServicePlan): LoadItem[] {
+  return [
+    // Cooks at the line, at the cold side of the pass and at the bench by the door; then prep and dish.
+    ...([[2.55, 14.65], [4.35, 14.65], [6.28, 14.4], [1.5, 10.95]] as const).map(([x, y]) => load('people-standing', plan.kitchen, x, y)),
+    ...([[11.9, 10.95], [13.5, 11.85]] as const).map(([x, y]) => load('people-standing', plan.prep, x, y)),
+    ...([[10.95, 14.8], [14.7, 14.95]] as const).map(([x, y]) => load('people-standing', plan.dish, x, y)),
+    // Cooking line against the back wall (y = 16.0 m), so the 4 ft deep hood overhangs the fronts by more than 6 in.
+    load('cook-g-range-6', plan.kitchen, 2.7, 15.49),
+    load('cook-g-fryer-open', plan.kitchen, 3.55, 15.49),
+    load('cook-g-griddle-flat', plan.kitchen, 4.45, 15.49),
+    load('fridge-prep', plan.kitchen, 6.28, 13.6, 1, 180),
+    load('fridge-reach-in', plan.kitchen, 7.3, 15.5),
+    load('fridge-freezer-small', plan.kitchen, 8.05, 15.5),
+    load('fridge-prep', plan.prep, 14.95, 10.25, 1, 180),
+    load('fridge-reach-in', plan.prep, 15.88, 11.25, 1, 270),
+    // Dish: soiled table, dishwasher under its hood, clean table, then the pot sink, left to right on the back wall.
+    load('ware-door-high', plan.dish, 11.85, 15.47),
+    load('ware-sink-3', plan.dish, 14.75, 15.57),
+  ];
+}
+
+/**
+ * Fixtures and furniture: no heat gain. Hand sinks in the kitchen, prep and dish rooms, and a mop sink (Food Code
+ * 5-203.11 and 5-203.13). Each restroom has one toilet, its centre 0.43 m (17 in) off the side wall with 1.52 × 1.5 m
+ * (60 × 59 in) clear round it, and the sink outside that (ADA Standards §604); grab bars are not drawn. The two
+ * restrooms back on to each other, so their pipes share a wall.
+ */
+function fixtures(plan: FullServicePlan): LoadItem[] {
+  const put = (id: string, room: Room, xM: number, yM: number, yawDeg = 0) => load(`fix-${id}`, room, xM, yM, 1, yawDeg);
+  return [
+    put('toilet', plan.restroomA, 13.71, 5.42, 180),
+    put('lavatory', plan.restroomA, 13.91, 6.9, 270),
+    put('toilet', plan.restroomB, 14.69, 5.42, 180),
+    put('lavatory', plan.restroomB, 14.49, 6.9, 90),
+    // Kitchen: benches at both ends of the line, the pass across a 1.2 m aisle from it, dry goods on the west wall.
+    put('table', plan.kitchen, 1.46, 15.5),
+    put('table', plan.kitchen, 5.7, 15.5),
+    put('pass', plan.kitchen, 2.9, 13.6, 180),
+    put('pass', plan.kitchen, 4.73, 13.6, 180),
+    put('shelf', plan.kitchen, 9.2, 15.64),
+    put('hand-sink', plan.kitchen, 0.31, 14.2, 90),
+    put('hand-sink', plan.kitchen, 9.74, 13.1, 270),
+    put('shelf', plan.kitchen, 0.33, 12.6, 90),
+    put('shelf', plan.kitchen, 0.33, 11.35, 90),
+    ...[1.5, 3.05, 6.4, 7.95].map(x => put('table', plan.kitchen, x, 10.25, 180)),
+    put('hand-sink', plan.prep, 10.55, 10.07, 180),
+    put('sink-2', plan.prep, 11.9, 10.21, 180),
+    put('table', plan.prep, 13.5, 10.25, 180),
+    put('table', plan.prep, 13.5, 12.55),
+    put('shelf', plan.prep, 15.05, 12.7),
+    put('dish-table', plan.dish, 10.85, 15.49),
+    put('dish-table', plan.dish, 12.86, 15.49),
+    put('shelf', plan.dish, 13.6, 13.3, 180),
+    put('shelf', plan.dish, 14.85, 13.3, 180),
+    put('hand-sink', plan.dish, 16.06, 14.4, 270),
+    put('mop-sink', plan.dish, 15.95, 13.4, 270),
+    ...[0.95, 2.2, 3.45].map(y => put('shelf', plan.storage, 19.25, y, 270)),
+    put('shelf', plan.storage, 17.6, 0.35, 180),
+    put('shelf', plan.storage, 17.9, 3.9),
+    put('lockers', plan.storage, 16.66, 3.2, 90),
+    ...[18.55, 19.03].map(x => put('cabinet', plan.office, x, 4.6, 180)),
+  ];
 }
 
 function fullServiceRooms() {
@@ -597,7 +760,8 @@ function fullServiceRooms() {
     lengthM: 2.2,
     widthM: 3,
     heightM: 2.7,
-    openings: [door('py', 0.6, 0.8)],
+    // 0.9 m (36 in): a clear width of at least 32 in (ADA Standards §404).
+    openings: [door('py', 0.55, 0.9)],
   });
   const restroomB = room({
     name: 'Restroom B',
@@ -607,7 +771,8 @@ function fullServiceRooms() {
     lengthM: 2.2,
     widthM: 3,
     heightM: 2.7,
-    openings: [door('py', 0.6, 0.8)],
+    // 0.9 m (36 in): a clear width of at least 32 in (ADA Standards §404).
+    openings: [door('py', 0.55, 0.9)],
   });
   const corridor = room({
     name: 'Corridor',
@@ -638,7 +803,8 @@ function fullServiceRooms() {
     lengthM: 6.4,
     widthM: 3.2,
     heightM: 3.4,
-    openings: [door('nx', 1, 1.2)],
+    // The same door as the kitchen's: both must start at the same place, or the plan shows two.
+    openings: [door('nx', 1.2, 1.2)],
   });
   const dish = room({
     name: 'Dish',
@@ -701,6 +867,7 @@ function fullServiceRooms() {
     dish,
     restroomA,
     restroomB,
+    storage,
     office,
   };
 }
@@ -746,7 +913,7 @@ export const BUILTIN_TEMPLATES: BuiltinTemplate[] = [
     id: 'full-service',
     name: 'Full-service restaurant',
     description:
-      'Street entrance with a vestibule, a waiting area with a host stand, dining, bar, kitchen, prep, dish, restrooms, storage, office, and corridor, with climate, loads, and complete air systems: a ducted RTU for the dining room, bar, waiting area, corridor, and storage, a 10 ft hood with make-up air to the kitchen and prep, restroom exhaust, a Type II hood over the dishwasher, and an office ERV with a ductless heat pump.',
+      'Street, parking and planting around the building; street entrance with a vestibule, a waiting area with a host stand, dining, bar, kitchen, prep, dish, restrooms, storage, office, and corridor, with climate, loads, and complete air systems: a ducted RTU for the dining room, bar, waiting area, corridor, and storage, a 10 ft hood with make-up air to the kitchen and prep, restroom exhaust, a Type II hood over the dishwasher, and an office ERV with a ductless heat pump.',
     create: createFullServiceProject,
   },
 ];

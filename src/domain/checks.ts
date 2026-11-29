@@ -41,6 +41,7 @@ export function stepForSelection(selection: Selection): Exclude<BuildStep, 'chec
     case 'opening':
     case 'wallRun':
     case 'wallOpening':
+    case 'outdoor':
       return 'spaces';
     case 'load':
     case 'site':

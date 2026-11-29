@@ -5,11 +5,11 @@
 import type { BuildStep } from './checks';
 
 /** Opacity of each layer in a phase. Layers outside the active phase stay visible and clickable but recede. */
-export function stepFade(step: BuildStep): { spaces: number; loads: number; equipment: number; ducts: number } {
-  if (step === 'spaces') return { spaces: 1, loads: 0.16, equipment: 0.16, ducts: 0.12 };
-  if (step === 'loads') return { spaces: 0.4, loads: 1, equipment: 0.16, ducts: 0.12 };
-  if (step === 'systems') return { spaces: 0.4, loads: 0.16, equipment: 1, ducts: 1 };
-  return { spaces: 1, loads: 1, equipment: 1, ducts: 1 };
+export function stepFade(step: BuildStep): { spaces: number; loads: number; fixtures: number; equipment: number; ducts: number; site: number } {
+  if (step === 'spaces') return { spaces: 1, loads: 0.16, fixtures: 1, equipment: 0.16, ducts: 0.12, site: 1 };
+  if (step === 'loads') return { spaces: 0.4, loads: 1, fixtures: 1, equipment: 0.16, ducts: 0.12, site: 0.25 };
+  if (step === 'systems') return { spaces: 0.4, loads: 0.16, fixtures: 0.16, equipment: 1, ducts: 1, site: 0.25 };
+  return { spaces: 1, loads: 1, fixtures: 1, equipment: 1, ducts: 1, site: 1 };
 }
 
 /** Label priorities: on overlap the lower one hides. */

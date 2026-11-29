@@ -144,6 +144,27 @@ Rules live in `src/domain/smartDrop.ts`; Studio's `placeEquipment`, `beginDuctAt
 - **Everything happens on the main canvas.** Inspectors stay slim. Keep the phases (Spaces, Loads, Systems,
   Check) as they are.
 
+## Loads, fixtures and furniture on the plan
+
+- **One layout for both views.** `layoutLoads(project)` (`src/domain/loadLayout.ts`) says where every person, table, desk
+  and light of a load stands; the plan and 3D both draw it. Never place things in only one view, and never read counts or
+  gains from the layout.
+- **The plan's symbol is the 3D model seen from above** (`topView.ts`, `LoadTopView.tsx`), in `LOAD_CATEGORY_COLOR`. A new
+  model needs no plan symbol. A load with nothing to draw is a circle with its category icon.
+- **A large people load is spread** with ways between tables and clear of doors. One table, booth, bar or bench
+  (`people` up to what it seats), or one standing person, stands exactly at its point with its own `yawDeg`. A template
+  that needs a set place for each table uses one load per table.
+- `LoadItem.seating` and `.outfit` (inspector: Seating, Clothing) default to the space's use. `LoadItem.lights` holds the
+  light type, columns, rows and the lights moved by hand. All three are drawing only. Automatic lights keep clear of
+  diffusers, hoods and ducts; a grid the user set is drawn whole.
+- **Fixtures and furniture** are the load category `fixtures` (ids `fix-*`): no heat gain, and left out of every load
+  count and total (use `heatLoads()` / `isFixtureLoad()`). They belong to Spaces and to Loads: both catalogues list them,
+  both phases move them (`data-fixture` on the hit), and `stepFade().fixtures` keeps them solid in both. Wall fixtures
+  dropped beside a wall turn their backs to it and snap to it (`againstWall`; free-standing ones are in `FREE_STANDING`).
+- **Order for clicks:** in Systems and Check, loads are under ducts and equipment, so a desk does not take a diffuser's
+  click. In Spaces and Loads they are on top. Lights can be clicked only in Loads and Check, and under fixtures and
+  other loads until their own load is selected. The selected load's handle is over every load.
+
 ## The 3D view
 
 The 3D view follows these conventions too. It draws the list `buildScene(project)` makes in
@@ -172,14 +193,14 @@ The 3D view follows these conventions too. It draws the list `buildScene(project
   manufacturer's drawing; it agrees with the plan (intake at −x, condenser on −y, a wall hood or high-wall unit backs
   onto +y). Ceiling diffusers and grilles stay simple blocks in their air colour; roof hoods and louvers carry a band or
   frame in it. A new catalogue product needs a line in `build()`, or it is drawn as a block.
-- **Loads look like what they are** (`loadModels.ts` for the shapes, `loadScene.ts` for where they stand). Same part
+- **Loads look like what they are** (`loadModels.ts` for the shapes, `loadLayout.ts` for where they stand, `loadScene.ts`
+  for the pieces). Same part
   lists and rules as units: an appliance stays inside its item's own size, front on −y; the front turns away from a wall
   right in front of it (`facing`). A thin floor outline in `LOAD_CATEGORY_COLOR` ties it to the plan's rectangle.
   Counter appliances (`standHeight`) stand on a plain table, or on the load they were dropped on. People are drawn one
-  by one up to 200 (posed and seated by `groupOf`), area office loads as one workstation per 11.6 m², lights as fixtures
-  clear of diffusers, hoods and ducts. Their places are an illustration found by `places()`, nearest the marker first;
-  never read counts or gains from them. If nothing can be drawn, a floor marker is. Copies of one model share one piece
+  by one up to 200, area office loads as one workstation per 11.6 m², lights as fixtures. If nothing can be drawn, a floor marker is. Copies of one model share one piece
   (`copies`, drawn instanced). A new load product needs a line in `build()`, or it is drawn as a block.
+  No `edge` lines on a part with a bevel of 0.025 or more: they read as a wireframe.
 - **Clashes use envelopes, not models:** `scene.solids` holds each item's plain box. Push to it whenever equipment is
   drawn a new way; never make the clash check read model parts.
 - **Keep models cheap:** `unitGeometry.ts` merges a model's parts into one mesh per material and caches it by model key.
@@ -215,7 +236,8 @@ The 3D view follows these conventions too. It draws the list `buildScene(project
 - **Phase fade:** `stepFade` (in `src/domain/viewRules.ts`) for both views. In 3D, ceilings fade twice as far, so
   ducts read in Systems.
 - **Visibility and graphics** (`src/domain/view3d.ts`): the categories, ghost surfaces and transparency, stored as
-  `hvac-3d-view`. A category also follows its Layers row (Spaces and walls, Loads, Equipment, Ducts).
+  `hvac-3d-view`. A category also follows its Layers row (Spaces and walls, Loads and fixtures, Equipment,
+  Ducts, Site).
 - **Picking:** a click goes through pieces under 60 % opaque to the first solid one. Doors and windows win within
   14 px. Selecting switches to the item's phase, as on the plan.
 - **Labels:** HTML, decluttered with `LABEL_PRIORITY`. Room names and OUTSIDE AIR always show; duct, equipment and
@@ -234,6 +256,28 @@ The 3D view follows these conventions too. It draws the list `buildScene(project
   `scene.solids` and the clash check use that, and skip pieces marked `lookOnly`, so ceilings never change a clash.
 - **Ceilings** and **Roofs** are separate categories. The realistic ceiling has no top face, so hiding Roofs looks down
   onto the ducts.
+
+## The site (`outdoor.ts`, `outdoorScene.ts`, `OutdoorMarks.tsx`)
+
+- The UI says **Site**; the code says `outdoor` (`Project.outdoor`), because `Project.site` is the climate. Drawing only:
+  no load, check or clash reads it, and its pieces are `lookOnly`. Heights are stored for a later shading calculation.
+- `OUTDOOR_CATALOG` has three forms: `area` (dragged as a rectangle), `round` (tree, shrub) and `box`. Areas are drawn in
+  catalogue order (lawn under road under sidewalk), objects after them. x and y are the centre; yaw turns the item.
+- Catalogue → Construction and site: click a row to pick it, then drag an area or click to place objects, repeatedly,
+  until Esc; or drag the row onto the canvas. **Default surroundings** (Project tab) adds an editable set around the
+  entrance side (`defaultSurroundings`); it needs a space or wall (`canSurround`)
+  and gives way to Remove all once there are site items.
+- The plan draws the site under the rooms, with a paper polygon under each room so the lawn never tints a room fill.
+- Site items are hit only in Spaces and Check. Dragging an unselected area pans the plan, because a lawn lies under
+  everything; a selected one moves. Handles resize and rotate. The lock hides them.
+- A named area shows its name only where it fits inside the area (3D: with Details on all items); a named object always
+  does.
+- The full-service template has its own site (`fullServiceOutdoor` in `templates.ts`). Saved templates and copies keep
+  theirs (`cloneProject`).
+- `site` fades to 0.25 in Loads and Systems (`viewRules.ts`). Layers has a Site row, Visibility and graphics a Site
+  category.
+- 3D ground heights: areas sit 1 mm apart by rank, under the floors (12 mm) and under the contact shade
+  (`GROUND_SHADE_Z`, 8 mm). Keep a new layer inside that stack. The sun's shadow box is wider when there is a site.
 
 ## Walking in 3D (`walk.ts`, `WalkRig.tsx`)
 
@@ -257,6 +301,10 @@ The 3D view follows these conventions too. It draws the list `buildScene(project
   walls and refuses steps over 0.5 m. Furniture, people and equipment do not block on purpose.
 - Per-frame movement never sets React state (`WalkReport` moves the map marker); the HUD re-renders only when the room
   or level changes. Standing still must draw nothing.
+
+- Site items stop you too (`outdoorWalls`: solid objects, tree trunks, lamps; not shrubs or areas), and the walk may go
+  5 m past the site's ground. The map shows rooms only; outside it, the marker stays at the map's edge. With **Sky and
+  horizon** on, walking shows the sky and hides the grid.
 
 ## 3D building look (`buildingScene.ts`)
 

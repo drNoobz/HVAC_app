@@ -314,6 +314,22 @@ async function main() {
       t.mark([t.btn('Catalogue', t.side()), row(t.row('Exterior wall')), row(t.row('Door')), row(t.row('Window')), { el: t.plan().querySelector(`[data-opening="${door.id}"]`), pad: 14 }]);
     });
 
+    // 6b. Fixtures and furniture
+    await run(
+      async (t, { W }) => {
+        await t.dropAt('Potted plant', 0.5, 5.2);
+        await t.dropAt('Sofa', 0.9, 3.4);
+        await t.dropAt('Meeting table', W - 2.6, 2.6);
+        t.row('Sofa').scrollIntoView({ block: 'center' });
+        await t.sleep(400);
+      },
+      { W }
+    );
+    await shot('06b-furnish', t => {
+      const placed = id => t.plan().querySelector(`[data-fixture][data-id="${t.project().loads.find(item => item.loadId === id).id}"]`);
+      t.mark([{ el: t.side().querySelectorAll('.load-group-title')[3], badge: 'r' }, { el: placed('fix-sofa'), pad: 6 }, { el: placed('fix-meeting'), pad: 6 }, ['Length', 'Depth', 'Height'].map(label => t.fieldLabel(label))]);
+    });
+
     // 7. People
     await run(async t => {
       await t.phase('Loads');
@@ -331,6 +347,8 @@ async function main() {
         t.row('Moderately active office work'),
         t.fieldLabel('People'),
         t.fieldLabel('Type'),
+        t.fieldLabel('Seating'),
+        t.fieldLabel('Clothing'),
       ])
     );
 
@@ -344,8 +362,9 @@ async function main() {
       await t.dropAt('Office, medium, 100% laptop', 13, 9);
       t.btn('Lighting', t.side()).click();
       await t.sleep(250);
+      await t.clickEl(t.plan().querySelector('[data-cell="0,0"]'));
     });
-    await shot('08-lights', t => t.mark([{ el: t.btn('Lighting', t.side()), badge: 'r' }, { el: t.row('Office, 13.9 m'), pad: 1, badge: 'r' }, { el: t.btn('Office and plug loads', t.side()), badge: 'r' }]));
+    await shot('08-lights', t => t.mark([{ el: t.btn('Lighting', t.side()), badge: 'r' }, { el: t.row('Office, 13.9 m'), pad: 1, badge: 'r' }, { el: t.btn('Office and plug loads', t.side()), badge: 'r' }, ['Lights', 'Columns', 'Rows'].map(label => t.fieldLabel(label)), { el: t.plan().querySelector('[data-cell="1,1"]'), pad: 6 }]));
 
     // 9. Climate
     await run(async t => {
@@ -523,7 +542,7 @@ async function main() {
       await t.sleep(1200);
     });
     await shot('17b-3d-graphics', t =>
-      t.mark([t.btn('Layers ▾'), { el: [t.layersRow('Fade by phase'), t.layersRow('Ghost surfaces'), t.layersRow('Realistic materials'), t.layersRow('Shadows')], badge: 'l' }, { el: document.querySelector('.vg-grid'), pad: 2, badge: 'l' }])
+      t.mark([t.btn('Layers ▾'), { el: [t.layersRow('Fade by phase'), t.layersRow('Ghost surfaces'), t.layersRow('Realistic materials'), t.layersRow('Shadows'), t.layersRow('Sky and horizon')], badge: 'l' }, { el: document.querySelector('.vg-grid'), pad: 2, badge: 'l' }])
     );
 
     await run(async t => {
@@ -531,6 +550,29 @@ async function main() {
       await t.sleep(200);
       t.btn('Layers ▾').click();
       await t.sleep(200);
+    });
+
+    // 17d. The site around the building (before the walk, which shows it through the windows)
+    await run(async t => {
+      [...document.querySelectorAll('.step-bar button')].find(b => b.textContent.includes('Spaces')).click();
+      await t.sleep(500);
+      await t.tab('Project');
+      t.btn('Default surroundings').click();
+      await t.sleep(600);
+      t.btn('Layers ▾').click();
+      await t.sleep(1500);
+    });
+    await shot('17d-site', t =>
+      t.mark([
+        [...document.querySelectorAll('.step-bar button')].find(b => b.textContent.includes('Spaces')),
+        { el: [...document.querySelectorAll('.panel-section')].find(section => section.querySelector('h3')?.textContent === 'Site'), pad: -2, badge: 'r' },
+        { el: t.layersRow('Site'), badge: 'l' },
+      ])
+    );
+    await run(async t => {
+      t.btn('Layers ▾').click();
+      [...document.querySelectorAll('.step-bar button')].find(b => b.textContent.includes('Check')).click();
+      await t.sleep(600);
     });
 
     // 17c. Walking inside

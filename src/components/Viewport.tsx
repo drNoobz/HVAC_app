@@ -29,6 +29,7 @@ import { walkStart } from '@/domain/walk';
 import { AIR_KEY_LABEL, AIR_KEY_ORDER, AirKey, NorthGlyph, type AirKeyEntry } from './PlanView';
 import { shellEdges, shellGeometry } from './shellGeometry';
 import { softDisc, surfaceMaps, type PatternFinish, type SurfaceLook } from './surfaceTextures';
+import { foliageTexture, LEAF_CUT } from './foliageTextures';
 import { unitGeometry } from './unitGeometry';
 
 const SNAP_M = 0.05;
@@ -56,6 +57,7 @@ export interface ViewportProps {
   onDrawRoom: (rect: { xM: number; yM: number; lengthM: number; widthM: number }) => void;
   onPlace: (point: { xM: number; yM: number }, catalogId: string) => void;
   onPlaceLoad?: (point: { xM: number; yM: number }, loadId: string) => void;
+  onPlaceOutdoor?: (point: { xM: number; yM: number }, kind: string) => void;
   onContextMenu: (selection: Selection, x: number, y: number) => void;
   /** Walking through the building, from this room; null looks from outside. */
   walk?: WalkRequest | null;
@@ -83,6 +85,10 @@ interface Finish {
 
 interface SceneLook {
   background: number;
+  /** The sky from overhead down to the horizon, where it meets the background, and the far ground seen while walking. */
+  zenith: number;
+  horizon: number;
+  field: number;
   sky: number;
   groundLight: number;
   light: number;
@@ -117,7 +123,7 @@ const finish = (color: number, roughness: number, metalness: number): Finish => 
  */
 const SCENE_LOOK: Record<Theme, SceneLook> = {
   light: {
-    background: 0xd7e1e8, sky: 0xf7fafc, groundLight: 0xc5d0d6, light: 1.0, sun: 1.15, fill: 0.3, indoor: 0.75, gridMajor: 0x8aa0ae, gridMinor: 0xbfcbd3, edge: 0x5c6d78, selectEdge: 0xd9843f,
+    background: 0xd7e1e8, zenith: 0x8fb9dc, horizon: 0xe6eef2, field: 0xb9c4ab, sky: 0xf7fafc, groundLight: 0xc5d0d6, light: 1.0, sun: 1.15, fill: 0.3, indoor: 0.75, gridMajor: 0x8aa0ae, gridMinor: 0xbfcbd3, edge: 0x5c6d78, selectEdge: 0xd9843f,
     reflection: 0.5,
     finishes: {
       cabinet: finish(0xa8a79c, 0.5, 0.1),
@@ -156,6 +162,13 @@ const SCENE_LOOK: Record<Theme, SceneLook> = {
       doorPaint: finish(0x77726a, 0.55, 0.05),
       doorFrame: finish(0x5c5852, 0.55, 0.1),
       hair: finish(0x33271f, 0.8, 0),
+      leaf: finish(0x7da35c, 0.85, 0),
+      leafDark: finish(0x739c57, 0.85, 0),
+      leafCore: finish(0x37482a, 1, 0),
+      needle: finish(0x6f8f66, 0.9, 0),
+      bark: finish(0x8a7868, 1, 0),
+      tyre: finish(0x2c2e30, 0.85, 0),
+      carGlass: finish(0x3d4d56, 0.15, 0.2),
     },
     ground: 0xf1f4ef,
     shading: 1,
@@ -182,10 +195,17 @@ const SCENE_LOOK: Record<Theme, SceneLook> = {
       membrane: surface(0xebedea, 0xbcbfbc, 0.85, 0, 0.8),
       seam: surface(0x9aa6ab, 0x6f7b80, 0.5, 0.25, 3),
       shingle: surface(0x6f6a64, 0x4b4742, 0.95, 0, 2),
+      grass: surface(0x8fb06a, 0x769a55, 1, 0, 1),
+      soil: surface(0x8a6f55, 0x65503c, 1, 0, 2),
+      gravel: surface(0xc9c3b6, 0x9d978b, 1, 0, 2),
+      water: surface(0x7fb0c4, 0xa6cfdd, 0.12, 0.1, 0.4),
+      asphalt: surface(0x8d9194, 0x7c8083, 0.95, 0, 0.6),
+      paving: surface(0xd3d0c8, 0xa7a49c, 0.9, 0, 0.8),
+      marking: surface(0xf2f1ea, 0xd9d8d0, 0.8, 0, 0),
     },
   },
   dark: {
-    background: 0x0c1115, sky: 0xdde6ee, groundLight: 0x33404b, light: 0.95, sun: 1.05, fill: 0.25, indoor: 0.75, gridMajor: 0x3b4a55, gridMinor: 0x222c34, edge: 0x8796a1, selectEdge: 0xd9843f,
+    background: 0x0c1115, zenith: 0x16263a, horizon: 0x2a3742, field: 0x1c241d, sky: 0xdde6ee, groundLight: 0x33404b, light: 0.95, sun: 1.05, fill: 0.25, indoor: 0.75, gridMajor: 0x3b4a55, gridMinor: 0x222c34, edge: 0x8796a1, selectEdge: 0xd9843f,
     reflection: 0.4,
     finishes: {
       cabinet: finish(0x95958d, 0.5, 0.1),
@@ -224,6 +244,13 @@ const SCENE_LOOK: Record<Theme, SceneLook> = {
       doorPaint: finish(0x6a665f, 0.55, 0.05),
       doorFrame: finish(0x514e49, 0.55, 0.1),
       hair: finish(0x33271f, 0.8, 0),
+      leaf: finish(0x5b7848, 0.85, 0),
+      leafDark: finish(0x547243, 0.85, 0),
+      leafCore: finish(0x232f1b, 1, 0),
+      needle: finish(0x4e6749, 0.9, 0),
+      bark: finish(0x655749, 1, 0),
+      tyre: finish(0x222426, 0.85, 0),
+      carGlass: finish(0x1d282e, 0.15, 0.2),
     },
     ground: 0x1b2328,
     shading: 1.5,
@@ -250,6 +277,13 @@ const SCENE_LOOK: Record<Theme, SceneLook> = {
       membrane: surface(0x7f8382, 0x616564, 0.85, 0, 0.8),
       seam: surface(0x66727a, 0x495359, 0.5, 0.25, 3),
       shingle: surface(0x4d4a46, 0x33302d, 0.95, 0, 2),
+      grass: surface(0x3f5634, 0x334829, 1, 0, 1),
+      soil: surface(0x4a3b2d, 0x362a1f, 1, 0, 2),
+      gravel: surface(0x68655e, 0x4e4b45, 1, 0, 2),
+      water: surface(0x2c4d5b, 0x3f6675, 0.12, 0.1, 0.4),
+      asphalt: surface(0x3e4245, 0x34383a, 0.95, 0, 0.6),
+      paving: surface(0x64625d, 0x4b4945, 0.9, 0, 0.8),
+      marking: surface(0x9c9b94, 0x87867f, 0.8, 0, 0),
     },
   },
 };
@@ -450,12 +484,22 @@ function Copies({ geometry, copies, children, ...mesh }: { geometry: THREE.Buffe
   );
 }
 
+/** Foliage is lit as the crown it belongs to: a card's back is as bright as its front. */
+function crownLit(shader: { fragmentShader: string }) {
+  shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n\tnormal = normalize( vNormal );\n\tnonPerturbedNormal = normal;');
+}
+const crownLitKey = () => 'crown-lit';
+
+/** Plants carry a drawn texture: leaves and needles cut out of their cards, and bark round their branches. */
+const PLANT_TEXTURE: Partial<Record<UnitMaterial, 'leaf' | 'needle' | 'bark'>> = { leaf: 'leaf', leafDark: 'leaf', needle: 'needle', bark: 'bark' };
+
 /** A unit or load drawn part by part: one mesh per material, and faint outlines on its main panels. */
 const UnitModelPiece = memo(function UnitModelPiece({ piece, opacity, selected, theme, shadows }: { piece: Extract<ScenePiece, { shape: 'model' }>; opacity: number; selected: boolean; theme: Theme; shadows: boolean }) {
   const reflections = useContext(ReflectionContext);
   const geometry = unitGeometry(piece.model);
   const look = SCENE_LOOK[theme];
-  const air = useMemo(() => sceneColor(ink(piece.color)), [piece.color, theme]);
+  // Car paint goes dark at night like other fills; air and load colours are inked to stand out.
+  const air = useMemo(() => (piece.category === 'site' ? pieceColor({ ...piece, fill: true }) : sceneColor(ink(piece.color))), [piece.color, piece.category, theme]);
   const select = useMemo(() => sceneColor(PLAN_COLOR.select), [theme]);
   const shown = selected ? Math.max(opacity, 0.5) : opacity;
   const userData = { piece, opacity: shown };
@@ -463,11 +507,35 @@ const UnitModelPiece = memo(function UnitModelPiece({ piece, opacity, selected, 
     const surface: Finish = material === 'air' ? finish(air, 0.5, 0.1) : look.finishes[material];
     const opacity = shown * (surface.opacity ?? 1);
     const seeThrough = opacity < 0.999;
-    const shared = { userData, renderOrder: seeThrough ? 2 : 0, castShadow: shadows && !seeThrough && !piece.noShadow, receiveShadow: shadows };
-    const skin = (
+    const plant = PLANT_TEXTURE[material];
+    const leafy = plant === 'leaf' || plant === 'needle';
+    // A crown's own shade is in its cards: shadows of single cards only speckle it.
+    const shared = { userData, renderOrder: seeThrough ? 2 : 0, castShadow: shadows && !seeThrough && !piece.noShadow, receiveShadow: shadows && !leafy };
+    const skin = leafy ? (
       <meshStandardMaterial
         key={seeThrough ? 'see-through' : 'solid'}
         color={surface.color}
+        map={foliageTexture(plant)}
+        vertexColors
+        roughness={surface.roughness}
+        metalness={0}
+        // Light through the leaves on the shaded side.
+        emissive={selected ? select : surface.color}
+        emissiveMap={selected ? null : foliageTexture(plant)}
+        emissiveIntensity={selected ? 0.3 : 0.07}
+        alphaTest={LEAF_CUT * opacity}
+        alphaToCoverage={!seeThrough}
+        transparent={seeThrough}
+        opacity={opacity}
+        side={THREE.DoubleSide}
+        onBeforeCompile={crownLit}
+        customProgramCacheKey={crownLitKey}
+      />
+    ) : (
+      <meshStandardMaterial
+        key={seeThrough ? 'see-through' : 'solid'}
+        color={surface.color}
+        map={plant ? foliageTexture(plant) : null}
         roughness={surface.roughness}
         metalness={surface.metalness}
         envMap={reflections}
@@ -545,7 +613,7 @@ const ShellPiece = memo(function ShellPiece({ piece, opacity, selected, theme, s
         const surface = finish === 'plan' ? null : look.surfaces[finish];
         const maps = surface && finish !== 'plan' ? surfaceMaps(finish, surface) : null;
         return (
-          <mesh key={finish} geometry={geometry} userData={userData} renderOrder={transparent ? 2 : 0} castShadow={shadows && !transparent && finish !== 'trim' && piece.category !== 'floors'} receiveShadow={shadows}>
+          <mesh key={finish} geometry={geometry} userData={userData} renderOrder={transparent ? (piece.category === 'site' ? 1 : 2) : 0} castShadow={shadows && !transparent && finish !== 'trim' && piece.category !== 'floors' && piece.category !== 'site'} receiveShadow={shadows}>
             <meshStandardMaterial
               key={`${theme}${transparent}${maps ? 'map' : ''}`}
               color={maps ? tint : flat}
@@ -590,6 +658,48 @@ function Ground({ theme, bounds, shadows }: { theme: Theme; bounds: { min: Vec3;
     <mesh position={[(bounds.min[0] + bounds.max[0]) / 2, (bounds.min[1] + bounds.max[1]) / 2, -0.01]} raycast={noRaycast} receiveShadow={shadows} renderOrder={-1}>
       <planeGeometry args={[width + apron * 2, depth + apron * 2]} />
       <meshStandardMaterial color={SCENE_LOOK[theme].ground} emissive={SCENE_LOOK[theme].ground} emissiveIntensity={0.12} alphaMap={disc} transparent depthWrite={false} roughness={1} />
+    </mesh>
+  );
+}
+
+const SKY_VERTEX = `
+varying vec3 vWay;
+void main() {
+  vWay = position;
+  vec4 at = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0);
+  gl_Position = at.xyww;
+}`;
+const SKY_FRAGMENT = `
+uniform vec3 zenith;
+uniform vec3 horizon;
+uniform vec3 below;
+uniform float haze;
+varying vec3 vWay;
+void main() {
+  float up = normalize(vWay).z;
+  vec3 color = up > 0.0 ? mix(horizon, zenith, pow(min(1.0, up * 1.6), 0.6)) : mix(horizon, below, clamp(-up / haze, 0.0, 1.0));
+  gl_FragColor = vec4(color, 1.0);
+  #include <colorspace_fragment>
+}`;
+
+/** A sky that stays put round the camera. Below the horizon is the plain background, or far ground while walking. */
+function Sky({ theme, walking }: { theme: Theme; walking: boolean }) {
+  const look = SCENE_LOOK[theme];
+  const uniforms = useMemo(
+    () => ({
+      zenith: { value: new THREE.Color(look.zenith) },
+      horizon: { value: new THREE.Color(look.horizon) },
+      below: { value: new THREE.Color(walking ? look.field : look.background) },
+      haze: { value: walking ? 0.05 : 0.22 },
+    }),
+    [look, walking],
+  );
+  const invalidate = useThree(state => state.invalidate);
+  useEffect(() => invalidate(), [uniforms, invalidate]);
+  return (
+    <mesh raycast={noRaycast} renderOrder={-10} frustumCulled={false}>
+      <sphereGeometry args={[10, 32, 20]} />
+      <shaderMaterial key={`${theme}${walking}`} uniforms={uniforms} vertexShader={SKY_VERTEX} fragmentShader={SKY_FRAGMENT} side={THREE.BackSide} depthTest={false} depthWrite={false} toneMapped={false} />
     </mesh>
   );
 }
@@ -769,8 +879,11 @@ function labelActive(label: SceneLabel, selection: Selection): boolean {
   return pieceSelected({ pick: label.pick }, selection);
 }
 
+/** How much further sun shadows reach with a site around the building. */
+const SITE_SHADOW_M = 14;
+
 /** Sky light, a sun from the south-east that can cast shadows over the whole project, and a soft fill opposite it. */
-function Lights({ theme, bounds, shadows }: { theme: Theme; bounds: { min: Vec3; max: Vec3 }; shadows: boolean }) {
+function Lights({ theme, bounds, shadows, wide }: { theme: Theme; bounds: { min: Vec3; max: Vec3 }; shadows: boolean; wide: boolean }) {
   const look = SCENE_LOOK[theme];
   const sun = useRef<THREE.DirectionalLight>(null);
   const invalidate = useThree(state => state.invalidate);
@@ -783,13 +896,14 @@ function Lights({ theme, bounds, shadows }: { theme: Theme; bounds: { min: Vec3;
     light.target.position.copy(center);
     light.target.updateMatrixWorld();
     const camera = light.shadow.camera;
-    const reach = span * 0.85;
+    // With a site to light, the shadows reach past the building.
+    const reach = span * 0.85 + (wide ? SITE_SHADOW_M : 0);
     camera.left = -reach;
     camera.right = reach;
     camera.top = reach;
     camera.bottom = -reach;
-    camera.near = 0.5;
-    camera.far = span * 4;
+    camera.near = wide ? -SITE_SHADOW_M : 0.5;
+    camera.far = span * 4 + (wide ? SITE_SHADOW_M : 0);
     camera.updateProjectionMatrix();
     light.shadow.needsUpdate = true;
     invalidate();
@@ -799,11 +913,12 @@ function Lights({ theme, bounds, shadows }: { theme: Theme; bounds: { min: Vec3;
       <color attach="background" args={[look.background]} />
       <hemisphereLight color={look.sky} groundColor={look.groundLight} intensity={look.light} />
       <directionalLight
+        key={wide ? 'wide' : 'near'}
         ref={sun}
         position={[from.x, from.y, from.z]}
         intensity={look.sun}
         castShadow={shadows}
-        shadow-mapSize={[2048, 2048]}
+        shadow-mapSize={wide ? [4096, 4096] : [2048, 2048]}
         shadow-bias={-0.0004}
         shadow-normalBias={0.03}
         shadow-radius={3}
@@ -813,7 +928,7 @@ function Lights({ theme, bounds, shadows }: { theme: Theme; bounds: { min: Vec3;
   );
 }
 
-export default function Viewport({ project, step, clashes = [], layers, view3d, selection, tool, fitToken, cameraPose = 'orbit', onCameraSettled, onSelect, onDrawRoom, onPlace, onPlaceLoad, onContextMenu, walk = null, onWalkEnd, onWalkFull, onWalkCeilings }: ViewportProps) {
+export default function Viewport({ project, step, clashes = [], layers, view3d, selection, tool, fitToken, cameraPose = 'orbit', onCameraSettled, onSelect, onDrawRoom, onPlace, onPlaceLoad, onPlaceOutdoor, onContextMenu, walk = null, onWalkEnd, onWalkFull, onWalkCeilings }: ViewportProps) {
   const theme = useTheme();
   const hostRef = useRef<HTMLDivElement>(null);
   const piecesRef = useRef<THREE.Group>(null);
@@ -821,8 +936,8 @@ export default function Viewport({ project, step, clashes = [], layers, view3d, 
   const apiRef = useRef<Api | null>(null);
   const labelEls = useRef(new Map<string, HTMLDivElement>());
   const northRef = useRef<SVGGElement | null>(null);
-  const handlersRef = useRef({ onSelect, onDrawRoom, onPlace, onPlaceLoad, onContextMenu });
-  handlersRef.current = { onSelect, onDrawRoom, onPlace, onPlaceLoad, onContextMenu };
+  const handlersRef = useRef({ onSelect, onDrawRoom, onPlace, onPlaceLoad, onPlaceOutdoor, onContextMenu });
+  handlersRef.current = { onSelect, onDrawRoom, onPlace, onPlaceLoad, onPlaceOutdoor, onContextMenu };
   const toolRef = useRef(tool);
   toolRef.current = tool;
   const roomsRef = useRef(project.rooms);
@@ -984,7 +1099,13 @@ export default function Viewport({ project, step, clashes = [], layers, view3d, 
         apiRef.current?.invalidate();
         return;
       }
-      if (Math.hypot(event.clientX - downX, event.clientY - downY) < CLICK_PX && toolRef.current.kind !== 'draw') {
+      const clicked = Math.hypot(event.clientX - downX, event.clientY - downY) < CLICK_PX;
+      if (clicked && toolRef.current.kind === 'outdoor') {
+        const point = groundAt(event.clientX, event.clientY);
+        if (point) handlersRef.current.onPlaceOutdoor?.({ xM: snap(point.x), yM: snap(point.y) }, toolRef.current.outdoorId);
+        return;
+      }
+      if (clicked && toolRef.current.kind !== 'draw') {
         handlersRef.current.onSelect(pickAt(event.clientX, event.clientY));
       }
     };
@@ -1010,12 +1131,13 @@ export default function Viewport({ project, step, clashes = [], layers, view3d, 
     const onDrop = (event: DragEvent) => {
       host.dataset.drop = '';
       const drag = parseCatalogDrag(event.dataTransfer?.getData(CATALOG_MIME) ?? '');
-      if (!drag || (drag.kind !== 'equipment' && drag.kind !== 'load')) return;
+      if (!drag || (drag.kind !== 'equipment' && drag.kind !== 'load' && drag.kind !== 'outdoor')) return;
       event.preventDefault();
       const hit = groundAt(event.clientX, event.clientY);
       if (!hit) return;
       const point = { xM: snap(hit.x), yM: snap(hit.y) };
-      if (drag.kind === 'load') handlersRef.current.onPlaceLoad?.(point, drag.id);
+      if (drag.kind === 'outdoor') handlersRef.current.onPlaceOutdoor?.(point, drag.id);
+      else if (drag.kind === 'load') handlersRef.current.onPlaceLoad?.(point, drag.id);
       else handlersRef.current.onPlace(point, drag.id);
     };
     host.addEventListener('pointerdown', onPointerDown, true);
@@ -1051,27 +1173,31 @@ export default function Viewport({ project, step, clashes = [], layers, view3d, 
           gl={{ antialias: true, logarithmicDepthBuffer: true }}
           camera={{ fov: 45, near: 0.1, far: 500, up: [0, 0, 1], position: [initial.position.x, initial.position.y, initial.position.z] }}
         >
-          <Lights theme={theme} bounds={scene.bounds} shadows={view3d.shadows} />
+          <Lights theme={theme} bounds={scene.bounds} shadows={view3d.shadows} wide={(project.outdoor ?? []).some(item => item.heightM > 0.2) && opacityOf('site') > 0} />
+          {view3d.sky && <Sky theme={theme} walking={walking} />}
           {walking && <ambientLight color={look.sky} intensity={look.indoor} />}
           <OrbitControls makeDefault enableDamping dampingFactor={0.08} zoomSpeed={1} zoomToCursor mouseButtons={MOUSE_BUTTONS} />
           <CameraRig pose={cameraPose} fitToken={fitToken} bounds={scene.bounds} walking={walking} onSettled={onCameraSettled} />
           <WalkRig start={start} world={walkWorld} host={hostRef} full={walk?.full ?? false} report={walkReport} onExit={() => onWalkEnd?.()} onFull={() => onWalkFull?.()} onCeilings={() => onWalkCeilings?.()} />
           <Bridge apiRef={apiRef} />
-          <Grid
-            args={[200, 200]}
-            rotation={[Math.PI / 2, 0, 0]}
-            position={[0, 0, -0.002]}
-            cellSize={1}
-            sectionSize={5}
-            cellColor={look.gridMinor}
-            sectionColor={look.gridMajor}
-            cellThickness={0.6}
-            sectionThickness={1}
-            fadeDistance={90}
-            fadeStrength={1.4}
-            infiniteGrid
-            side={THREE.DoubleSide}
-          />
+          {/* Through a window the grid would read as tiles on the ground. */}
+          {!(walking && view3d.sky) && (
+            <Grid
+              args={[200, 200]}
+              rotation={[Math.PI / 2, 0, 0]}
+              position={[0, 0, -0.002]}
+              cellSize={1}
+              sectionSize={5}
+              cellColor={look.gridMinor}
+              sectionColor={look.gridMajor}
+              cellThickness={0.6}
+              sectionThickness={1}
+              fadeDistance={90}
+              fadeStrength={1.4}
+              infiniteGrid
+              side={THREE.DoubleSide}
+            />
+          )}
           {view3d.realistic && scene.pieces.length > 0 && opacityOf('floors') > 0 && <Ground theme={theme} bounds={scene.bounds} shadows={view3d.shadows} />}
           <Reflections>
           <group ref={piecesRef}>

@@ -56,6 +56,15 @@ export function LoadSymbol({ category, hair = false }: { category: LoadCategory;
       </g>
     );
   }
+  if (category === 'fixtures') {
+    return (
+      <g>
+        <rect {...pen} x="4" y="6.5" width="16" height="11" rx="1.6" />
+        <ellipse {...pen} cx="12" cy="12.6" rx="5" ry="2.9" />
+        <path {...pen} d="M12 6.5 V10" />
+      </g>
+    );
+  }
   return (
     <g>
       <circle {...pen} cx="12" cy="12" r="6.6" />

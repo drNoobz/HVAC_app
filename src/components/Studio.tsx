@@ -12,8 +12,8 @@ import { outlinePath, systemOutline, type OutlineShow, type OutlineNode } from '
 import { siteMissing, siteOf } from '@/domain/climate';
 import { LOOP_FLUID_LABEL, newPlantLoop, SENSOR_LABEL } from '@/domain/controls';
 import { SECTION_LABEL, unitSections } from '@/domain/airUnits';
-import { getLoadProduct, LOAD_CATEGORY_LABEL, LOAD_CATEGORY_ORDER, loadGroups, type LoadCategory } from '@/domain/loadCatalog';
-import { addLoad, loadLabel, loadSpec, removeLoad, roomLoads, sumLoads, updateLoad } from '@/domain/loads';
+import { getLoadProduct, isFixtureLoad, LOAD_CATEGORY_LABEL, LOAD_CATEGORY_ORDER, loadGroups, type LoadCategory } from '@/domain/loadCatalog';
+import { addLoad, heatLoads, loadLabel, loadSpec, removeLoad, roomLoads, sumLoads, updateLoad } from '@/domain/loads';
 import {
   CATALOG_MIME,
   CATEGORY_LABEL,
@@ -62,10 +62,12 @@ import {
 import { buildBom, buildConstructionBom, buildConstructionSchedule, buildSchedule, projectSummary, scheduleCsv } from '@/domain/schedule';
 import { DUCT_CATALOG, DUCT_STREAMS, SERVICE_COLOR, ductPairAllowed, getDuctProduct, servicesFor, streamFor, systemsForProduct } from '@/domain/ductCatalog';
 import { DUCT_SERVICES, DUCT_SERVICE_LABEL, openPorts, type DuctDraftPoint } from '@/domain/ducts';
-import { SURFACE_FACES, SYSTEM_KINDS, WALL_FACES, type DuctService, type EditorTool, type Project, type Selection, type StoredTemplate, type WallFace } from '@/domain/types';
+import { SURFACE_FACES, SYSTEM_KINDS, WALL_FACES, type DuctService, type EditorTool, type LoadItem, type OutdoorItem, type Project, type Selection, type StoredTemplate, type WallFace } from '@/domain/types';
 import { polygonArea } from '@/domain/wallDraw';
 import { INTERFACE_COLOR, WALL_TYPES, edgePortions, findInterface, interfaceForOpening, interfaceTargets, portionSummary, roomFill, wallColor, wallName, wallPlaceLabel, wallRoleLabel } from '@/domain/walls';
+import { outdoorSwatch } from './OutdoorMarks';
 import { DEFAULT_LAYERS, PlanView, type DropHint, type PlanLayers } from './PlanView';
+import { addOutdoor, canSurround, defaultSurroundings, duplicateOutdoor, getOutdoorProduct, OUTDOOR_CATALOG, outdoorName, removeOutdoor, updateOutdoor, type OutdoorGroup } from '@/domain/outdoor';
 import { formatArea, formatLength, formatNumber, formatPower, lengthToM, lengthUnit, mToLength } from '@/domain/units';
 import { projectToBuildingModel, validateModel } from '@/thermonode/localAdapter';
 import { mergeAssemblies, mergeLibrary, type ConstructionAssembly, type ConstructionMaterial } from '@/domain/constructionLibrary';
@@ -133,7 +135,7 @@ const TOOL_LABEL: Record<ToolKind, string> = {
 };
 
 function toolStep(tool: EditorTool): BuildStep | null {
-  if (tool.kind === 'wall' || tool.kind === 'draw' || tool.kind === 'door' || tool.kind === 'window') return 'spaces';
+  if (tool.kind === 'wall' || tool.kind === 'draw' || tool.kind === 'door' || tool.kind === 'window' || tool.kind === 'outdoor') return 'spaces';
   if (tool.kind === 'load') return 'loads';
   if (tool.kind === 'place' || tool.kind === 'duct') return 'systems';
   return null;
@@ -305,7 +307,9 @@ export function Studio({
     setSelection(next);
     const target = stepForSelection(next);
     // Selecting an item always moves to the phase that owns it (Check keeps its issue list open).
-    if (target && step !== 'check' && target !== step) changeStep(target);
+    // Fixtures are placed and moved in Spaces as well as in Loads.
+    const stays = step === 'spaces' && next.kind === 'load' && isFixtureLoad((project.loads ?? []).find(item => item.id === next.id)?.loadId ?? '');
+    if (target && step !== 'check' && target !== step && !stays) changeStep(target);
   };
   const soleInterface = (roomId: string, anchor: string) => {
     const matches = interfaceTargets(project.rooms).filter(target => target.sides.some(side => side.roomId === roomId && side.anchor === anchor));
@@ -407,6 +411,7 @@ export function Studio({
     }
     if (selection.kind === 'duct' && !(project.ducts ?? []).some(run => run.id === selection.id)) setSelection({ kind: 'project' });
     if (selection.kind === 'load' && !(project.loads ?? []).some(item => item.id === selection.id)) setSelection({ kind: 'project' });
+    if (selection.kind === 'outdoor' && !(project.outdoor ?? []).some(item => item.id === selection.id)) setSelection({ kind: 'project' });
   }, [project, selection]);
 
   useEffect(() => {
@@ -453,6 +458,9 @@ export function Studio({
         current.setSelection({ kind: 'project' });
       } else if (current.selection.kind === 'load') {
         current.onChange(removeLoad(project, current.selection.id));
+        current.setSelection({ kind: 'project' });
+      } else if (current.selection.kind === 'outdoor') {
+        current.onChange(removeOutdoor(project, current.selection.id));
         current.setSelection({ kind: 'project' });
       }
     };
@@ -555,6 +563,20 @@ export function Studio({
     }
     if (next.kind === 'load') {
       return [{ id: 'delete', label: 'Delete', danger: true, run: () => { edit(removeLoad(project, next.id)); setSelection({ kind: 'project' }); } }];
+    }
+    if (next.kind === 'outdoor') {
+      return [
+        {
+          id: 'duplicate',
+          label: 'Duplicate',
+          run: () => {
+            const made = duplicateOutdoor(project, next.id);
+            edit(made.project);
+            if (made.id) select({ kind: 'outdoor', id: made.id });
+          },
+        },
+        { id: 'delete', label: 'Delete', danger: true, run: () => { edit(removeOutdoor(project, next.id)); setSelection({ kind: 'project' }); } },
+      ];
     }
     if (next.kind === 'system') {
       return [
@@ -774,7 +796,26 @@ export function Studio({
     if (next === project) return 'Drop inside a space. Loads sit inside a space.';
     const created = (next.loads ?? [])[(next.loads ?? []).length - 1];
     edit(next);
-    if (created) select({ kind: 'load', id: created.id });
+    // A fixture dropped in Spaces stays there: it is not in `project` yet for select() to see.
+    if (created && isFixtureLoad(id)) setSelection({ kind: 'load', id: created.id });
+    else if (created) select({ kind: 'load', id: created.id });
+  };
+  /** A site item, dropped, clicked or drawn. An area tool is done after one; an object tool places the next. */
+  const placeOutdoor = (point: { xM: number; yM: number }, kind: string, size?: { lengthM: number; widthM: number }) => {
+    const made = addOutdoor(project, kind, point, size);
+    if (!made.id) return;
+    edit(made.project);
+    setLayers(current => (current.site ? current : { ...current, site: true }));
+    if (tool.kind === 'outdoor' && getOutdoorProduct(kind)?.form === 'area') setTool({ kind: 'select' });
+    select({ kind: 'outdoor', id: made.id });
+  };
+  const armOutdoor = (kind: string) => {
+    setWallTypeId(null);
+    setTool(current => (current.kind === 'outdoor' && current.outdoorId === kind ? { kind: 'select' } : { kind: 'outdoor', outdoorId: kind }));
+  };
+  const addSurroundings = () => {
+    edit({ ...project, outdoor: [...(project.outdoor ?? []), ...defaultSurroundings(project)] });
+    setLayers(current => (current.site ? current : { ...current, site: true }));
   };
   /** What a catalogue drop at this point will do, for the hint at the cursor. Walls and openings are PlanView's. */
   const describeDrop = (drag: CatalogDrag, point: { xM: number; yM: number }, alt: boolean): DropHint | null => {
@@ -800,6 +841,7 @@ export function Studio({
       const pack = packages.find(item => item.id === drag.id);
       return { text: pack ? `Places ${pack.name}` : 'Places the system template' };
     }
+    if (drag.kind === 'outdoor') return { text: getOutdoorProduct(drag.id)?.name ?? 'Site item' };
     if (drag.kind === 'load') {
       const room = roomAtPoint(project.rooms, point.xM, point.yM);
       return room ? { text: `Into ${room.name}` } : { text: project.rooms.length === 0 ? 'Add a space first' : 'Drop inside a space', warn: true };
@@ -828,7 +870,7 @@ export function Studio({
   };
   const stepCount = (id: BuildStep): string => {
     if (id === 'spaces') return `${project.rooms.length}`;
-    if (id === 'loads') return `${(project.loads ?? []).length}`;
+    if (id === 'loads') return `${heatLoads(project.loads ?? []).length}`;
     if (id === 'systems') return `${project.equipment.length}`;
     return checks.length === 0 ? 'OK' : `${checks.length}`;
   };
@@ -836,7 +878,13 @@ export function Studio({
     if (tool.kind === 'wall') return 'Click to add points. Click the first point to close.';
     if (tool.kind === 'draw') return 'Drag to draw a rectangular space.';
     if (tool.kind === 'duct') return 'Click to bend the run. Esc finishes.';
-    if (step === 'spaces') return 'Drag a wall type, door, or window onto a wall.';
+    if (tool.kind === 'outdoor') {
+      const product = getOutdoorProduct(tool.outdoorId);
+      const name = product?.name.toLowerCase() ?? 'item';
+      if (product?.form !== 'area') return `Click where each ${name} goes. Esc stops.`;
+      return scene === 'plan' ? `Drag to draw the ${name}. Esc stops.` : `Click where the ${name} goes. Esc stops.`;
+    }
+    if (step === 'spaces') return selection.kind === 'outdoor' ? 'Drag to move it. Use its handles to turn and resize it.' : 'Drag a wall type, door, or window onto a wall.';
     if (step === 'loads') return 'Set climate, then drag loads into a space.';
     if (step === 'systems') return 'Drag equipment, a system template, or a duct onto the plan. Double-click a unit to open its internals.';
     return checks.length === 0 ? 'No issues found.' : 'Select an issue on the left to see it on the plan.';
@@ -861,6 +909,10 @@ export function Studio({
   const spaceNeedle = spaceQuery.trim().toLowerCase();
   const spaceWalls = WALL_TYPES.filter(type => `${type.label} ${type.detail}`.toLowerCase().includes(spaceNeedle));
   const spaceOpenings = (['door', 'window'] as const).filter(kind => kind.includes(spaceNeedle));
+  const spaceFixtures = loadGroups('fixtures')
+    .map(({ group, items }) => ({ group, items: items.filter(item => `${item.name} ${group} fixture furniture`.toLowerCase().includes(spaceNeedle)) }))
+    .filter(({ items }) => items.length > 0);
+  const siteItems = (group: OutdoorGroup) => OUTDOOR_CATALOG.filter(item => item.group === group && `${item.name} ${item.hint} site`.toLowerCase().includes(spaceNeedle));
   const stepLabel = STEPS.find(item => item.id === step)?.label ?? '';
   const activeTool = (kind: ToolKind) => tool.kind === kind && !wallTypeId;
   const ductPorts = openPorts(project).map(hit => {
@@ -1053,6 +1105,29 @@ export function Studio({
                   )}
                 </section>
               )}
+              {sidePanel === 'project' && step === 'spaces' && (
+                <section className="panel-section">
+                  <header className="panel-head">
+                    <h3>Site</h3>
+                    <div className="panel-actions">
+                      {(project.outdoor ?? []).length > 0 ? (
+                        <button type="button" className="panel-btn" title="Take everything off the site. Undo brings it back." onClick={() => edit({ ...project, outdoor: [] })}>
+                          Remove all
+                        </button>
+                      ) : (
+                        <button type="button" className="panel-btn" disabled={!canSurround(project)} title="Lawn, a street, parking and trees around the building, to move or delete as you like" onClick={addSurroundings}>
+                          Default surroundings
+                        </button>
+                      )}
+                    </div>
+                  </header>
+                  {(project.outdoor ?? []).length === 0 ? (
+                    <p className="panel-empty">Nothing around the building yet. Add default surroundings, or pick site items in the Catalogue.</p>
+                  ) : (
+                    <SiteTree project={project} selection={selection} onSelect={select} onContextMenu={openMenu} />
+                  )}
+                </section>
+              )}
               {sidePanel === 'project' && step === 'loads' && (
                 <>
                   <section className="panel-section">
@@ -1086,35 +1161,40 @@ export function Studio({
                         {project.rooms.map(room => {
                           const items = roomLoads(project, room.id);
                           const totals = sumLoads(project, items);
+                          const heat = heatLoads(items);
+                          const fixtures = items.filter(item => !heat.includes(item));
+                          const row = (item: LoadItem) => {
+                            const product = getLoadProduct(item.loadId);
+                            return (
+                              <li key={item.id}>
+                                <button
+                                  type="button"
+                                  className={selection.kind === 'load' && selection.id === item.id ? 'active' : ''}
+                                  onClick={() => select({ kind: 'load', id: item.id })}
+                                  onContextMenu={event => {
+                                    event.preventDefault();
+                                    openMenu({ kind: 'load', id: item.id }, event.clientX, event.clientY);
+                                  }}
+                                >
+                                  {product ? <LoadIcon category={product.category} /> : <i className="load-dot" />}
+                                  <span>{loadLabel(item, product)}</span>
+                                  {item.override && <span className="pick-tag">{item.override.source === 'manufacturer' ? 'Mfr' : 'Manual'}</span>}
+                                </button>
+                              </li>
+                            );
+                          };
                           return (
                             <li key={room.id}>
                               <button type="button" className={`space-row${selection.kind === 'room' && selection.id === room.id ? ' active' : ''}`} onClick={() => select({ kind: 'room', id: room.id })}>
                                 <span className="space-name">{room.name || 'Space'}</span>
-                                <span className="panel-meta">{items.length ? `${formatPower(totals.sensibleW, project.units)} S · ${formatPower(totals.latentW, project.units)} L` : 'No loads'}</span>
+                                <span className="panel-meta">{totals.count ? `${formatPower(totals.sensibleW, project.units)} S · ${formatPower(totals.latentW, project.units)} L` : 'No loads'}</span>
                               </button>
-                              {items.length > 0 && (
-                                <ul className="load-rows">
-                                  {items.map(item => {
-                                    const product = getLoadProduct(item.loadId);
-                                    return (
-                                      <li key={item.id}>
-                                        <button
-                                          type="button"
-                                          className={selection.kind === 'load' && selection.id === item.id ? 'active' : ''}
-                                          onClick={() => select({ kind: 'load', id: item.id })}
-                                          onContextMenu={event => {
-                                            event.preventDefault();
-                                            openMenu({ kind: 'load', id: item.id }, event.clientX, event.clientY);
-                                          }}
-                                        >
-                                          {product ? <LoadIcon category={product.category} /> : <i className="load-dot" />}
-                                          <span>{loadLabel(item, product)}</span>
-                                          {item.override && <span className="pick-tag">{item.override.source === 'manufacturer' ? 'Mfr' : 'Manual'}</span>}
-                                        </button>
-                                      </li>
-                                    );
-                                  })}
-                                </ul>
+                              {heat.length > 0 && <ul className="load-rows">{heat.map(row)}</ul>}
+                              {fixtures.length > 0 && (
+                                <details className="load-fixtures" open={fixtures.some(item => selection.kind === 'load' && selection.id === item.id) || undefined}>
+                                  <summary>Fixtures and furniture · {fixtures.length}</summary>
+                                  <ul className="load-rows">{fixtures.map(row)}</ul>
+                                </details>
                               )}
                             </li>
                           );
@@ -1275,7 +1355,7 @@ export function Studio({
                   <section className="panel-section">
                     <header className="panel-head">
                       <h3>Internal loads</h3>
-                      <span className="panel-meta">{(project.loads ?? []).length} items</span>
+                      <span className="panel-meta">{heatLoads(project.loads ?? []).length} items</span>
                     </header>
                     <dl className="totals">
                       <div>
@@ -1310,9 +1390,9 @@ export function Studio({
               {sidePanel === 'catalog' && step === 'spaces' && (
                 <section className="panel-section">
                   <header className="panel-head">
-                    <h3>Construction</h3>
+                    <h3>Construction, fixtures and site</h3>
                   </header>
-                  <input className="panel-search" placeholder="Search construction" aria-label="Search construction" value={spaceQuery} onChange={event => setSpaceQuery(event.target.value)} />
+                  <input className="panel-search" placeholder="Search construction, fixtures and site" aria-label="Search construction, fixtures and site" value={spaceQuery} onChange={event => setSpaceQuery(event.target.value)} />
                   {spaceWalls.length > 0 && (
                     <div className="load-group">
                       <p className="load-group-title">Walls</p>
@@ -1343,8 +1423,47 @@ export function Studio({
                       </ul>
                     </div>
                   )}
-                  {spaceWalls.length === 0 && spaceOpenings.length === 0 && <p className="panel-empty">No construction matches.</p>}
-                  <p className="panel-note">Drag a wall type, door, or window onto a wall.</p>
+                  {spaceWalls.length + spaceOpenings.length > 0 && <p className="panel-note">Drag a wall type, door, or window onto a wall.</p>}
+                  {spaceFixtures.map(({ group, items }) => (
+                    <div key={group} className="load-group">
+                      <p className="load-group-title">{group}</p>
+                      <ul className="pick-list">
+                        {items.map(item => (
+                          <li key={item.id}>
+                            <CatalogDragRow token={catalogToken({ kind: 'load', id: item.id })} title={`${item.name}. ${item.note}`}>
+                              <LoadIcon category={item.category} />
+                              <span>{item.name}</span>
+                            </CatalogDragRow>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                  {spaceFixtures.length > 0 && <p className="panel-note">Drag fixtures and furniture into a space. They have no heat gain, and toilets, sinks and shelves turn their backs to a wall they are dropped beside. Sizes are planning assumptions.</p>}
+                  {(['area', 'object'] as const).map(group =>
+                    siteItems(group).length === 0 ? null : (
+                      <div key={group} className="load-group">
+                        <p className="load-group-title">{group === 'area' ? 'Site areas' : 'Site objects'}</p>
+                        <ul className="pick-list">
+                          {siteItems(group).map(item => (
+                            <li key={item.id}>
+                              <CatalogDragRow
+                                token={catalogToken({ kind: 'outdoor', id: item.id })}
+                                title={item.form === 'area' ? `${item.hint}. Drag it in, or click it and draw on the plan.` : `${item.hint}. Drag it in, or click it and click where it goes.`}
+                                active={tool.kind === 'outdoor' && tool.outdoorId === item.id}
+                                onPick={() => armOutdoor(item.id)}
+                              >
+                                <i className={`pick-swatch${item.form === 'round' ? ' is-round' : ''}`} style={{ background: outdoorSwatch(item.id) }} />
+                                <span>{item.name}</span>
+                              </CatalogDragRow>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ),
+                  )}
+                  {spaceWalls.length + spaceOpenings.length + spaceFixtures.length + siteItems('area').length + siteItems('object').length === 0 && <p className="panel-empty">Nothing matches.</p>}
+                  {siteItems('area').length + siteItems('object').length > 0 && <p className="panel-note">Site sizes and heights are planning assumptions.</p>}
                 </section>
               )}
               {sidePanel === 'catalog' && step === 'loads' && (
@@ -1458,10 +1577,13 @@ export function Studio({
                     onPlace={placeEquipment}
                     onPlacePackage={placePackage}
                     onPlaceLoad={placeLoad}
+                    onPlaceOutdoor={placeOutdoor}
+                    onChangeOutdoor={(id, patch) => edit(updateOutdoor(project, id, patch))}
                     onBeginDuct={beginDuctAt}
                     describeDrop={describeDrop}
                     onPaintWall={paintWall}
                     onMoveLoad={(id, xM, yM) => edit(updateLoad(project, id, { xM, yM }))}
+                    onMoveLight={(id, lights) => edit(updateLoad(project, id, { lights }))}
                     onRotateLoad={(id, yawDeg) => edit(updateLoad(project, id, { yawDeg }))}
                     onContextMenu={openMenu}
                     onRoomsChange={rooms => edit({ ...project, rooms })}
@@ -1528,6 +1650,7 @@ export function Studio({
                       }}
                       onPlace={placeEquipment}
                       onPlaceLoad={placeLoad}
+                      onPlaceOutdoor={placeOutdoor}
                       onContextMenu={openMenu}
                       walk={walk}
                       onWalkEnd={() => setWalk(null)}
@@ -1625,6 +1748,15 @@ export function Studio({
                     <i className="pick-swatch" style={{ background: ink(wallColor(wallType.assemblyId)) }} />
                     Painting {wallType.label}
                     <button type="button" aria-label="Stop painting walls" onClick={() => setWallTypeId(null)}>
+                      ×
+                    </button>
+                  </span>
+                )}
+                {tool.kind === 'outdoor' && (
+                  <span className="opt-chip">
+                    <i className="pick-swatch" style={{ background: outdoorSwatch(tool.outdoorId) }} />
+                    Placing {getOutdoorProduct(tool.outdoorId)?.name.toLowerCase()}
+                    <button type="button" aria-label="Stop placing" onClick={() => setTool({ kind: 'select' })}>
                       ×
                     </button>
                   </span>
@@ -2004,6 +2136,72 @@ function CatalogTree({
                 })}
               </TreeNode>
             ))}
+          </TreeNode>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** What stands on the site, by kind: one row for a lone item, a group to open for several. */
+function SiteTree({ project, selection, onSelect, onContextMenu }: { project: Project; selection: Selection; onSelect: (selection: Selection) => void; onContextMenu: (selection: Selection, x: number, y: number) => void }) {
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const items = project.outdoor ?? [];
+  const chosen = selection.kind === 'outdoor' ? items.find(item => item.id === selection.id) : undefined;
+  useEffect(() => {
+    if (chosen) setOpen(current => (current.has(chosen.kind) ? current : new Set(current).add(chosen.kind)));
+  }, [chosen?.id, chosen?.kind]);
+  const row = (item: OutdoorItem, dot = false) => (
+    <TreeNode
+      key={item.id}
+      active={chosen?.id === item.id}
+      onSelect={() => onSelect({ kind: 'outdoor', id: item.id })}
+      onMenu={event => onContextMenu({ kind: 'outdoor', id: item.id }, event.clientX, event.clientY)}
+      content={
+        <>
+          <strong>
+            {dot && <i className="room-dot" style={{ background: outdoorSwatch(item.kind) }} />}
+            <span>{outdoorName(item)}</span>
+          </strong>
+          <span className="tree-meta">
+            {getOutdoorProduct(item.kind)?.form === 'round'
+              ? formatLength(item.heightM, project.units, 0)
+              : `${formatNumber(mToLength(item.lengthM, project.units), 0)} × ${formatLength(item.widthM, project.units, 0)}`}
+          </span>
+        </>
+      }
+    />
+  );
+  return (
+    <ul className="tn-tree">
+      {OUTDOOR_CATALOG.map(product => {
+        const mine = items.filter(item => item.kind === product.id);
+        if (mine.length < 2) return mine.map(item => row(item, true));
+        const closed = !open.has(product.id);
+        const toggle = () =>
+          setOpen(current => {
+            const next = new Set(current);
+            if (!next.delete(product.id)) next.add(product.id);
+            return next;
+          });
+        return (
+          <TreeNode
+            key={product.id}
+            collapsed={closed}
+            toggleLabel={`${closed ? 'Expand' : 'Collapse'} ${product.name}`}
+            onToggle={toggle}
+            onSelect={toggle}
+            content={
+              <>
+                <strong>
+                  <i className="room-dot" style={{ background: outdoorSwatch(product.id) }} />
+                  <span>{product.name}</span>
+                </strong>
+                <span className="tree-meta">{mine.length}</span>
+              </>
+            }
+          >
+            {mine.map(item => row(item))}
           </TreeNode>
         );
       })}
@@ -2541,9 +2739,10 @@ function LayersMenu({
     <div ref={ref} className={['layers-menu', scene === '3d' ? 'is-3d' : ''].filter(Boolean).join(' ')} role="dialog" aria-label="Layers">
       <p className="layers-title">{scene === '3d' ? 'Show' : 'Show on plan'}</p>
       {row('spaces', 'Spaces and walls')}
-      {row('loads', 'Loads')}
+      {row('loads', 'Loads and fixtures')}
       {row('equipment', 'Equipment')}
       {row('ducts', 'Ducts')}
+      {row('site', 'Site')}
       {/* Piping, sensors, unit internals, duct widths and clearances are drawn on the plan only. */}
       {scene === 'plan' && row('piping', 'Piping')}
       {scene === 'plan' && row('controls', 'Room sensors')}
@@ -2570,6 +2769,10 @@ function LayersMenu({
           <label title="Sun shadows, for depth">
             <input type="checkbox" checked={view3d.shadows} onChange={event => onView3d({ ...view3d, shadows: event.target.checked })} />
             Shadows
+          </label>
+          <label title="A sky over the horizon. Off shows a plain background.">
+            <input type="checkbox" checked={view3d.sky} onChange={event => onView3d({ ...view3d, sky: event.target.checked })} />
+            Sky and horizon
           </label>
           <div className="vg-grid" role="group" aria-label="Category visibility and transparency">
             <span className="vg-head">Category</span>
@@ -2609,12 +2812,15 @@ function LayersMenu({
   );
 }
 
-function CatalogDragRow({ token, title, children }: { token: string; title?: string; children: ReactNode }) {
+/** A catalogue row to drag onto the plan. With `onPick`, a click arms it as a tool instead. */
+function CatalogDragRow({ token, title, active, onPick, children }: { token: string; title?: string; active?: boolean; onPick?: () => void; children: ReactNode }) {
   const dragged = useRef(false);
   return (
     <button
       type="button"
       draggable
+      className={active ? 'active' : undefined}
+      aria-pressed={onPick ? !!active : undefined}
       title={title ?? 'Drag onto the plan'}
       onDragStart={event => {
         dragged.current = true;
@@ -2630,6 +2836,7 @@ function CatalogDragRow({ token, title, children }: { token: string; title?: str
       }}
       onClick={event => {
         if (dragged.current) event.preventDefault();
+        else onPick?.();
       }}
     >
       {children}

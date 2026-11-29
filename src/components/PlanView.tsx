@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type Ref } from 'react';
+import { useMemo, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type Ref } from 'react';
 import { CATALOG_MIME, equipmentSizeM, getProduct, isSchematicOnly } from '@/domain/catalog';
 import { activeCatalogDrag, parseCatalogDrag, type CatalogDrag } from '@/domain/catalogDrag';
 import { SERVICE_COLOR } from '@/domain/ductCatalog';
@@ -10,9 +10,14 @@ import { isUnit, SECTION_TAG, sectionSummary, unitFlows } from '@/domain/airUnit
 import { PORT_ROLE_LABEL, UNIT_STREAM_LABEL, unitLayout, type UnitComponent, type UnitLayout, type UnitStream } from '@/domain/unitNetwork';
 import { LOOP_FLUID_LABEL, SENSOR_LABEL, VALVE_LABEL } from '@/domain/controls';
 import { AxialFan, CentrifugalFan, CondenserSection, ControlDamper, DuctCoil, DuctFilter, HeatExchanger, Humidifier, InstrumentBubble, MixingPlenum, PlanSymbol, Valve, type PlanSymbolKind } from './hvacSymbols';
-import type { ControlPoint, DuctRun, DuctService, DuctShape, EditorTool, LoadItem, Opening, PlacedEquipment, PlantLoop, Project, Room, Selection, UnitSection, WallFace, WallRun } from '@/domain/types';
-import { getLoadProduct, LOAD_CATEGORY_COLOR } from '@/domain/loadCatalog';
+import type { ControlPoint, DuctRun, DuctService, DuctShape, EditorTool, LoadItem, LoadLights, Opening, OutdoorItem, PlacedEquipment, PlantLoop, Project, Room, Selection, UnitSection, WallFace, WallRun } from '@/domain/types';
+import { getLoadProduct, isFixtureLoad, LOAD_CATEGORY_COLOR } from '@/domain/loadCatalog';
 import { LoadSymbol } from './LoadIcon';
+import { ModelTopView, PlacedTopView } from './LoadTopView';
+import { facing, FIXTURE, isWorkstation, layoutLoads, seatingTurns, type LoadPlaced } from '@/domain/loadLayout';
+import { applianceModel } from '@/domain/loadModels';
+import { OUTDOOR_CORNERS, OutdoorDraft, OutdoorHandles, OutdoorMarks } from './OutdoorMarks';
+import { getOutdoorProduct, OUTDOOR_MIN_M, outdoorPoint } from '@/domain/outdoor';
 import type { BuildStep } from '@/domain/checks';
 import { isTransferGrille, outdoorOpening, OUTSIDE_IN_COLOR, OUTSIDE_OUT_COLOR, terminalAirColor } from '@/domain/airColors';
 import { LABEL_ACTIVE, LABEL_PRIORITY, stepFade } from '@/domain/viewRules';
@@ -42,6 +47,8 @@ export interface PlanLayers {
   loads: boolean;
   equipment: boolean;
   ducts: boolean;
+  /** The site around the building. */
+  site: boolean;
   piping: boolean;
   controls: boolean;
   /** Sections, valves, and duct sensors drawn inside every unit at plan scale. */
@@ -52,7 +59,7 @@ export interface PlanLayers {
   labels: boolean;
 }
 
-export const DEFAULT_LAYERS: PlanLayers = { spaces: true, loads: true, equipment: true, ducts: true, piping: true, controls: true, internals: false, ductWidth: false, clearances: true, labels: false };
+export const DEFAULT_LAYERS: PlanLayers = { spaces: true, loads: true, equipment: true, ducts: true, site: true, piping: true, controls: true, internals: false, ductWidth: false, clearances: true, labels: false };
 
 /** Inactive step labels draw smaller as well as fainter. */
 function labelScale(opacity: number): number {
@@ -61,7 +68,7 @@ function labelScale(opacity: number): number {
 
 /** Which build step owns a plan hit. Null hits are empty canvas. */
 function hitPhase(hit: string): BuildStep | null {
-  if (hit === 'room' || hit === 'wall' || hit === 'edge' || hit === 'opening' || hit === 'interface' || hit === 'wall-run' || hit === 'wall-opening') return 'spaces';
+  if (hit === 'room' || hit === 'wall' || hit === 'edge' || hit === 'opening' || hit === 'interface' || hit === 'wall-run' || hit === 'wall-opening' || hit.startsWith('outdoor')) return 'spaces';
   if (hit === 'load' || hit === 'load-rotate') return 'loads';
   if (hit === 'equipment' || hit === 'equipment-rotate' || hit === 'unit-section' || hit === 'unit-duct' || hit === 'pipe' || hit === 'sensor' || hit === 'duct') return 'systems';
   return null;
@@ -86,13 +93,60 @@ function declutterLabels(svg: SVGSVGElement) {
   }
 }
 
+/** What a drag makes of a site item: moved, turned, or resized with the opposite corner held. */
+function dragOutdoor(
+  drag: { kind: 'outdoor' | 'outdoor-rotate' | 'outdoor-size'; item: OutdoorItem; corner: number; grabX: number; grabY: number },
+  point: { xM: number; yM: number },
+  snapYaw: (deg: number) => number,
+): Partial<OutdoorItem> {
+  const { item } = drag;
+  const tidy = (value: number) => Number(value.toFixed(3));
+  if (drag.kind === 'outdoor') return { xM: tidy(snap(item.xM + point.xM - drag.grabX)), yM: tidy(snap(item.yM + point.yM - drag.grabY)) };
+  if (drag.kind === 'outdoor-rotate') {
+    const from = Math.atan2(drag.grabY - item.yM, drag.grabX - item.xM);
+    const to = Math.atan2(point.yM - item.yM, point.xM - item.xM);
+    return { yawDeg: snapYaw(item.yawDeg + ((to - from) * 180) / Math.PI) };
+  }
+  if (getOutdoorProduct(item.kind)?.form === 'round') {
+    const across = tidy(Math.max(0.3, snap(Math.hypot(point.xM - item.xM, point.yM - item.yM) * 2)));
+    return { lengthM: across, widthM: across };
+  }
+  const [u, v] = OUTDOOR_CORNERS[drag.corner] ?? OUTDOOR_CORNERS[2];
+  const held = outdoorPoint(item, (-u * item.lengthM) / 2, (-v * item.widthM) / 2);
+  const yaw = (item.yawDeg * Math.PI) / 180;
+  const dx = point.xM - held.x;
+  const dy = point.yM - held.y;
+  const lengthM = tidy(Math.max(OUTDOOR_MIN_M, snap(u * (dx * Math.cos(yaw) + dy * Math.sin(yaw)))));
+  const widthM = tidy(Math.max(OUTDOOR_MIN_M, snap(v * (-dx * Math.sin(yaw) + dy * Math.cos(yaw)))));
+  const centre = outdoorPoint({ xM: held.x, yM: held.y, yawDeg: item.yawDeg }, (u * lengthM) / 2, (v * widthM) / 2);
+  return { lengthM, widthM, xM: tidy(centre.x), yM: tidy(centre.y) };
+}
+
+/** One light of a lighting load, and its place on the grid. */
+interface LightAt {
+  cell: string;
+  gridX: number;
+  gridY: number;
+}
+
+/** A load's lights with one of them put somewhere. */
+function moveLight(item: LoadItem, light: LightAt, to: { xM: number; yM: number }): LoadLights {
+  const by: [number, number] = [Number((to.xM - light.gridX).toFixed(3)), Number((to.yM - light.gridY).toFixed(3))];
+  return { ...item.lights, moved: { ...item.lights?.moved, [light.cell]: by } };
+}
+
 function LoadMarks({
-  loads,
+  only,
+  project,
+  loads: all,
   selection,
   fontM,
   labels,
   onContextMenu,
 }: {
+  /** The hits of the lights are a pass of their own, under fixtures. */
+  only: 'light-hits' | 'fixtures' | 'heat';
+  project: Project;
   loads: readonly LoadItem[];
   selection: Selection;
   fontM: number;
@@ -100,8 +154,94 @@ function LoadMarks({
   onContextMenu: (selection: Selection, x: number, y: number) => void;
 }) {
   const r = fontM * 0.85;
+  const { rooms, equipment, ducts } = project;
+  const fixtures = only === 'fixtures';
+  const loads = all.filter(item => isFixtureLoad(item.loadId) === fixtures);
+  const key = fixtures ? '' : JSON.stringify(all);
+  // Where people, furniture and lights stand, as in 3D. Follows a drag, so it is worked out from what is shown.
+  const layout = useMemo(() => (fixtures ? new Map<string, LoadPlaced[]>() : layoutLoads({ ...project, loads: [...all] })), [key, rooms, equipment, ducts]);
+  const lights = loads.flatMap(item => {
+    const placed = layout.get(item.id);
+    return placed?.[0]?.k === 'light' ? [{ item, placed }] : [];
+  });
+  const desks = loads.flatMap(item => {
+    const placed = layout.get(item.id);
+    return isWorkstation(item) && placed && placed.length > 0 ? [{ item, placed }] : [];
+  });
+  const isSelected = (item: LoadItem) => selection.kind === 'load' && selection.id === item.id;
+  /** Each light moves on its own; a click on any of them selects the load. Under everything, until its load is selected. */
+  const lightHits = (item: LoadItem, placed: readonly LoadPlaced[]) => (
+    <g
+      key={`light:${item.id}`}
+      onContextMenu={event => {
+        event.preventDefault();
+        event.stopPropagation();
+        onContextMenu({ kind: 'load', id: item.id }, event.clientX, event.clientY);
+      }}
+    >
+      {placed.map(
+        part =>
+          part.k === 'light' && (
+            <rect
+              key={part.cell}
+              data-hit="load"
+              data-id={item.id}
+              data-cell={part.cell}
+              data-x={part.x}
+              data-y={part.y}
+              data-grid-x={part.gridX}
+              data-grid-y={part.gridY}
+              x={part.x - Math.max(FIXTURE[part.fixture].hx, fontM * 0.5)}
+              y={part.y - Math.max(FIXTURE[part.fixture].hy, fontM * 0.5)}
+              width={Math.max(FIXTURE[part.fixture].hx * 2, fontM)}
+              height={Math.max(FIXTURE[part.fixture].hy * 2, fontM)}
+              fill="transparent"
+            />
+          ),
+      )}
+    </g>
+  );
+  const lightMarks = (item: LoadItem, placed: readonly LoadPlaced[]) => (
+    <g key={`light-mark:${item.id}`} pointerEvents="none">
+      <g opacity={isSelected(item) ? 1 : 0.85}>
+        <PlacedTopView placed={placed} color={isSelected(item) ? SELECT : LOAD_CATEGORY_COLOR.lighting} />
+      </g>
+      {(labels || isSelected(item)) && (
+        <g transform={`translate(${placed[0].x} ${placed[0].y - 0.3 - fontM * 0.7}) scale(1,-1)`}>
+          <text data-label={isSelected(item) ? LABEL_ACTIVE : LABEL_PRIORITY.load} textAnchor="middle" fontSize={fontM * 0.66} fill={ink(INK)} stroke={PLAN_COLOR.halo} strokeWidth={3} paintOrder="stroke" vectorEffect="non-scaling-stroke">
+            {loadLabel(item, getLoadProduct(item.loadId))} · {placed.length} {placed.length === 1 ? 'light' : 'lights'}
+          </text>
+        </g>
+      )}
+    </g>
+  );
+  /** The selected load's handle, over every other load. */
+  const rotateHandle = () => {
+    const item = selection.kind === 'load' ? loads.find(entry => entry.id === selection.id) : undefined;
+    const size = item ? loadPlanSize(item) : null;
+    const placed = item ? layout.get(item.id) : undefined;
+    const people = placed && placed[0]?.k !== 'light' && item && getLoadProduct(item.loadId)?.basis === 'person' ? placed : null;
+    if (!item || (people ? !seatingTurns(item, rooms) : !size)) return null;
+    const turn = (item.yawDeg * Math.PI) / 180;
+    const from = people ? 0 : size!.lengthM / 2;
+    const to = people ? Math.min(Math.max(...people.map(part => Math.hypot(part.x - item.xM, part.y - item.yM))), 2.5) + 0.35 + fontM * 0.9 : from + fontM * 0.9;
+    const at = (d: number) => ({ x: item.xM + Math.cos(turn) * d, y: item.yM + Math.sin(turn) * d });
+    return (
+      <g data-hit="load-rotate" data-id={item.id} data-fixture={fixtures || undefined} aria-label={people ? 'Rotate seating' : 'Rotate appliance'}>
+        <line x1={at(from).x} y1={at(from).y} x2={at(to).x} y2={at(to).y} stroke={ink(SELECT)} strokeWidth={HAIR} vectorEffect="non-scaling-stroke" pointerEvents="none" />
+        <circle cx={at(to).x} cy={at(to).y} r={fontM * 0.48} fill={ink(PAPER)} stroke={ink(SELECT)} strokeWidth={2.25} vectorEffect="non-scaling-stroke" />
+      </g>
+    );
+  };
+  if (only === 'light-hits') return <g>{lights.filter(({ item }) => !isSelected(item)).map(({ item, placed }) => lightHits(item, placed))}</g>;
+  // People who sit at something are over it, so desks and tables come first.
   return (
     <g>
+      {desks.map(({ item, placed }) => (
+        <g key={`desk:${item.id}`} data-hit="load" data-id={item.id} opacity={0.9}>
+          <PlacedTopView placed={placed} color={selection.kind === 'load' && selection.id === item.id ? SELECT : LOAD_CATEGORY_COLOR.plug} />
+        </g>
+      ))}
       {loads.map(item => {
         const product = getLoadProduct(item.loadId);
         const active = selection.kind === 'load' && selection.id === item.id;
@@ -112,6 +252,28 @@ function LoadMarks({
           event.stopPropagation();
           onContextMenu({ kind: 'load', id: item.id }, event.clientX, event.clientY);
         };
+        const placed = layout.get(item.id);
+        if (placed?.[0]?.k === 'light') return null;
+        const people = product?.basis === 'person' && placed && placed.length > 0 ? placed : null;
+        if (people) {
+          // Drawn as they stand, people and furniture; any of them moves the whole load.
+          const low = Math.min(...people.map(part => part.y));
+          return (
+            <g key={item.id} onContextMenu={menu}>
+              <g data-hit="load" data-id={item.id}>
+                {active && people.map((part, index) => <circle key={index} cx={part.x} cy={part.y} r={0.34} fill={ink(SELECT)} fillOpacity={0.22} />)}
+                <PlacedTopView placed={people} color={active ? SELECT : color} />
+              </g>
+              {(labels || active) && (
+                <g transform={`translate(${item.xM} ${low - fontM * 1.1}) scale(1,-1)`} pointerEvents="none">
+                  <text data-label={active ? LABEL_ACTIVE : LABEL_PRIORITY.load} textAnchor="middle" fontSize={fontM * 0.66} fill={ink(INK)} stroke={PLAN_COLOR.halo} strokeWidth={3} paintOrder="stroke" vectorEffect="non-scaling-stroke">
+                    {loadLabel(item, product)}
+                  </text>
+                </g>
+              )}
+            </g>
+          );
+        }
         if (!size) {
           return (
             <g key={item.id} data-hit="load" data-id={item.id} onContextMenu={menu}>
@@ -141,12 +303,16 @@ function LoadMarks({
         const label = loadLabel(item, product);
         const iconM = Math.min(length, width, fontM * 1.6);
         const showIcon = Math.min(length, width) >= fontM * 1.1 && product;
-        const handle = fontM * 0.9;
+        const model = product ? applianceModel(product, { lengthM: length, widthM: width, heightM: size.heightM ?? product.size?.heightM ?? 0.9 })?.model : undefined;
+        const host = rooms.find(entry => entry.id === item.roomId);
+        // Its front faces the room, as in 3D.
+        const flip = (facing(item, width, host ? roomLoop(host) : null) * 180) / Math.PI - item.yawDeg;
         return (
           <g key={item.id} transform={`rotate(${item.yawDeg} ${item.xM} ${item.yM})`} onContextMenu={menu}>
             <rect
               data-hit="load"
               data-id={item.id}
+              data-fixture={fixtures || undefined}
               x={item.xM - length / 2}
               y={item.yM - width / 2}
               width={length}
@@ -157,7 +323,11 @@ function LoadMarks({
               strokeWidth={active ? 2.25 : HAIR}
               vectorEffect="non-scaling-stroke"
             />
-            {showIcon && (
+            {model ? (
+              <g transform={`translate(${item.xM} ${item.yM}) rotate(${flip})`} pointerEvents="none" color={ink(active ? SELECT : color)}>
+                <ModelTopView model={model} />
+              </g>
+            ) : showIcon && (
               <g transform={`translate(${item.xM} ${item.yM}) rotate(${-item.yawDeg}) scale(1,-1)`} pointerEvents="none" color={ink(active ? SELECT : color)}>
                 <g transform={`scale(${iconM / 18}) translate(-12 -12)`}>
                   <LoadSymbol category={product.category} hair />
@@ -171,15 +341,12 @@ function LoadMarks({
                 </text>
               </g>
             )}
-            {active && (
-              <g data-hit="load-rotate" data-id={item.id} aria-label="Rotate appliance">
-                <line x1={item.xM + length / 2} y1={item.yM} x2={item.xM + length / 2 + handle} y2={item.yM} stroke={ink(SELECT)} strokeWidth={HAIR} vectorEffect="non-scaling-stroke" pointerEvents="none" />
-                <circle cx={item.xM + length / 2 + handle} cy={item.yM} r={fontM * 0.48} fill={ink(PAPER)} stroke={ink(SELECT)} strokeWidth={2.25} vectorEffect="non-scaling-stroke" />
-              </g>
-            )}
           </g>
         );
       })}
+      {lights.map(({ item, placed }) => lightMarks(item, placed))}
+      {lights.filter(({ item }) => isSelected(item)).map(({ item, placed }) => lightHits(item, placed))}
+      {rotateHandle()}
     </g>
   );
 }
@@ -522,7 +689,10 @@ export function PlanView({
   onNorthChange,
   clashes = [],
   onPlaceLoad,
+  onPlaceOutdoor,
+  onChangeOutdoor,
   onMoveLoad,
+  onMoveLight,
   onRotateLoad,
   onBeginDuct,
   describeDrop,
@@ -559,7 +729,11 @@ export function PlanView({
   onRotateEquipment: (id: string, yawDeg: number) => void;
   onNorthChange: (deg: number) => void;
   onPlaceLoad: (point: { xM: number; yM: number }, loadId: string) => string | void;
+  /** Put a site item down: dropped or clicked at its own size, or an area drawn over this rectangle. */
+  onPlaceOutdoor: (point: { xM: number; yM: number }, kind: string, size?: { lengthM: number; widthM: number }) => void;
+  onChangeOutdoor: (id: string, patch: Partial<OutdoorItem>) => void;
   onMoveLoad: (id: string, xM: number, yM: number) => void;
+  onMoveLight: (id: string, lights: LoadLights) => void;
   onRotateLoad: (id: string, yawDeg: number) => void;
   /** Start a duct from a catalogue drop: the armed tool and, for a branch or a port, its first point. A string says why it can't. */
   onBeginDuct: (catalogId: string, point: { xM: number; yM: number }) => { tool: Extract<EditorTool, { kind: 'duct' }>; start: DuctDraftPoint | null } | string;
@@ -614,10 +788,13 @@ export function PlanView({
   const [preview, setPreview] = useState<Room[] | null>(null);
   const [movingEquipment, setMovingEquipment] = useState<{ id: string; xM: number; yM: number } | null>(null);
   const [rotatingEquipment, setRotatingEquipment] = useState<{ id: string; yawDeg: number } | null>(null);
-  const [movingLoad, setMovingLoad] = useState<{ id: string; xM: number; yM: number } | null>(null);
+  const [movingLoad, setMovingLoad] = useState<{ id: string; xM: number; yM: number; light?: LightAt } | null>(null);
   const [rotatingLoad, setRotatingLoad] = useState<{ id: string; yawDeg: number } | null>(null);
-  const movingLoadRef = useRef<{ id: string; xM: number; yM: number } | null>(null);
+  const movingLoadRef = useRef<{ id: string; xM: number; yM: number; light?: LightAt } | null>(null);
   const rotatingLoadRef = useRef<{ id: string; yawDeg: number } | null>(null);
+  /** A site item while it is moved, turned or resized. */
+  const [liveOutdoor, setLiveOutdoor] = useState<{ id: string; patch: Partial<OutdoorItem> } | null>(null);
+  const liveOutdoorRef = useRef<{ id: string; patch: Partial<OutdoorItem> } | null>(null);
   const rotatingRef = useRef<{ id: string; yawDeg: number } | null>(null);
   const [gesture, setGesture] = useState<
     | { kind: 'wall' | 'opening'; roomId: string; face: WallFace; openingId?: string }
@@ -642,13 +819,16 @@ export function PlanView({
   const spotRef = useRef<OpeningSpot | null>(null);
   const suppressClick = useRef(false);
   const drag = useRef<
-    | { kind: 'pan' | 'draw' | 'place' | 'stamp'; x: number; y: number; pointerX: number; pointerY: number; view: ViewBox; keepClick?: boolean }
+    | { kind: 'pan' | 'draw' | 'place' | 'stamp'; x: number; y: number; pointerX: number; pointerY: number; view: ViewBox; keepClick?: boolean; outdoorId?: string }
     | { kind: 'wall'; edges: { id: string; face: WallFace }[]; base: Room[]; pointerX: number; pointerY: number; view: ViewBox; face: WallFace; armed: boolean; interfaceKey?: string }
     | { kind: 'opening'; moves: { roomId: string; openingId: string }[]; grab: number; base: Room[]; pointerX: number; pointerY: number; view: ViewBox; face: WallFace; armed: boolean }
     | { kind: 'space'; id: string; base: Room[]; grabX: number; grabY: number; pointerX: number; pointerY: number; view: ViewBox; armed: boolean }
     | { kind: 'equipment'; id: string; xM: number; yM: number; grabX: number; grabY: number; pointerX: number; pointerY: number; view: ViewBox; armed: boolean; sectionId?: string; linkId?: string }
     | { kind: 'rotate'; id: string; xM: number; yM: number; startYaw: number; startAngle: number; pointerX: number; pointerY: number; view: ViewBox }
-    | { kind: 'load'; id: string; xM: number; yM: number; grabX: number; grabY: number; pointerX: number; pointerY: number; view: ViewBox; armed: boolean }
+    /** `light`: one light of a lighting load, with its place on the grid. */
+    | { kind: 'load'; id: string; xM: number; yM: number; grabX: number; grabY: number; pointerX: number; pointerY: number; view: ViewBox; armed: boolean; light?: LightAt }
+    | { kind: 'outdoor-draw' | 'outdoor-place'; outdoorId: string; x: number; y: number; pointerX: number; pointerY: number; view: ViewBox }
+    | { kind: 'outdoor' | 'outdoor-rotate' | 'outdoor-size'; item: OutdoorItem; corner: number; grabX: number; grabY: number; pointerX: number; pointerY: number; view: ViewBox; armed: boolean }
     | { kind: 'load-rotate'; id: string; xM: number; yM: number; startYaw: number; startAngle: number; pointerX: number; pointerY: number; view: ViewBox }
     | null
   >(null);
@@ -785,13 +965,17 @@ export function PlanView({
     movingRef.current = next;
     setMovingEquipment(next);
   };
-  const showLoad = (next: { id: string; xM: number; yM: number } | null) => {
+  const showLoad = (next: { id: string; xM: number; yM: number; light?: LightAt } | null) => {
     movingLoadRef.current = next;
     setMovingLoad(next);
   };
   const showLoadRotate = (next: { id: string; yawDeg: number } | null) => {
     rotatingLoadRef.current = next;
     setRotatingLoad(next);
+  };
+  const showOutdoor = (next: { id: string; patch: Partial<OutdoorItem> } | null) => {
+    liveOutdoorRef.current = next;
+    setLiveOutdoor(next);
   };
   const showRotate = (next: { id: string; yawDeg: number } | null) => {
     rotatingRef.current = next;
@@ -903,9 +1087,11 @@ export function PlanView({
     const before = gesture?.kind === 'space' ? project.rooms.find(room => room.id === item.roomId) : undefined;
     const after = before ? rooms.find(room => room.id === before.id) : undefined;
     const shifted = before && after ? { ...item, xM: item.xM + (after.xM - before.xM), yM: item.yM + (after.yM - before.yM) } : item;
-    const moved = movingLoad?.id === item.id ? { ...shifted, xM: movingLoad.xM, yM: movingLoad.yM } : shifted;
+    const moved = movingLoad?.id !== item.id ? shifted : movingLoad.light ? { ...shifted, lights: moveLight(item, movingLoad.light, movingLoad) } : { ...shifted, xM: movingLoad.xM, yM: movingLoad.yM };
     return rotatingLoad?.id === item.id ? { ...moved, yawDeg: rotatingLoad.yawDeg } : moved;
   });
+  const outdoorItems = (project.outdoor ?? []).map(item => (liveOutdoor?.id === item.id ? { ...item, ...liveOutdoor.patch } : item));
+  const chosenOutdoor = selection.kind === 'outdoor' ? outdoorItems.find(item => item.id === selection.id) : undefined;
   const openHitMenu = (event: ReactMouseEvent, next: Selection) => {
     event.preventDefault();
     event.stopPropagation();
@@ -924,9 +1110,22 @@ export function PlanView({
     return true;
   };
 
+  // Under the diffusers and ducts overhead where those are worked on, so a desk below one does not take its clicks.
+  const loadsUnder = step === 'systems' || step === 'check';
+  const loadPass = (only: 'light-hits' | 'fixtures' | 'heat') => (
+    <LoadMarks only={only} project={{ ...project, rooms }} loads={planLoads} selection={selection} fontM={font} labels={layers.labels} onContextMenu={onContextMenu} />
+  );
+  const loadLayers = layers.loads && (
+    <>
+      {/* Lights cover much of a room: in Spaces and Systems a click goes to what is under them. */}
+      {(step === 'loads' || step === 'check') && loadPass('light-hits')}
+      <g opacity={fade.fixtures}>{loadPass('fixtures')}</g>
+      <g opacity={fade.loads}>{loadPass('heat')}</g>
+    </>
+  );
   return (
     <div
-      className={['plan-wrap', tool.kind === 'draw' ? 'is-draw' : '', tool.kind === 'place' || tool.kind === 'load' ? 'is-place' : '', tool.kind === 'select' ? 'is-select' : '', tool.kind === 'wall' ? 'is-wall' : '', tool.kind === 'duct' ? 'is-duct' : '', tool.kind === 'door' || tool.kind === 'window' ? 'is-opening-tool' : '', gesture ? 'is-dragging' : '', gesture?.kind === 'equipment' ? 'is-moving-equipment' : '', gesture?.kind === 'rotate' ? 'is-rotating-equipment' : '', locked ? 'is-locked' : '', catalogOver ? 'is-catalog-drop' : ''].filter(Boolean).join(' ')}
+      className={['plan-wrap', tool.kind === 'draw' || (tool.kind === 'outdoor' && getOutdoorProduct(tool.outdoorId)?.form === 'area') ? 'is-draw' : '', (tool.kind === 'outdoor' && getOutdoorProduct(tool.outdoorId)?.form !== 'area') || tool.kind === 'place' || tool.kind === 'load' ? 'is-place' : '', tool.kind === 'select' ? 'is-select' : '', tool.kind === 'wall' ? 'is-wall' : '', tool.kind === 'duct' ? 'is-duct' : '', tool.kind === 'door' || tool.kind === 'window' ? 'is-opening-tool' : '', gesture ? 'is-dragging' : '', gesture?.kind === 'equipment' ? 'is-moving-equipment' : '', gesture?.kind === 'rotate' ? 'is-rotating-equipment' : '', locked ? 'is-locked' : '', catalogOver ? 'is-catalog-drop' : ''].filter(Boolean).join(' ')}
       onDragEnter={event => {
         if (![...event.dataTransfer.types].includes(CATALOG_MIME)) return;
         event.preventDefault();
@@ -984,6 +1183,10 @@ export function PlanView({
         }
         if (drag.kind === 'load') {
           note(onPlaceLoad(dropped, drag.id));
+          return;
+        }
+        if (drag.kind === 'outdoor') {
+          onPlaceOutdoor(dropped, drag.id);
           return;
         }
         if (drag.kind === 'opening') {
@@ -1045,6 +1248,12 @@ export function PlanView({
             const start = snapPointToWalls(snap(point.xM), snap(point.yM), project.rooms);
             drag.current = { kind: 'draw', x: start.x, y: start.y, pointerX: event.clientX, pointerY: event.clientY, view };
             setDraft({ xM: start.x, yM: start.y, lengthM: SNAP_M, widthM: SNAP_M });
+            event.currentTarget.setPointerCapture(event.pointerId);
+            return;
+          }
+          if (tool.kind === 'outdoor') {
+            const draws = getOutdoorProduct(tool.outdoorId)?.form === 'area';
+            drag.current = { kind: draws ? 'outdoor-draw' : 'outdoor-place', outdoorId: tool.outdoorId, x: snap(point.xM), y: snap(point.yM), pointerX: event.clientX, pointerY: event.clientY, view };
             event.currentTarget.setPointerCapture(event.pointerId);
             return;
           }
@@ -1115,7 +1324,8 @@ export function PlanView({
           const target = event.target as Element;
           const hit = target.closest('[data-hit]');
           const hitKind = hit?.getAttribute('data-hit') ?? '';
-          const owner = hitPhase(hitKind);
+          // Fixtures belong to the space as much as to its loads: both phases move them.
+          const owner = hit?.hasAttribute('data-fixture') && step === 'spaces' ? 'spaces' : hitPhase(hitKind);
           // Locked, or an item of another phase: a click selects it (switching phase), a drag pans instead of moving it.
           frozenDrag.current = locked || (!!hit && step !== 'check' && !!owner && owner !== step);
           const frozen = frozenDrag.current;
@@ -1173,11 +1383,27 @@ export function PlanView({
               }
               return;
             }
+            if (hitKind.startsWith('outdoor')) {
+              const item = (project.outdoor ?? []).find(entry => entry.id === hit.getAttribute('data-id'));
+              if (!item) return;
+              const chosen = selection.kind === 'outdoor' && selection.id === item.id;
+              // A drag that starts on a lawn or a road pans, until that area is selected.
+              if (hitKind === 'outdoor' && !chosen && getOutdoorProduct(item.kind)?.form === 'area') {
+                drag.current = { kind: 'pan', x: point.xM, y: point.yM, pointerX: event.clientX, pointerY: event.clientY, view, outdoorId: item.id };
+              } else {
+                drag.current = { kind: hitKind as 'outdoor' | 'outdoor-rotate' | 'outdoor-size', item, corner: Number(hit.getAttribute('data-corner') ?? 0), grabX: point.xM, grabY: point.yM, pointerX: event.clientX, pointerY: event.clientY, view, armed: false };
+              }
+              event.currentTarget.setPointerCapture(event.pointerId);
+              return;
+            }
             if (hit.getAttribute('data-hit') === 'load') {
               const id = hit.getAttribute('data-id');
               const item = id ? (project.loads ?? []).find(entry => entry.id === id) : undefined;
               if (item) {
-                drag.current = { kind: 'load', id: item.id, xM: item.xM, yM: item.yM, grabX: point.xM, grabY: point.yM, pointerX: event.clientX, pointerY: event.clientY, view, armed: false };
+                const spot = hit instanceof SVGElement ? hit.dataset : {};
+                const light = spot.cell ? { cell: spot.cell, gridX: Number(spot.gridX), gridY: Number(spot.gridY) } : undefined;
+                const from = light ? { xM: Number(spot.x), yM: Number(spot.y) } : { xM: item.xM, yM: item.yM };
+                drag.current = { kind: 'load', id: item.id, ...from, light, grabX: point.xM, grabY: point.yM, pointerX: event.clientX, pointerY: event.clientY, view, armed: false };
                 event.currentTarget.setPointerCapture(event.pointerId);
               }
               return;
@@ -1304,8 +1530,22 @@ export function PlanView({
             setDraft({ xM: rect.xM, yM: rect.yM, lengthM: Math.max(rect.lengthM, SNAP_M), widthM: Math.max(rect.widthM, SNAP_M) });
             return;
           }
+          if (current.kind === 'outdoor-draw') {
+            if (Math.hypot(event.clientX - current.pointerX, event.clientY - current.pointerY) < DRAG_PX) return;
+            const x = snap(point.xM);
+            const y = snap(point.yM);
+            const rect = { xM: Math.min(current.x, x), yM: Math.min(current.y, y), lengthM: Math.max(SNAP_M, Math.abs(x - current.x)), widthM: Math.max(SNAP_M, Math.abs(y - current.y)) };
+            setDraft(rect);
+            setReadout({ x: point.xM, y: point.yM, text: `${formatLength(rect.lengthM, project.units)} × ${formatLength(rect.widthM, project.units)}` });
+            return;
+          }
+          if (current.kind === 'outdoor-place') {
+            if (Math.hypot(event.clientX - current.pointerX, event.clientY - current.pointerY) < DRAG_PX) return;
+            drag.current = { kind: 'pan', x: point.xM, y: point.yM, pointerX: current.pointerX, pointerY: current.pointerY, view: current.view, keepClick: true };
+            return;
+          }
           // Frozen press (locked, or another phase's item): under the drag threshold it stays a click that selects on release; past it, the canvas pans.
-          if (frozenDrag.current && (current.kind === 'equipment' || current.kind === 'load' || current.kind === 'space' || current.kind === 'wall' || current.kind === 'opening')) {
+          if (frozenDrag.current && (current.kind === 'equipment' || current.kind === 'load' || current.kind === 'outdoor' || current.kind === 'outdoor-rotate' || current.kind === 'outdoor-size' || current.kind === 'space' || current.kind === 'wall' || current.kind === 'opening')) {
             if (Math.hypot(event.clientX - current.pointerX, event.clientY - current.pointerY) < DRAG_PX) return;
             const pan = { kind: 'pan' as const, x: point.xM, y: point.yM, pointerX: current.pointerX, pointerY: current.pointerY, view: current.view };
             drag.current = pan;
@@ -1341,8 +1581,31 @@ export function PlanView({
             }
             const xM = snap(current.xM + (point.xM - current.grabX));
             const yM = snap(current.yM + (point.yM - current.grabY));
-            showLoad({ id: current.id, xM, yM });
+            showLoad({ id: current.id, xM, yM, light: current.light });
             setReadout({ x: xM, y: yM, text: `${formatDelta(xM - current.xM, project.units)} · ${formatDelta(yM - current.yM, project.units)}` });
+            return;
+          }
+          if (current.kind === 'outdoor' || current.kind === 'outdoor-rotate' || current.kind === 'outdoor-size') {
+            if (!current.armed) {
+              if (Math.hypot(event.clientX - current.pointerX, event.clientY - current.pointerY) < DRAG_PX) return;
+              current.armed = true;
+              onSelect({ kind: 'outdoor', id: current.item.id });
+            }
+            const patch = dragOutdoor(current, point, snapYaw);
+            showOutdoor({ id: current.item.id, patch });
+            const next = { ...current.item, ...patch };
+            setReadout({
+              x: point.xM,
+              y: point.yM,
+              text:
+                current.kind === 'outdoor'
+                  ? `${formatDelta(next.xM - current.item.xM, project.units)} · ${formatDelta(next.yM - current.item.yM, project.units)}`
+                  : current.kind === 'outdoor-rotate'
+                    ? `${next.yawDeg}°`
+                    : getOutdoorProduct(next.kind)?.form === 'round'
+                      ? formatLength(next.lengthM, project.units)
+                      : `${formatLength(next.lengthM, project.units)} × ${formatLength(next.widthM, project.units)}`,
+            });
             return;
           }
           if (current.kind === 'rotate' || current.kind === 'load-rotate') {
@@ -1422,6 +1685,8 @@ export function PlanView({
           showRotate(null);
           showLoad(null);
           showLoadRotate(null);
+          showOutdoor(null);
+          setDraft(null);
           setGesture(null);
           setReadout(null);
         }}
@@ -1454,13 +1719,44 @@ export function PlanView({
             if (tool.kind === 'load') onPlaceLoad({ xM: snap(point.xM), yM: snap(point.yM) }, tool.loadId);
             return;
           }
+          if (current.kind === 'outdoor-draw') {
+            const point = toWorld(event.clientX, event.clientY);
+            setDraft(null);
+            setReadout(null);
+            if (moved < DRAG_PX) {
+              onPlaceOutdoor({ xM: current.x, yM: current.y }, current.outdoorId);
+              return;
+            }
+            const x = snap(point.xM);
+            const y = snap(point.yM);
+            const size = { lengthM: Math.abs(x - current.x), widthM: Math.abs(y - current.y) };
+            if (size.lengthM >= MIN_DRAW_M && size.widthM >= MIN_DRAW_M) onPlaceOutdoor({ xM: (x + current.x) / 2, yM: (y + current.y) / 2 }, current.outdoorId, size);
+            return;
+          }
+          if (current.kind === 'outdoor-place') {
+            onPlaceOutdoor({ xM: current.x, yM: current.y }, current.outdoorId);
+            return;
+          }
+          if (current.kind === 'outdoor' || current.kind === 'outdoor-rotate' || current.kind === 'outdoor-size') {
+            const next = liveOutdoorRef.current;
+            showOutdoor(null);
+            setReadout(null);
+            suppressClick.current = true;
+            onSelect({ kind: 'outdoor', id: current.item.id });
+            if (current.armed && next && next.id === current.item.id) onChangeOutdoor(current.item.id, next.patch);
+            return;
+          }
           if (current.kind === 'load') {
             const next = movingLoadRef.current;
             showLoad(null);
             setReadout(null);
             suppressClick.current = true;
             onSelect({ kind: 'load', id: current.id });
-            if (current.armed && next && next.id === current.id) onMoveLoad(current.id, next.xM, next.yM);
+            const moved = (project.loads ?? []).find(item => item.id === current.id);
+            if (current.armed && next && next.id === current.id) {
+              if (!next.light) onMoveLoad(current.id, next.xM, next.yM);
+              else if (moved) onMoveLight(current.id, moveLight(moved, next.light, next));
+            }
             return;
           }
           if (current.kind === 'load-rotate') {
@@ -1474,6 +1770,7 @@ export function PlanView({
           }
           if (current.kind === 'pan') {
             if (moved >= DRAG_PX) suppressClick.current = true;
+            else if (current.outdoorId) onSelect({ kind: 'outdoor', id: current.outdoorId });
             else if (!current.keepClick && tool.kind === 'select') onSelect({ kind: 'project' });
             return;
           }
@@ -1562,6 +1859,15 @@ export function PlanView({
         }}
       >
         <g transform="scale(1,-1)">
+          {layers.site && outdoorItems.length > 0 && (
+            <g opacity={fade.site}>
+              <OutdoorMarks items={outdoorItems} selection={selection} fontM={font} labels={layers.labels} active={step === 'spaces' || step === 'check'} onContextMenu={onContextMenu} />
+            </g>
+          )}
+          {/* Paper under the building: a lawn under it would tint rooms that recede. */}
+          {layers.site && outdoorItems.length > 0 && showSpaces && rooms.map(room => (
+            <polygon key={room.id} points={roomLoop(room).map(point => `${point.x},${point.y}`).join(' ')} fill={PAPER} pointerEvents="none" />
+          ))}
           <g opacity={fade.spaces}>
           {rooms.map(room => {
             const shaped = (room.outline?.length ?? 0) >= 3;
@@ -1746,6 +2052,7 @@ export function PlanView({
             })
           )}
           </g>
+          {loadsUnder && loadLayers}
           {(layers.ducts || tool.kind === 'duct') && (
             <g opacity={tool.kind === 'duct' ? 1 : fade.ducts}>
               <DuctLayer project={project} selection={selection} tool={tool} fontM={font} pxPerM={pxPerM} showSize={showDuctSize} allLabels={layers.labels} systemId={shownSystemId} onSelect={onSelect} onContextMenu={onContextMenu} />
@@ -1806,13 +2113,11 @@ export function PlanView({
               />
             );
           })}</g>}
-          {layers.loads && (
-            <g opacity={fade.loads}>
-              <LoadMarks loads={planLoads} selection={selection} fontM={font} labels={layers.labels} onContextMenu={onContextMenu} />
-            </g>
-          )}
+          {!loadsUnder && loadLayers}
           {layers.controls && showSystems && <g opacity={fade.equipment}><SensorMarks project={project} rooms={rooms} selection={selection} tool={tool} fontM={font} onSelect={onSelect} /></g>}
-          {draft && (
+          {layers.site && chosenOutdoor && (step === 'spaces' || step === 'check') && <OutdoorHandles item={chosenOutdoor} fontM={font} locked={locked} />}
+          {draft && tool.kind === 'outdoor' && <OutdoorDraft kind={tool.outdoorId} rect={draft} />}
+          {draft && tool.kind !== 'outdoor' && (
             <rect x={draft.xM} y={draft.yM} width={draft.lengthM} height={draft.widthM} fill={PLAN_COLOR.draft} stroke={ink(DIM)} strokeWidth={HAIR} vectorEffect="non-scaling-stroke" />
           )}
           {(chain || (aim && tool.kind === 'wall')) && <ChainPreview points={chain ?? []} aim={aim} units={project.units} fontM={font} />}

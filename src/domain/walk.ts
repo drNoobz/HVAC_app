@@ -6,6 +6,8 @@
 import { FLOOR_TOP_M, walkWalls, type WalkWall } from './buildingScene';
 import { equipmentSizeM, getProduct } from './catalog';
 import { loadPlanSize } from './loads';
+import { outdoorCorners } from './outdoor';
+import { outdoorWalls } from './outdoorScene';
 import type { ScenePiece } from './scene3d';
 import type { Project, Room, Selection } from './types';
 import { outlineCentroid, pointInOutline, polygonArea, roomLoop } from './wallDraw';
@@ -44,19 +46,23 @@ const STEP_UP_M = 0.5;
 const SUBSTEP_M = 0.05;
 /** How far past the building someone can walk. */
 const OUTSIDE_M = 15;
+/** And past the edge of the site's ground areas. */
+const SITE_EDGE_M = 5;
 
 const usable = (room: Room) => room.heightM > 0 && ((room.outline?.length ?? 0) >= 3 || (room.lengthM > 0 && room.widthM > 0));
 
 export function walkWorld(project: Project): WalkWorld {
   const rooms = project.rooms.filter(usable).map(room => ({ id: room.id, loop: roomLoop(room), z: room.zM }));
   const points = rooms.flatMap(room => room.loop);
-  const xs = points.map(point => point.x);
-  const ys = points.map(point => point.y);
+  // The site's ground is there to walk on too.
+  const site = (project.outdoor ?? []).filter(item => item.heightM <= 0.2).flatMap(outdoorCorners);
+  const limit = (axis: 'x' | 'y', of: (...list: number[]) => number, way: 1 | -1) =>
+    of(of(...points.map(point => point[axis]), 0) + way * OUTSIDE_M, ...site.map(point => point[axis] + way * SITE_EDGE_M));
   return {
-    walls: walkWalls(project),
+    walls: [...walkWalls(project), ...outdoorWalls(project)],
     rooms,
-    min: { x: Math.min(...xs, 0) - OUTSIDE_M, y: Math.min(...ys, 0) - OUTSIDE_M },
-    max: { x: Math.max(...xs, 0) + OUTSIDE_M, y: Math.max(...ys, 0) + OUTSIDE_M },
+    min: { x: limit('x', Math.min, -1), y: limit('y', Math.min, -1) },
+    max: { x: limit('x', Math.max, 1), y: limit('y', Math.max, 1) },
   };
 }
 

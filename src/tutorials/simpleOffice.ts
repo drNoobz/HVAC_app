@@ -119,6 +119,23 @@ export const SIMPLE_OFFICE: Tutorial = {
       after: [{ kind: 'p', text: 'If you drop off a wall, a short message at the cursor says **"Drop on a wall"**. Try again closer to the line.' }],
     },
     {
+      id: 'furnish',
+      title: 'Furnish the space (optional)',
+      intro: 'Toilets, sinks, work tables, shelves, tables and chairs. They have no heat gain: they show how the space is used, and people and desks keep clear of them.',
+      image: '06b-furnish.webp',
+      alt: 'The Spaces catalogue with fixtures and furniture, and a sofa, a plant and a meeting table in the room',
+      callouts: [
+        'In the **Catalogue** tab, scroll to the groups below the openings: **Restrooms**, **Tables and seating**, **Sinks**, **Kitchen**, **Storage and office**. Or type "sofa" in the search field.',
+        'Drag a **Sofa** next to a wall. Toilets, sinks, shelves and sofas turn their backs to a wall they are dropped beside.',
+        'Drag a **Meeting table** into the room. Drag it to move it; drag the round handle to turn it.',
+        'Change **Length**, **Depth** and **Height** in the right panel. A longer table gets more chairs. Sizes are planning assumptions.',
+      ],
+      after: [
+        { kind: 'p', text: 'Fixtures can be placed and moved in **Spaces** and in **Loads**, where they are under the **Fixtures and furniture** chip.' },
+        { kind: 'p', text: 'Table, booth, bar, bench and desk furniture is empty. People loads bring their own tables and chairs (next step), so use one or the other.' },
+      ],
+    },
+    {
       id: 'people',
       title: 'Add the people',
       intro: 'Loads are what heat and humidify the room from the inside: people, lights and equipment.',
@@ -130,22 +147,30 @@ export const SIMPLE_OFFICE: Tutorial = {
         'Drag **Moderately active office work** into the room.',
         'In the right panel, set **People** to **15** and press Enter.',
         '**Type** changes the activity level if your office is busier or quieter.',
+        '**Seating** is how people sit: desks, tables of four or two, booths, a bar counter, waiting benches, auditorium rows, or standing. **Automatic** goes by the space’s use.',
+        '**Clothing** is what they wear: everyday, service staff, kitchen uniform, office, or work gear. **Automatic** goes by the space’s use too.',
+      ],
+      after: [
+        { kind: 'p', text: 'Seating and clothing only change the drawing, on the plan and in 3D, not the heat gain.' },
+        { kind: 'p', text: 'A large people load is spread out for you, with ways between the tables and clear of the doors. To put each table, booth, bar or bench where you want it, use one load for each (for example **People** 4, **Tables of four**): drag it to move it and drag the handle to turn it. A load of one standing person, such as a bartender or a host, stands exactly where you drop it.' },
       ],
     },
     {
       id: 'lights',
       title: 'Lights and computers',
       image: '08-lights.webp',
-      alt: 'The Lighting chip and the office lighting load',
+      alt: 'The Lighting chip, the lights on the plan and the Lights settings',
       callouts: [
         'Click the **Lighting** chip.',
-        'Drag **Office, 13.9 m² or less** into the room. It covers the whole room automatically.',
+        'Drag **Office, 13.9 m² or less** into the room. It covers the whole room, and the plan shows the lights spread over it.',
         'Click **Office and plug loads**, then drag **Office, medium, 100% laptop docking** into the room (or **100% desktop** if staff use desktop PCs).',
+        'Click any light to select the lighting load. **Lights** picks panels, pendants or round lights; **Columns** and **Rows** set how many. Leave them empty for an automatic layout.',
+        'Drag a single light to move it. **Put moved lights back** undoes that for the whole room.',
       ],
       after: [
         {
           kind: 'p',
-          text: 'The lighting entry is written for small private offices, so it is a little higher than an open-plan allowance and errs on the safe side. If you know the installed lighting watts, choose **Manual** in the right panel and enter them.',
+          text: 'The lights only show where the lighting is: the heat comes from the watts per area, so more lights mean fewer watts each, not more heat. The lighting entry is written for small private offices, so it is a little higher than an open-plan allowance and errs on the safe side. If you know the installed lighting watts, choose **Manual** in the right panel and enter them.',
         },
         { kind: 'p', text: 'With these three loads, the room gives off about **13,500 Btu/h sensible** and **3,000 Btu/h latent** (moisture) heat.' },
       ],
@@ -324,7 +349,7 @@ export const SIMPLE_OFFICE: Tutorial = {
             'Click anything to select it, as on the plan. Layers outside the current phase recede, and a click goes through them to what is behind.',
             'Walls, floors and roofs show the materials of the constructions you picked: brick, block, metal, carpet, tile, roof membrane. Wall tops and roof edges keep the plan’s colours, and a surface with no construction stays plain. Doors stand open the way the plan shows. It is a picture of the assembly, not a finish schedule.',
             'Units, fans and hoods are drawn as the kind of equipment they are, in their catalogue size: doors, coils, fans and hoods. They are generic shapes, not a manufacturer’s drawing. Diffusers and grilles keep the colour of their air.',
-            'Loads look like what they are too: appliances in their own size, with an outline on the floor in their category colour, and people, desks and light fixtures. The app stores one marker for people, lights and loads per area, so where each person, desk or fixture stands is an illustration; the numbers come from the load itself. Click any of them to select the load.',
+            'Loads look like what they are too: appliances in their own size, with an outline on the floor in their category colour, and people, tables, desks, lights, fixtures and furniture. The plan shows the same things from above, in the same places. The numbers come from the load itself. Click any of them to select the load.',
             'Green arrows show outside air coming in, brown arrows air going out, as on the plan.',
             'Pale chevrons painted on each duct point the way the air flows, like the Flow mark in the air key. Diffusers and grilles hang from the end of their duct.',
           ],
@@ -338,8 +363,32 @@ export const SIMPLE_OFFICE: Tutorial = {
       alt: 'The Layers menu in the 3D view, with Visibility and graphics',
       callouts: [
         'In 3D, open **Layers**.',
-        '**Fade by phase** makes what belongs to other phases recede, as on the plan. **Ghost surfaces** makes walls, floors, ceilings, roofs, doors and windows see-through, so the equipment and ducts inside show. **Realistic materials** draws walls, doors, windows, floors and roofs as their constructions look; off gives plain plan colours. **Shadows** turns the sun shadows on or off.',
+        '**Fade by phase** makes what belongs to other phases recede, as on the plan. **Ghost surfaces** makes walls, floors, ceilings, roofs, doors and windows see-through, so the equipment and ducts inside show. **Realistic materials** draws walls, doors, windows, floors and roofs as their constructions look; off gives plain plan colours. **Shadows** turns the sun shadows on or off. **Sky and horizon** draws a sky behind the project.',
         'Each category has its own tick box to hide it and a **Transparency** slider. **Reset visibility and graphics** puts them all back.',
+      ],
+    },
+    {
+      id: 'site',
+      title: 'Optional: add the surroundings',
+      intro: 'Grass, a street, parking and trees around the building make the 3D view and the walk easier to read. They are drawn only: loads, schedules and checks do not change.',
+      image: '17d-site.webp',
+      alt: 'The office in 3D with a lawn, a street, parking and trees around it',
+      callouts: [
+        'Click phase **1 Spaces** and the **Project** tab.',
+        'Under **Site**, click **Default surroundings**. A street runs past the entrance door, with a path to it and a row of parking beside the building. Every item is listed here, grouped by type. **Remove all** takes them away again.',
+        'Tick **Site** off in **Layers** to hide everything around the building, on the plan and in 3D.',
+      ],
+      after: [
+        {
+          kind: 'list',
+          items: [
+            'To add your own, open **Catalogue** in Spaces and scroll to **Site areas** (lawn, road, parking, sidewalk, water and more) and **Site objects** (trees, cars, lamps, fences, neighbouring buildings). Drag one onto the plan or the 3D view.',
+            'Or click an area in the Catalogue and drag on the plan to draw it. Click an object, then click where each one goes; **Esc** stops.',
+            'Click a site item to select it. On the plan, drag it to move it, drag a corner to resize it and the round handle to turn it. Sizes, height and name are in the right panel. A lawn or road moves only once it is selected, so dragging over it still pans.',
+            'Right-click a site item for **Duplicate** and **Delete**. Site items can be changed in Spaces and Check; in the other phases they only show.',
+            'Sizes and heights are planning assumptions. Heights are kept so that shading can use them later.',
+          ],
+        },
       ],
     },
     {
@@ -357,7 +406,7 @@ export const SIMPLE_OFFICE: Tutorial = {
           kind: 'list',
           items: [
             'The walk starts in the space you selected, or at the way in when nothing is selected. Or right-click a space, on the plan or in the tree, and choose **Walk in here**.',
-            'Walls and windows stop you; doors and openings let you through, outside too. People, furniture and equipment do not stop you. A space with no door can only be entered with **Walk in here**.',
+            'Walls and windows stop you; doors and openings let you through, outside too, where you can walk on the site. People, furniture and equipment do not stop you; cars, fences, hedges, tree trunks and neighbouring buildings do. A space with no door can only be entered with **Walk in here**.',
             'The arrow keys work too: up and down walk, left and right turn.',
             'For the walk to fill the screen from the start, click the corners button next to **Walk**.',
             'Ducts run hidden above a hung ceiling, with the diffusers set in it. A space has one when its **Ceiling** construction has an acoustic tile or gypsum layer. This office has a bare roof, so its ducts show, as they would. Press **C**, or untick **Ceilings** in **Layers**, to see the ducts above a ceiling.',

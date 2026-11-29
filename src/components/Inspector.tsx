@@ -68,13 +68,23 @@ import {
   type CoilMedium,
   type DesignSeason,
   type DamperPosition,
+  LOAD_FIXTURES,
+  LOAD_OUTFITS,
+  LOAD_SEATINGS,
+  type LoadFixture,
+  type LoadItem,
+  type LoadLights,
+  type LoadOutfit,
+  type LoadSeating,
+  type OutdoorItem,
   type PlacedEquipment,
   type UnitSection,
   type UnitSectionKind,
 } from '@/domain/types';
 import { formatArea, formatFlow, formatLength, formatNumber, formatPower, lengthToM, lengthUnit, mToLength, M3S_PER_CFM } from '@/domain/units';
 import { basisLabel, getLoadProduct, LOAD_CATEGORY_LABEL, loadGroups } from '@/domain/loadCatalog';
-import { blankOverride, gainUnit, hoodOver, LOAD_METHOD_NOTES, loadGains, loadLabel, removeLoad, roomAreaM2, roomLoads, sumLoads, updateLoad, type LoadTotals } from '@/domain/loads';
+import { FIXTURE_LABEL, fixtureOf, layoutLoads, OUTFIT_LABEL, outfitOf, SEATING_LABEL, seatingOf } from '@/domain/loadLayout';
+import { heatLoads, blankOverride, gainUnit, hoodOver, LOAD_METHOD_NOTES, loadGains, loadLabel, removeLoad, roomAreaM2, roomLoads, sumLoads, updateLoad, type LoadTotals } from '@/domain/loads';
 import { polygonArea } from '@/domain/wallDraw';
 import {
   assemblyCategoriesForFace,
@@ -94,6 +104,7 @@ import { findSpaceUse, OTHER_USE, spaceUseGroupsFor, UNASSIGNED_USE } from '@/do
 import { acceptsFloorFinish, BUILDING_CONSTRUCTIONS, FLOOR_FINISHES, floorFinishOf, matchingFloorAssembly, projectConstruction, suggestForRoom, withFloorFinish, type Suggestion } from '@/domain/envelopeDefaults';
 import { WALL_TYPES, isOutsideInterfaceKey, wallKindFor, wallName, edgePortions, facePortions, findInterface, interfaceTargets, northDegrees, wallPlaceLabel, type InterfaceTarget, type WallPortion } from '@/domain/walls';
 import { StackEditor } from './StackEditor';
+import { duplicateOutdoor, getOutdoorProduct, OUTDOOR_CATALOG, outdoorName, parkingStalls, removeOutdoor, swapOutdoor, updateOutdoor } from '@/domain/outdoor';
 import { TextField, UnitField } from './Fields';
 import { SiteClimateFields } from './SiteClimateFields';
 import { PointsTable } from './PointsTable';
@@ -187,6 +198,7 @@ export function Inspector({
         <WallOpeningFields project={project} wallId={selection.wallId} openingId={selection.id} onChange={onChange} onSelect={onSelect} />
       )}
       {selection.kind === 'load' && <LoadFields project={project} loadId={selection.id} onChange={onChange} onSelect={onSelect} />}
+      {selection.kind === 'outdoor' && <OutdoorFields project={project} itemId={selection.id} onChange={onChange} onSelect={onSelect} />}
       {selection.kind === 'loop' && <PlantLoopFields project={project} loopId={selection.id} onChange={onChange} onSelect={onSelect} />}
       {selection.kind === 'unit-duct' && <UnitDuctFields project={project} equipmentId={selection.equipmentId} linkId={selection.id} onSelect={onSelect} />}
       {selection.kind === 'section' && <SectionFields project={project} equipmentId={selection.equipmentId} sectionId={selection.id} onChange={onChange} onSelect={onSelect} />}
@@ -206,7 +218,7 @@ function ProjectFields({
   onDeleteProject: () => void;
   nameFocus: number;
 }) {
-  const loads = project.loads ?? [];
+  const loads = heatLoads(project.loads ?? []);
   return (
     <div className="stack props">
       <header className="prop-head">
@@ -2766,6 +2778,101 @@ function DuctFields({
   );
 }
 
+/** A site item: what it is, where, and how big. */
+function OutdoorFields({ project, itemId, onChange, onSelect }: { project: Project; itemId: string; onChange: (project: Project) => void; onSelect: (selection: Selection) => void }) {
+  const item = (project.outdoor ?? []).find(entry => entry.id === itemId);
+  const product = item ? getOutdoorProduct(item.kind) : undefined;
+  if (!item || !product) return <p className="muted">Site item not found.</p>;
+  const units = project.units;
+  const set = (patch: Partial<OutdoorItem>) => onChange(updateOutdoor(project, item.id, patch));
+  const flat = product.heightM === 0;
+  return (
+    <div className="stack props">
+      <header className="prop-head">
+        <p className="prop-kicker">Site</p>
+        <h2>{outdoorName(item)}</h2>
+      </header>
+      <div className="stat-row">
+        {product.form === 'area' ? <span>{formatArea(item.lengthM * item.widthM, units)}</span> : <span>{formatLength(item.heightM, units, 1)} high</span>}
+        {item.kind === 'parking' && <span>{parkingStalls(item)} stalls</span>}
+      </div>
+      <section className="prop-block">
+        <label className="field">
+          <span>Type</span>
+          <select value={item.kind} onChange={event => set(swapOutdoor(item, event.target.value))}>
+            {(['area', 'object'] as const).map(group => (
+              <optgroup key={group} label={group === 'area' ? 'Areas' : 'Objects'}>
+                {OUTDOOR_CATALOG.filter(entry => entry.group === group).map(entry => (
+                  <option key={entry.id} value={entry.id}>
+                    {entry.name}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+        <TextField label="Name" value={item.name ?? ''} onCommit={name => set({ name: name.trim() || undefined })} />
+        <div className="field-grid">
+          {product.form === 'round' ? (
+            <SizeField label="Width" meters={item.lengthM} units={units} onCommit={size => size != null && set({ lengthM: size, widthM: size })} />
+          ) : (
+            <>
+              <SizeField label="Length" meters={item.lengthM} units={units} onCommit={lengthM => lengthM != null && set({ lengthM })} />
+              <SizeField label="Width" meters={item.widthM} units={units} onCommit={widthM => widthM != null && set({ widthM })} />
+            </>
+          )}
+          {!flat && <SizeField label="Height" meters={item.heightM} units={units} onCommit={heightM => heightM != null && set({ heightM })} />}
+        </div>
+        <label className="field">
+          <span>Rotation</span>
+          <span className="unit-input">
+            <input
+              key={`${item.id}-${item.yawDeg}`}
+              inputMode="decimal"
+              defaultValue={formatNumber(item.yawDeg, 1)}
+              onBlur={event => {
+                const yawDeg = Number(event.target.value);
+                if (Number.isFinite(yawDeg)) set({ yawDeg });
+                else event.target.value = formatNumber(item.yawDeg, 1);
+              }}
+              onKeyDown={event => {
+                if (event.key === 'Enter') event.currentTarget.blur();
+              }}
+            />
+            <em>°</em>
+          </span>
+        </label>
+        <p className="muted">
+          {flat ? 'Drawn only. It does not change loads or checks.' : 'Drawn only. Its height is kept for shading later. It does not change loads or checks.'} Sizes are planning assumptions.
+        </p>
+      </section>
+      <div className="button-row">
+        <button
+          type="button"
+          className="btn"
+          onClick={() => {
+            const made = duplicateOutdoor(project, item.id);
+            onChange(made.project);
+            if (made.id) onSelect({ kind: 'outdoor', id: made.id });
+          }}
+        >
+          Duplicate
+        </button>
+        <button
+          type="button"
+          className="btn danger"
+          onClick={() => {
+            onChange(removeOutdoor(project, item.id));
+            onSelect({ kind: 'project' });
+          }}
+        >
+          Delete
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function WallRunFields({
   project,
   wallId,
@@ -2999,6 +3106,64 @@ function SizeField({
   );
 }
 
+/** Which lights a lighting load is drawn with, and how many. Its watts stay the load's own. */
+function LightFields({ project, item, totalW, onChange }: { project: Project; item: LoadItem; totalW: number; onChange: (project: Project) => void }) {
+  const placed = layoutLoads(project).get(item.id) ?? [];
+  const lights = item.lights;
+  const set = (patch: LoadLights) => {
+    const next = { ...lights, ...patch };
+    const any = Object.values(next).some(value => value != null);
+    onChange(updateLoad(project, item.id, { lights: any ? next : undefined }));
+  };
+  const along = (key: 'columns' | 'rows') => new Set(placed.flatMap(part => (part.k === 'light' ? [part.cell.split(',')[key === 'columns' ? 0 : 1]] : []))).size;
+  const count = (key: 'columns' | 'rows', label: string) => (
+    <label className="field">
+      <span>{label}</span>
+      <input
+        key={`${item.id}-${key}-${lights?.[key] ?? ''}`}
+        inputMode="numeric"
+        placeholder={`Automatic (${along(key)})`}
+        defaultValue={lights?.[key] ?? ''}
+        onBlur={event => {
+          const text = event.target.value.trim();
+          const value = text === '' ? undefined : Number(text);
+          if (value === lights?.[key]) return;
+          // A new grid: lights moved off the old one go back to their places.
+          if (value === undefined || (Number.isInteger(value) && value >= 1 && value <= 30)) set({ [key]: value, moved: undefined });
+          else event.target.value = `${lights?.[key] ?? ''}`;
+        }}
+      />
+    </label>
+  );
+  return (
+    <>
+      <label className="field">
+        <span>Lights</span>
+        <select value={lights?.fixture ?? ''} onChange={event => set({ fixture: (event.target.value || undefined) as LoadFixture | undefined })}>
+          <option value="">Automatic ({FIXTURE_LABEL[fixtureOf({ ...item, lights: undefined })].toLowerCase()})</option>
+          {LOAD_FIXTURES.map(id => (
+            <option key={id} value={id}>
+              {FIXTURE_LABEL[id]}
+            </option>
+          ))}
+        </select>
+      </label>
+      {count('columns', 'Columns')}
+      {count('rows', 'Rows')}
+      <p className="muted">
+        {placed.length} {placed.length === 1 ? 'light' : 'lights'} drawn{placed.length > 0 ? `, about ${formatNumber(totalW / placed.length, 0)} W${placed.length === 1 ? '' : ' each'}` : ''}. They only change the drawing, not the heat gain. Drag a light on the plan to move it; automatic ones keep clear of diffusers and ducts.
+      </p>
+      {lights?.moved && (
+        <div className="button-row">
+          <button type="button" className="btn" onClick={() => set({ moved: undefined })}>
+            Put moved lights back
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
 function LoadFields({
   project,
   loadId,
@@ -3049,17 +3214,24 @@ function LoadFields({
   const hoodProduct = hood ? getProduct(hood.catalogId) : undefined;
   const defaultCo2 = gains.multiplier > 0 && override?.co2Ls == null ? gains.co2Ls / gains.multiplier : null;
   const per = basisLabel(product.basis);
+  const furnishing = product.category === 'fixtures';
   return (
     <div className="stack props">
       <header className="prop-head">
-        <p className="prop-kicker">{LOAD_CATEGORY_LABEL[product.category]} load</p>
+        <p className="prop-kicker">{product.category === 'fixtures' ? LOAD_CATEGORY_LABEL.fixtures : `${LOAD_CATEGORY_LABEL[product.category]} load`}</p>
         <h2>{loadLabel(item, product)}</h2>
       </header>
-      <div className="stat-row">
-        <span>{formatPower(gains.sensibleW, units)} sensible</span>
-        <span>{formatPower(gains.latentW, units)} latent</span>
-        <span>{LOAD_SOURCE_LABEL[gains.source]}</span>
-      </div>
+      {furnishing ? (
+        <div className="stat-row">
+          <span>No heat gain</span>
+        </div>
+      ) : (
+        <div className="stat-row">
+          <span>{formatPower(gains.sensibleW, units)} sensible</span>
+          <span>{formatPower(gains.latentW, units)} latent</span>
+          <span>{LOAD_SOURCE_LABEL[gains.source]}</span>
+        </div>
+      )}
       <section className="prop-block">
         <p className="prop-section">Item</p>
         <label className="field">
@@ -3072,6 +3244,9 @@ function LoadFields({
                 loadId: event.target.value,
                 override: null,
                 yawDeg: 0,
+                seating: undefined,
+                outfit: undefined,
+                lights: undefined,
                 lengthM: next?.size?.lengthM ?? null,
                 widthM: next?.size?.widthM ?? null,
                 heightM: next?.size?.heightM ?? null,
@@ -3091,7 +3266,7 @@ function LoadFields({
         </label>
         {product.basis === 'area' ? (
           <p className="muted">Applies to the whole space{room ? `: ${formatArea(roomAreaM2(room), units)}` : ''}.</p>
-        ) : (
+        ) : furnishing ? null : (
           <label className="field">
             <span>{product.basis === 'person' ? 'People' : 'Quantity'}</span>
             <input
@@ -3106,6 +3281,34 @@ function LoadFields({
             />
           </label>
         )}
+        {product.category === 'lighting' && <LightFields project={project} item={item} totalW={gains.sensibleW} onChange={onChange} />}
+        {product.basis === 'person' && (
+          <>
+            <label className="field">
+              <span>Seating</span>
+              <select value={item.seating ?? ''} onChange={event => onChange(updateLoad(project, item.id, { seating: (event.target.value || undefined) as LoadSeating | undefined }))}>
+                <option value="">Automatic ({SEATING_LABEL[seatingOf({ ...item, seating: undefined }, room)].toLowerCase()})</option>
+                {LOAD_SEATINGS.map(id => (
+                  <option key={id} value={id}>
+                    {SEATING_LABEL[id]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>Clothing</span>
+              <select value={item.outfit ?? ''} onChange={event => onChange(updateLoad(project, item.id, { outfit: (event.target.value || undefined) as LoadOutfit | undefined }))}>
+                <option value="">Automatic ({OUTFIT_LABEL[outfitOf({ ...item, outfit: undefined }, room)].toLowerCase()})</option>
+                {LOAD_OUTFITS.map(id => (
+                  <option key={id} value={id}>
+                    {OUTFIT_LABEL[id]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="muted">Both only change the drawing, not the heat gain. Automatic goes by the space’s use. For a table, booth, bar or bench in a set place, use one load for each.</p>
+          </>
+        )}
         {product.basis === 'unit' && (
           <>
             <div className="field-grid">
@@ -3116,7 +3319,7 @@ function LoadFields({
             {product.size?.note && <p className="muted">{product.size.note}</p>}
             <p className="muted">
               {item.lengthM != null && item.widthM != null
-                ? 'Drawn on the plan at this size. Drag the appliance to move it, and drag the handle to rotate it.'
+                ? `Drawn on the plan at this size. Drag ${furnishing ? 'it' : 'the appliance'} to move it, and drag the handle to rotate it.`
                 : 'Enter length and depth to draw this appliance on the plan. Height is kept for reference.'}
             </p>
           </>
@@ -3128,13 +3331,15 @@ function LoadFields({
               <button type="button" className="link-btn" onClick={() => onSelect({ kind: 'room', id: room.id })}>
                 {room.name || 'Space'}
               </button>
-              . Drag it on the plan to move it.
+              . {product.category === 'lighting' ? 'Drag a light on the plan to move it.' : 'Drag it on the plan to move it.'}
             </>
           ) : (
             'Outside every space. Drag it into a space.'
           )}
         </p>
       </section>
+      {furnishing && <p className="muted">{product.note}</p>}
+      {!furnishing && (
       <section className="prop-block">
         <p className="prop-section">Values {per}</p>
         <div className="seg-row" role="radiogroup" aria-label="Value source">
@@ -3202,6 +3407,7 @@ function LoadFields({
           </dl>
         )}
       </section>
+      )}
       {product.category === 'cooking' && product.hooded != null && (
         <section className="prop-block">
           <p className="prop-section">Hood</p>
@@ -3241,6 +3447,7 @@ function LoadFields({
           </dl>
         </section>
       )}
+      {!furnishing && (
       <section className="prop-block">
         <p className="prop-section">Total for this item</p>
         <LoadTotalsList totals={gains} units={units} />
@@ -3253,6 +3460,7 @@ function LoadFields({
           </ul>
         </details>
       </section>
+      )}
       <TextField label="Notes" value={item.notes} multiline onCommit={notes => onChange(updateLoad(project, item.id, { notes }))} />
       <div className="button-row">
         <button type="button" className="btn danger" onClick={remove}>

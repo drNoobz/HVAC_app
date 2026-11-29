@@ -45,8 +45,10 @@ Run with `npm run dev` (port 3100).
 | Floors, walls, ceilings (components, families, suggestions) | `src/domain/construction-assemblies.json`, `src/domain/envelopeDefaults.ts` |
 | Space uses (grouped Use list, occupied / wet / cold flags, plan fills) | `src/domain/spaceUses.ts` |
 | 3D look of units (parts and materials; merged geometry) | `src/domain/unitModels.ts`, `src/components/unitGeometry.ts` |
-| 3D look of loads (appliances, people, furniture, lights) and where they stand | `src/domain/loadModels.ts`, `src/domain/loadScene.ts` |
+| Loads, fixtures and furniture: catalogue; where people, tables and lights stand (plan and 3D); 3D look; plan symbols (the models from above) | `src/domain/loadCatalog.ts`, `src/domain/loadLayout.ts`, `src/domain/loadModels.ts` + `src/domain/loadScene.ts`, `src/domain/topView.ts` + `src/components/LoadTopView.tsx` |
 | 3D building look: walls, openings, floors, roofs from their constructions; material patterns | `src/domain/buildingScene.ts`, `src/components/surfaceTextures.ts`, `src/components/shellGeometry.ts` |
+| Site around the building (lawn, road, trees, cars; default surroundings); its 3D look; plan marks and handles | `src/domain/outdoor.ts`, `src/domain/outdoorScene.ts`, `src/components/OutdoorMarks.tsx` |
+| Trees, shrubs and hedges in 3D | `src/domain/plantModels.ts`, `src/components/foliageTextures.ts` |
 | Walking in 3D: walls and doors, start points; camera, keys, map | `src/domain/walk.ts`, `src/components/WalkRig.tsx` |
 | 3D view (React Three Fiber), its scene list and Visibility and graphics | `src/components/Viewport.tsx`, `src/domain/scene3d.ts`, `src/domain/view3d.ts` |
 

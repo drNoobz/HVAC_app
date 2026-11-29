@@ -12,9 +12,10 @@ layout (`src/domain/themeBoot.ts`) applies it before the first paint, so a dark 
 | UI (panels, text, buttons, borders, states) | Tokens in `:root` and `:root[data-theme="dark"]` in `src/app/globals.css` | Hand-picked dark values |
 | Plan neutrals (paper, ink, grid, selection, halos, dimension teal) | `--plan-*` tokens; `PLAN_COLOR` in `src/domain/theme.ts` | Hand-picked dark values |
 | Data colours (air types, wall constructions, loads, loops, unit streams) | Hex in `ductCatalog.ts`, `walls.ts`, `loadCatalog.ts`, `PlanView.tsx` | `ink()` / `wash()` |
-| 3D view (sky, light, sun and fill, indoor light while walking, grid, edges, selection edge) | `SCENE_LOOK` in `Viewport.tsx` | Swapped on the theme event |
+| 3D view (sky with its zenith, horizon and field, light, sun and fill, indoor light while walking, grid, edges, selection edge) | `SCENE_LOOK` in `Viewport.tsx` | Swapped on the theme event |
 | 3D equipment and load finishes (painted casing, stainless, coil, wood, cloth, skin, glass, glowing lamps and burners…) | `SCENE_LOOK[theme].finishes` in `Viewport.tsx`; parts name a `UnitMaterial`, never a colour | Hand-picked darker values; `air` parts use `ink()` of the piece's own colour (its air, or its load category) |
-| 3D building materials (brick, block, gypsum, carpet, membrane…), ground, corner shading | `SCENE_LOOK[theme].surfaces`, `.ground`, `.shading`, `.bounce` in `Viewport.tsx`: a main and a joint colour per pattern. Patterns are drawn in `surfaceTextures.ts`, with no colour of their own | Hand-picked darker values; room fills only tint them (hue, not lightness); wall tops, roof caps and unassigned surfaces are `ink()` of the plan colour |
+| 3D plants (leaves, needles, bark) | `SCENE_LOOK[theme].finishes` (`leaf`, `leafDark`, `leafCore`, `needle`, `bark`); sprays and bark are drawn in `foliageTextures.ts`, close to white, and take the finish's colour | Hand-picked darker values |
+| 3D building materials (brick, block, gypsum, carpet, membrane…), ground, corner shading | `SCENE_LOOK[theme].surfaces`, `.ground`, `.shading`, `.bounce` in `Viewport.tsx`: a main and a joint colour per pattern. Site ground (grass, soil, gravel, water, asphalt, paving, marking) uses the same lists. Patterns are drawn in `surfaceTextures.ts`, with no colour of their own | Hand-picked darker values; room fills only tint them (hue, not lightness); wall tops, roof caps and unassigned surfaces are `ink()` of the plan colour |
 | 3D model colours (rooms, walls, openings, terminals, ducts, loads) | The plan's data colours on each piece of `buildScene()` (`src/domain/scene3d.ts`), resolved by `sceneColor()` in `src/domain/sceneColor.ts` | `sceneColor(wash(color))` for fills (floors, roofs, loads without a model), `sceneColor(ink(color))` for the rest; flow chevrons mix `ink()` of the air colour with `--flow-mark` (60 %), a pale token in both themes, because the halo is dark in dark; selection uses `--plan-select` |
 | 3D labels and north arrow | HTML over the canvas: `.viewport-label` and the plan's `NorthGlyph` | Tokens (`--float-bg`, `--ink`, `--plan-compass`); OUTSIDE AIR tags use `ink()` of their colour |
 
@@ -33,6 +34,9 @@ current theme. Never hard-code a 3D colour in `Viewport.tsx` outside `SCENE_LOOK
   they already wrapped, so wrapping a value that might be one of those is safe.
 
 These use CSS relative colour syntax (`oklch(from …)`), which works in SVG presentation attributes and inline styles.
+
+Greys in the data colours must be exactly neutral (`#adadad`, not `#aeadab`): `oklch(from …)` gives a near-grey a
+wandering hue, and it turns pink in dark.
 
 ## Rules
 

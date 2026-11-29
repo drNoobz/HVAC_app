@@ -65,6 +65,7 @@ unamended**.
 | Kitchen hoods, grease ducts, make-up air | IMC 2021 §506–508; NFPA 96-2021; UL 710 hood listing |
 | Occupant load, exits | IBC 2021 Table 1004.5; Chapter 10 (two exits over 49 people, doors swinging out) |
 | Entrance doors | ADA Standards §404; IECC 2021 §C402 vestibules |
+| Site (exit walks, accessible route and stalls, fire access, intake distances) | IBC 2021 §1028 and Chapter 11; ADA Standards §206, §208, §502; IFC 2021 §503; IMC 2021 §401.4; ASHRAE 62.1 Table 5-1 |
 | Energy (economizer, demand-controlled ventilation, energy recovery) | IECC 2021 §C403 or ASHRAE 90.1-2019 |
 | Food-service rules | FDA Food Code as adopted by the state |
 
@@ -81,7 +82,7 @@ Before placing anything, write one requirement record per room. Fields:
 
 | Field | Source |
 |---|---|
-| Occupancy (people) | The design count if known; otherwise the IBC occupant-load factor or the ASHRAE 62.1 default density. Restaurant dining: 15 ft² net per person for unconcentrated tables. |
+| Occupancy (people) | The design count if known; otherwise the IBC occupant-load factor or the ASHRAE 62.1 default density. Restaurant dining: 15 ft² net per person for unconcentrated tables. The code occupancy sets the ventilation; the tables on the plan may seat fewer, and the people loads follow the tables. Say both counts in the notes, and lower the ventilation only with the authority's approval (IMC §403.3.1.1) |
 | Outdoor air (CFM) | Rp·Pz + Ra·Az from IMC Table 403.3.1.1 / ASHRAE 62.1 Table 6-1, divided by Ez |
 | Exhaust (CFM) | IMC Table 403.3.1.1 exhaust column / 62.1 exhaust table. Restrooms: 70 per WC continuous. Commercial kitchens: 0.7 CFM/ft². |
 | Air class / recirculation | Class 2 (kitchen, dish, restrooms) may not return to class 1 spaces (IMC §403.2.1) |
@@ -90,6 +91,8 @@ Before placing anything, write one requirement record per room. Fields:
 | Make-up air | About equal to the kitchen exhaust from all sources, interlocked with the hood fan (IMC §508) |
 | Energy rules | Economizer by climate zone and size; demand-controlled ventilation for spaces over 500 ft² at ≥ 25 people per 1,000 ft² on systems with an economizer or modulating outdoor-air damper (IECC §C403.7.1); energy recovery above the IECC thresholds |
 | Way in and out | A building template needs its public entrance, a vestibule where the energy code asks for one, and its exits. Check the plan for them before equipment: the restaurant once had no outside door at all |
+| Site | If the template draws one: a walk from each exit to the public way, an accessible route and stalls, fire access, and cars and refuse clear of outdoor-air intakes. Do not use `defaultSurroundings()` for a template: it knows none of these |
+| Furniture and fixtures | Furnish every room, so it reads as what it is: one people load per table, booth, bar or bench, ways at least 36 in wide (ADA §403), toilets and sinks with their clearances (ADA §603, §604), hand and mop sinks (Food Code 5-203.11, 5-203.13), work tables and shelves between the kitchen equipment. Keep doors clear, and check that no two doors share a place |
 | Food code | Hood coverage and cleanable surfaces; ventilation enough to keep condensation and grease off surfaces |
 
 Put the records in the template review document as a table, with the section cited on each number.

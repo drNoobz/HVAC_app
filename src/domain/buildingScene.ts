@@ -40,7 +40,15 @@ export type SurfaceFinish =
   | 'deck'
   | 'membrane'
   | 'seam'
-  | 'shingle';
+  | 'shingle'
+  // the site
+  | 'grass'
+  | 'soil'
+  | 'gravel'
+  | 'water'
+  | 'asphalt'
+  | 'paving'
+  | 'marking';
 
 /** A flat polygon. `u` and `v` are the directions its pattern runs in; it faces u × v. */
 export interface ShellFace {
@@ -60,6 +68,8 @@ export const FLOOR_TOP_M = 0.062;
 const BASEBOARD_M = 0.1;
 const PARAPET_M = 0.22;
 const DRAWN_WALL_M = 0.15;
+/** Shading on the ground: over the site's ground areas (outdoorScene.ts), under the floors. */
+const GROUND_SHADE_Z = 0.008;
 const DRAWN_WALL_HEIGHT_M = 3.05;
 /** An opening cuts a wall whose line is this near its own. */
 const CUT_REACH_M = 0.12;
@@ -521,7 +531,7 @@ function addRoomShell(pieces: ScenePiece[], project: Project, room: Room, holes:
       // And on the ground outside.
       if (stretch.outside && Math.abs(z0) < 0.1) {
         const far = line(-0.9);
-        floorShade.push({ ...level('shade', [far(stretch.start), far(stretch.end), outer(stretch.end), outer(stretch.start)], 0.003, true, dir), alpha: [0, 0, SHADE * 1.3, SHADE * 1.3] });
+        floorShade.push({ ...level('shade', [far(stretch.start), far(stretch.end), outer(stretch.end), outer(stretch.start)], GROUND_SHADE_Z, true, dir), alpha: [0, 0, SHADE * 1.3, SHADE * 1.3] });
         // Carried round the building's corners.
         const after = edges[(index + 1) % edges.length];
         if (last && after.stretches[0].outside && turnsLeft(edge, after)) {
@@ -529,7 +539,7 @@ function addRoomShell(pieces: ScenePiece[], project: Project, room: Room, holes:
           const n1 = { x: after.dy * 0.9, y: -after.dx * 0.9 };
           const at = edge.b;
           const fan = [at, { x: at.x + n0.x, y: at.y + n0.y }, { x: at.x + (n0.x + n1.x) * 0.72, y: at.y + (n0.y + n1.y) * 0.72 }, { x: at.x + n1.x, y: at.y + n1.y }];
-          floorShade.push({ ...level('shade', fan, 0.003, true, dir), alpha: [SHADE * 1.3, 0, 0, 0] });
+          floorShade.push({ ...level('shade', fan, GROUND_SHADE_Z, true, dir), alpha: [SHADE * 1.3, 0, 0, 0] });
         }
       }
 

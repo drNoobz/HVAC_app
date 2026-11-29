@@ -13,6 +13,7 @@ import { SERVICE_COLOR } from './ductCatalog';
 import { doorArc, doorHinge, doorSwingSide } from './doorSwing';
 import { ductFlows, ductSizeLabel, ductViewOf, endRise, portWorld } from './ducts';
 import { addLoads } from './loadScene';
+import { addOutdoorScene } from './outdoorScene';
 import type { DuctService, Project, Room, Selection, WallFace } from './types';
 import { formatArea, formatFlow } from './units';
 import { equipmentTag } from './tags';
@@ -24,10 +25,10 @@ import { edgePortions, facePortions, INTERFACE_COLOR, interfaceConstructionColor
 
 export type Vec3 = [number, number, number];
 
-export type SceneCategory = 'walls' | 'floors' | 'ceilings' | 'roofs' | 'openings' | 'equipment' | 'terminals' | 'ducts' | 'loads';
+export type SceneCategory = 'walls' | 'floors' | 'ceilings' | 'roofs' | 'openings' | 'equipment' | 'terminals' | 'ducts' | 'loads' | 'fixtures' | 'site';
 
 /** Which Layers row shows a category, and which phase-fade value applies to it (`stepFade` keys). */
-export const SCENE_CATEGORIES: { id: SceneCategory; label: string; layer: 'spaces' | 'loads' | 'equipment' | 'ducts' }[] = [
+export const SCENE_CATEGORIES: { id: SceneCategory; label: string; layer: 'spaces' | 'loads' | 'equipment' | 'ducts' | 'site'; fade?: 'fixtures' }[] = [
   { id: 'walls', label: 'Walls', layer: 'spaces' },
   { id: 'floors', label: 'Floors', layer: 'spaces' },
   { id: 'ceilings', label: 'Ceilings', layer: 'spaces' },
@@ -37,6 +38,8 @@ export const SCENE_CATEGORIES: { id: SceneCategory; label: string; layer: 'space
   { id: 'terminals', label: 'Air terminals', layer: 'equipment' },
   { id: 'ducts', label: 'Ducts', layer: 'ducts' },
   { id: 'loads', label: 'Loads', layer: 'loads' },
+  { id: 'fixtures', label: 'Fixtures', layer: 'loads', fade: 'fixtures' },
+  { id: 'site', label: 'Site', layer: 'site' },
 ];
 
 /** Building surfaces: the categories that ghost surfaces make see-through. */
@@ -799,6 +802,7 @@ export function buildScene(project: Project, { realistic = false }: { realistic?
   addEquipment(pieces, labels, solids, project, hangs, hung);
   addDucts(pieces, labels, project, services, hangs, hung);
   addLoads(pieces, labels, project, SLAB_M, hung);
+  addOutdoorScene(pieces, labels, project, realistic);
   const min: Vec3 = [Infinity, Infinity, Infinity];
   const max: Vec3 = [-Infinity, -Infinity, -Infinity];
   for (const room of project.rooms) {
@@ -829,7 +833,7 @@ export function pieceSelected(piece: Pick<PieceBase, 'pick' | 'roomId' | 'face' 
   }
   const pick = piece.pick;
   if (pick.kind !== selection.kind) return false;
-  if ((pick.kind === 'equipment' || pick.kind === 'duct' || pick.kind === 'load' || pick.kind === 'wallRun') && 'id' in selection) return pick.id === selection.id;
+  if ((pick.kind === 'equipment' || pick.kind === 'duct' || pick.kind === 'load' || pick.kind === 'outdoor' || pick.kind === 'wallRun') && 'id' in selection) return pick.id === selection.id;
   if (pick.kind === 'opening' && selection.kind === 'opening') return pick.id === selection.id && pick.roomId === selection.roomId;
   if (pick.kind === 'wallOpening' && selection.kind === 'wallOpening') return pick.id === selection.id;
   return false;

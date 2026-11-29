@@ -1,10 +1,10 @@
 import { equipmentSizeM, getProduct } from './catalog';
 import { createId } from './ids';
-import { basisLabel, getLoadProduct, type LoadBasis, type LoadProduct } from './loadCatalog';
+import { basisLabel, getLoadProduct, isFixtureLoad, type LoadBasis, type LoadProduct } from './loadCatalog';
 import { roomAtPoint } from './projectOps';
-import type { LoadItem, LoadOverride, PlacedEquipment, Project, Room, UnitSystem } from './types';
+import type { LoadItem, LoadOverride, LoadSeating, PlacedEquipment, Project, Room, UnitSystem } from './types';
 import { formatNumber, WATTS_PER_BTU_H } from './units';
-import { polygonArea } from './wallDraw';
+import { polygonArea, roomLoop } from './wallDraw';
 
 const SQFT_PER_M2 = 10.7639104167;
 
@@ -54,6 +54,7 @@ export function gainUnit(basis: LoadBasis, units: UnitSystem): { label: string; 
 }
 
 export function loadSpec(product: LoadProduct, units: UnitSystem): string {
+  if (product.category === 'fixtures') return 'No heat gain';
   const gain = gainUnit(product.basis, units);
   const parts = [`${formatNumber(product.sensibleW * gain.factor, 1)} ${gain.label} sensible`];
   if (product.latentW > 0) parts.push(`${formatNumber(product.latentW * gain.factor, 1)} ${gain.label} latent`);
@@ -120,13 +121,18 @@ export function sumLoads(project: Project, items: readonly LoadItem[]): LoadTota
     totals.moistureGh += gains.moistureGh;
     totals.co2Ls += gains.co2Ls;
     if (gains.coMgS != null) totals.coMgS = (totals.coMgS ?? 0) + gains.coMgS;
-    totals.count += 1;
+    if (!isFixtureLoad(item.loadId)) totals.count += 1;
   }
   return totals;
 }
 
 export function roomLoads(project: Project, roomId: string): LoadItem[] {
   return (project.loads ?? []).filter(item => item.roomId === roomId);
+}
+
+/** A project's loads that give off heat; fixtures and furniture only stand there. */
+export function heatLoads(items: readonly LoadItem[]): LoadItem[] {
+  return items.filter(item => !isFixtureLoad(item.loadId));
 }
 
 function insideFootprint(equipment: PlacedEquipment, x: number, y: number): boolean {
@@ -143,9 +149,16 @@ export function hoodOver(project: Project, item: LoadItem): PlacedEquipment | nu
   return project.equipment.find(entry => getProduct(entry.catalogId)?.category === 'kitchen-hood' && insideFootprint(entry, item.xM, item.yM)) ?? null;
 }
 
+/** Said before the number of people, where the user chose how they sit. */
+const SEATING_SHORT: Partial<Record<LoadSeating, string>> = { 'tables-4': 'Table', 'tables-2': 'Table', booths: 'Booth', bar: 'Bar', bench: 'Bench' };
+
 export function loadLabel(item: LoadItem, product: LoadProduct | undefined): string {
   if (!product) return 'Load';
-  if (product.basis === 'person') return `${item.quantity} ${item.quantity === 1 ? 'person' : 'people'}`;
+  if (product.basis === 'person') {
+    const people = `${item.quantity} ${item.quantity === 1 ? 'person' : 'people'}`;
+    const what = (item.seating && SEATING_SHORT[item.seating]) || (item.outfit === 'service' ? 'Service' : '');
+    return what ? `${what} · ${people}` : people;
+  }
   if (product.basis === 'area') return product.category === 'lighting' ? 'Lighting' : 'Plug load';
   return item.quantity > 1 ? `${product.name} × ${item.quantity}` : product.name;
 }
@@ -156,17 +169,43 @@ export function loadPlanSize(item: LoadItem): { lengthM: number; widthM: number;
   return { lengthM: item.lengthM, widthM: item.widthM, heightM: item.heightM };
 }
 
+/** Furniture that stands free in the room, even near a wall. */
+const FREE_STANDING = new Set(['fix-table-4', 'fix-table-2', 'fix-bar', 'fix-chair', 'fix-low-table', 'fix-reception', 'fix-plant', 'fix-desk', 'fix-meeting', 'fix-pass']);
+/** Any other fixture dropped near a wall stands with its back to it; elsewhere it stays where it was dropped. */
+const NEAR_WALL_M = 0.6;
+const WALL_HALF_M = 0.06;
+
+function againstWall(room: Room, point: { xM: number; yM: number }, depthM: number): { xM: number; yM: number; yawDeg: number } | null {
+  const loop = roomLoop(room);
+  let best: { d: number; nx: number; ny: number } | null = null;
+  loop.forEach((a, index) => {
+    const b = loop[(index + 1) % loop.length];
+    const length2 = (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
+    if (length2 < 1e-6) return;
+    const t = Math.min(1, Math.max(0, ((point.xM - a.x) * (b.x - a.x) + (point.yM - a.y) * (b.y - a.y)) / length2));
+    const dx = a.x + (b.x - a.x) * t - point.xM;
+    const dy = a.y + (b.y - a.y) * t - point.yM;
+    const d = Math.hypot(dx, dy);
+    if (d > 1e-4 && (!best || d < best.d)) best = { d, nx: dx / d, ny: dy / d };
+  });
+  const wall = best as { d: number; nx: number; ny: number } | null;
+  if (!wall || wall.d > depthM / 2 + NEAR_WALL_M) return null;
+  const move = wall.d - depthM / 2 - WALL_HALF_M;
+  return { xM: point.xM + wall.nx * move, yM: point.yM + wall.ny * move, yawDeg: Math.round((Math.atan2(-wall.nx, wall.ny) * 180) / Math.PI + 360) % 360 };
+}
+
 export function addLoad(project: Project, loadId: string, point: { xM: number; yM: number }): Project {
   const product = getLoadProduct(loadId);
   const room = roomAtPoint(project.rooms, point.xM, point.yM);
   if (!product || !room) return project;
+  const stand = product.category === 'fixtures' && !FREE_STANDING.has(loadId) ? againstWall(room, point, product.size?.widthM ?? 0.6) : null;
   const item: LoadItem = {
     id: createId('load'),
     loadId,
     roomId: room.id,
-    xM: Number(point.xM.toFixed(3)),
-    yM: Number(point.yM.toFixed(3)),
-    yawDeg: 0,
+    xM: Number((stand ?? point).xM.toFixed(3)),
+    yM: Number((stand ?? point).yM.toFixed(3)),
+    yawDeg: stand?.yawDeg ?? 0,
     lengthM: product.size?.lengthM ?? null,
     widthM: product.size?.widthM ?? null,
     heightM: product.size?.heightM ?? null,

@@ -1,8 +1,9 @@
 import { normalizeSite } from './climate';
 import { assemblyFamily, builtinAssembly, cloneLayers } from './constructionLibrary';
 import { defaultAssemblyId } from './envelopeDefaults';
+import { normalizeOutdoor } from './outdoor';
 import { spaceUseFill } from './spaceUses';
-import type { ControlPoint, DuctNode, DuctRun, LoadItem, PlantLoop, Project, Room, SurfaceAssignment, WallFace } from './types';
+import { LOAD_FIXTURES, LOAD_OUTFITS, LOAD_SEATINGS, type ControlPoint, type DuctNode, type DuctRun, type LoadFixture, type LoadItem, type LoadLights, type LoadOutfit, type LoadSeating, type PlantLoop, type Project, type Room, type SurfaceAssignment, type WallFace } from './types';
 
 export const WALL_FACE_IDS: WallFace[] = ['px', 'nx', 'py', 'ny'];
 
@@ -967,6 +968,21 @@ function finiteOrNull(value: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+function normalizeLights(value: LoadItem['lights']): Pick<LoadItem, 'lights'> {
+  if (!value || typeof value !== 'object') return {};
+  const count = (n: unknown) => (Number.isInteger(n) && (n as number) >= 1 && (n as number) <= 30 ? (n as number) : undefined);
+  const moved = Object.entries(value.moved && typeof value.moved === 'object' ? value.moved : {}).filter(([, at]) => Array.isArray(at) && at.length === 2 && at.every(Number.isFinite));
+  const columns = count(value.columns);
+  const rows = count(value.rows);
+  const lights: LoadLights = {
+    ...(LOAD_FIXTURES.includes(value.fixture as LoadFixture) ? { fixture: value.fixture } : {}),
+    ...(columns ? { columns } : {}),
+    ...(rows ? { rows } : {}),
+    ...(moved.length > 0 ? { moved: Object.fromEntries(moved) } : {}),
+  };
+  return Object.keys(lights).length > 0 ? { lights } : {};
+}
+
 function normalizeLoads(value: Project['loads']): LoadItem[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap(item => {
@@ -994,6 +1010,9 @@ function normalizeLoads(value: Project['loads']): LoadItem[] {
       quantity: Number(item.quantity) > 0 ? Number(item.quantity) : 1,
       override,
       notes: typeof item.notes === 'string' ? item.notes : '',
+      ...(LOAD_SEATINGS.includes(item.seating as LoadSeating) ? { seating: item.seating } : {}),
+      ...(LOAD_OUTFITS.includes(item.outfit as LoadOutfit) ? { outfit: item.outfit } : {}),
+      ...normalizeLights(item.lights),
     }];
   });
 }
@@ -1034,6 +1053,7 @@ export function normalizeProject(project: Project, emptyNote: string): Project {
     equipment: normalizeEquipment(project.equipment),
     ducts: normalizeDucts(project.ducts, nodeIds),
     ductNodes,
+    outdoor: normalizeOutdoor(project.outdoor),
     plantLoops: normalizePlantLoops(project.plantLoops),
     controlPoints: normalizeControlPoints(
       project.controlPoints,

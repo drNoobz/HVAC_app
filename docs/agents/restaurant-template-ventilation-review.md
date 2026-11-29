@@ -24,9 +24,9 @@ seat count before design use.
 
 | Space | Area | People | Outdoor air needed | What serves it | Status |
 |---|---|---|---|---|---|
-| Dining | 1,033 ft² | 70 (`DINING_SEATS`) | 711 CFM | RTU, 6 × 450 CFM supply on a 3 × 2 grid, 2 × 1,050 CFM return between them | ✅ (returns were all at the west wall) |
-| Bar | 237 ft² | 16 (`BAR_SEATS`) | 163 CFM | RTU, 2 × 275 CFM supply, 1 × 450 CFM return | ✅ (returned through its doorway) |
-| Waiting and host | 193 ft² | 13 (`WAITING_GUESTS` 12 + host) | 77 CFM | RTU, 1 × 300 CFM; air moves on to the dining room through its opening | ✅ (added 2026-11-29) |
+| Dining | 1,033 ft² | 70 code (`DINING_SEATS`), 44 seats drawn | 711 CFM | RTU, 6 × 450 CFM supply on a 3 × 2 grid, 2 × 1,050 CFM return between them | ✅ (returns were all at the west wall) |
+| Bar | 237 ft² | 16 code (`BAR_SEATS`), 8 stools drawn | 163 CFM | RTU, 2 × 275 CFM supply, 1 × 450 CFM return | ✅ (returned through its doorway) |
+| Waiting and host | 193 ft² | 13 code (`WAITING_GUESTS` 12 + host), 6 guests drawn | 77 CFM | RTU, 1 × 300 CFM; air moves on to the dining room through its opening | ✅ (added 2026-11-29) |
 | Vestibule | 83 ft² | — | — (not occupied, not conditioned) | Air spilling from the waiting area when the inner door opens | ✅ by design |
 | Corridor | 318 ft² | — | 19 CFM | RTU, 1 × 120 CFM | ✅ |
 | Storage | 145 ft² | — | 17 CFM | RTU, 1 × 80 CFM, branched on from the bar; returns through its door to the bar return | ✅ (was ❌: nothing served it) |
@@ -62,7 +62,7 @@ The Check phase on a fresh template shows only the planning balance note (2026-1
 
 The template had 36 diners in 1,033 ft², which is 29 ft² per person. It now has 70 at 15 ft² per seat (the IBC
 occupant load for unconcentrated tables). The bar went from 8 to 16. Both counts are constants, `DINING_SEATS` and
-`BAR_SEATS`, and they also drive the people loads.
+`BAR_SEATS`. Since 2026-11-29 they set the ventilation only; the people loads follow the tables (finding 13).
 
 RTU multiple-zone check at the new counts:
 - Assumptions: zone air distribution effectiveness Ez = 0.8 (warm ceiling supply), occupant diversity D = 1.
@@ -194,6 +194,43 @@ Not checked: exit widths, travel distances, the route through the corridor, door
 whether the city wants a heated vestibule or an air curtain.
 
 Check no longer says a plain opening "has no construction": it is a hole.
+
+### 12. Nothing around the building — added (2026-11-29)
+
+The user asked for the site in a template. `fullServiceOutdoor()` in `templates.ts` draws it; every size is a planning
+assumption, and code text was not re-read, so confirm sections against the adopted editions.
+
+| Requirement | Source | Design response |
+|---|---|---|
+| Both exits lead to a public way | IBC 2021 §1028 | Entrance walk 2.4 m and exit walk 1.8 m wide, each straight to the sidewalk |
+| Accessible route from the sidewalk and the parking to the entrance | IBC Chapter 11; ADA Standards §206 | Entrance walk, and a 1.8 m walk from the access aisle to it. Levels are not modelled |
+| 1 to 25 stalls: one accessible, van size | ADA Standards §208, §502 | 14 stalls: 1 van-accessible, 2.57 m (8 ft 5 in) with an aisle as wide beside it, nearest the entrance |
+| Fire access within 150 ft (45.7 m) of every outside wall, 20 ft (6.1 m) wide, dead ends no longer than 150 ft | IFC 2021 §503 | Driveway 7.3 m wide and 31 m long; the farthest wall is about 29 m away |
+| Intakes 10 ft (3 m) from streets and parking | IMC 2021 §401.4 | The closest is the office ERV, about 4.1 m from the nearest stall; RTU and MAU are over 7 m away |
+| Intakes 15 ft (4.6 m) from refuse | ASHRAE 62.1 Table 5-1 | Refuse enclosure at the back of the driveway, about 17 m from the ERV |
+
+Not checked: the number of stalls (zoning), levels and drainage, sight lines at the driveway, the refuse truck's turn,
+landscape rules, and deliveries, which come in by the corridor's west door.
+
+### 13. Every table jammed in, and rooms without furniture — fixed (2026-11-29)
+
+The user found the dining room packed, the bar like another dining room, the waiting area like a cinema, the kitchen
+and prep oddly empty, the restrooms without toilets, and two doors in the same place between kitchen and prep.
+
+| Point | Source | Design response |
+|---|---|---|
+| Ventilation at the code occupancy, fewer only if approved | IMC 2021 §403.3.1.1 | Unchanged: 70, 16 and 13 people set the outdoor air. The plan seats 44, 8 and 6 (`DINING_LAYOUT`, `BAR_LAYOUT`, `WAITING_SEATS`). CO₂-2 turns the outdoor air down when the room is not full |
+| People loads | What the plan seats | 73 people in the building, 63 of them in the RTU zone. Internal sensible 58,168 Btu/h |
+| Ways between tables | ADA Standards §403 (36 in, 915 mm) | One load per table, booth, bar and bench, with service aisles and the doors kept clear |
+| Restrooms | ADA Standards §603 and §604 (turning space, toilet clearance) | One toilet and one sink each; doors 0.9 m. Grab bars are not drawn |
+| Sinks | FDA Food Code 5-203.11, 5-203.13 | Hand sinks by the kitchen, prep and dish work, a mop sink |
+| Kitchen, prep, dish | Work flow | Cook line under the hood, chef's counter with pass shelf, work tables and prep sink, dish tables on both sides of the dishwasher. The dishwasher moved to the back wall, and its Type II hood, fan and roof hood with it (`DISH_EXHAUST`) |
+| Kitchen–prep door | — | One door |
+| Lighting | Lighting power by space use | Every space but the corridor and the vestibule |
+
+Fixtures have no heat gain and do not count as loads. Positions, sizes and seat counts are planning assumptions, and code
+text was not re-read, so confirm sections against the adopted editions. Not checked: number of restroom fixtures
+(IPC §403), grease interceptor, floor drains, bar sink and health department plan review.
 
 ## Not checked here
 

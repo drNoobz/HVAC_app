@@ -21,7 +21,7 @@ function stand(geometry: THREE.BufferGeometry, axis: 'x' | 'y' | 'z'): THREE.Buf
 
 function place(geometry: THREE.BufferGeometry, part: UnitPart): THREE.BufferGeometry {
   if (part.rot) geometry.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(part.rot[0], part.rot[1], part.rot[2], 'ZYX')));
-  if (part.k !== 'prism' && part.k !== 'limb') geometry.translate(part.c[0], part.c[1], part.c[2]);
+  if ('c' in part) geometry.translate(part.c[0], part.c[1], part.c[2]);
   return geometry;
 }
 
@@ -53,6 +53,75 @@ function limb(part: Extract<UnitPart, { k: 'limb' }>): THREE.BufferGeometry {
   return mergeGeometries([bar, new THREE.SphereGeometry(part.r, 9, 5).translate(a.x, a.y, a.z), new THREE.SphereGeometry(r2, 9, 5).translate(b.x, b.y, b.z)].map(plain));
 }
 
+/** A bent, tapered bar, with distances in metres along and around it for the bark. */
+function tube(part: Extract<UnitPart, { k: 'tube' }>): THREE.BufferGeometry {
+  const points = part.path.map(point => new THREE.Vector3(...point));
+  const { sides, radii } = part;
+  const position: number[] = [];
+  const normal: number[] = [];
+  const uv: number[] = [];
+  const index: number[] = [];
+  const side = new THREE.Vector3(1, 0, 0);
+  let along = 0;
+  points.forEach((point, ring) => {
+    const way = points[Math.min(points.length - 1, ring + 1)].clone().sub(points[Math.max(0, ring - 1)]).normalize();
+    if (ring > 0) along += point.distanceTo(points[ring - 1]);
+    // Carried on from ring to ring, so the tube does not twist.
+    side.sub(way.clone().multiplyScalar(side.dot(way)));
+    if (side.lengthSq() < 1e-6) side.set(0, 1, 0).sub(way.clone().multiplyScalar(way.y));
+    side.normalize();
+    const up = way.clone().cross(side);
+    for (let turn = 0; turn <= sides; turn += 1) {
+      const angle = (turn / sides) * Math.PI * 2;
+      const out = side.clone().multiplyScalar(Math.cos(angle)).addScaledVector(up, Math.sin(angle));
+      position.push(point.x + out.x * radii[ring], point.y + out.y * radii[ring], point.z + out.z * radii[ring]);
+      normal.push(out.x, out.y, out.z);
+      uv.push((turn / sides) * Math.max(1, Math.round((radii[0] * 2 * Math.PI) / 0.6)), along / 1.2);
+    }
+  });
+  const step = sides + 1;
+  for (let ring = 0; ring < points.length - 1; ring += 1) {
+    for (let turn = 0; turn < sides; turn += 1) {
+      const a = ring * step + turn;
+      index.push(a, a + 1, a + step, a + 1, a + step + 1, a + step);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geometry.setIndex(index);
+  return geometry;
+}
+
+/** Foliage cards: each shows one spray of the sheet, tinted by the plant and shaded by where it is in the crown. */
+function leaves(part: Extract<UnitPart, { k: 'leaves' }>): THREE.BufferGeometry {
+  const position: number[] = [];
+  const normal: number[] = [];
+  const uv: number[] = [];
+  const color: number[] = [];
+  const index: number[] = [];
+  for (const card of part.cards) {
+    const start = position.length / 3;
+    for (const [su, sv] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      for (let k = 0; k < 3; k += 1) position.push(card.at[k] + card.u[k] * su + card.v[k] * sv);
+      normal.push(...card.n);
+      // The sheet's rows run down.
+      uv.push(((card.tile % 2) + (su + 1) / 2) / 2, (Math.floor(card.tile / 2) + (1 - sv) / 2) / 2);
+      const tone = card.tone * (sv < 0 ? card.inner ?? 1 : 1);
+      color.push(part.tint[0] * tone, part.tint[1] * tone, part.tint[2] * tone);
+    }
+    index.push(start, start + 1, start + 2, start, start + 2, start + 3);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+  geometry.setIndex(index);
+  return geometry;
+}
+
 function solid(part: UnitPart): THREE.BufferGeometry {
   switch (part.k) {
     case 'box': {
@@ -69,6 +138,10 @@ function solid(part: UnitPart): THREE.BufferGeometry {
       return place(new THREE.SphereGeometry(part.r, 12, 8).scale(...(part.scale ?? ([1, 1, 1] as const))), part);
     case 'limb':
       return limb(part);
+    case 'tube':
+      return tube(part);
+    case 'leaves':
+      return leaves(part);
     case 'prism':
       return prism(part);
   }
@@ -96,7 +169,7 @@ export function unitGeometry(model: UnitModel): UnitGeometry {
   const lines: THREE.BufferGeometry[] = [];
   for (const part of model.parts) {
     if (!byMaterial.has(part.m)) byMaterial.set(part.m, []);
-    byMaterial.get(part.m)!.push(plain(solid(part)));
+    byMaterial.get(part.m)!.push(part.k === 'tube' || part.k === 'leaves' ? solid(part) : plain(solid(part)));
     const edges = edgesOf(part);
     if (edges) lines.push(edges);
   }

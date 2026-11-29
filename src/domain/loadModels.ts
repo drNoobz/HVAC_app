@@ -5,6 +5,7 @@
  * kind of appliance, not a manufacturer's drawing. An appliance's parts stay inside its length, width and height.
  */
 import type { LoadProduct } from './loadCatalog';
+import type { LoadFixture, LoadOutfit } from './types';
 import { coil, door, frame, louvre, onFace, pipe, range, slab, type Face, type Size, type UnitMaterial, type UnitModel, type UnitPart, type V3 } from './unitModels';
 
 const frontAt = (y: number): Face => ({ axis: 'y', sign: -1, flat: y });
@@ -581,13 +582,13 @@ function soupWarmer({ L, W, H }: Size): UnitPart[] {
 }
 
 /** Prep or pot sink: bowls in a top with drainboards, a splash back and taps. */
-function threeSink({ L, W, H }: Size): UnitPart[] {
+function sinkTable({ L, W, H }: Size, bowls: number): UnitPart[] {
   const top = Math.min(H * 0.82, 0.92);
-  const bowl = L * 0.2;
+  const bowl = bowls === 3 ? L * 0.2 : L * 0.3;
   const depth = 0.3;
   const y0 = -W / 2 + 0.05;
   const y1 = W / 2 - 0.1;
-  const x0 = -bowl * 1.5;
+  const x0 = (-bowl * bowls) / 2;
   return [
     ...legs(L, W, top - 0.05, 'stainless', 0.02),
     slab('stainless', [-L / 2, -W / 2, top - 0.03], [x0, W / 2 - 0.02, top], { edge: true }),
@@ -597,7 +598,7 @@ function threeSink({ L, W, H }: Size): UnitPart[] {
     slab('stainless', [-L / 2, W / 2 - 0.025, top - 0.03], [L / 2, W / 2, H - 0.06], { edge: true }),
     // Drainboard ribs.
     ...[-1, 1].flatMap(s => range(4).map(i => slab('stainless', [s * (-x0 + 0.05), y0 + 0.03 + i * 0.1, top], [s * (L / 2 - 0.05), y0 + 0.045 + i * 0.1, top + 0.006]))),
-    ...range(3).flatMap((i): UnitPart[] => {
+    ...range(bowls).flatMap((i): UnitPart[] => {
       const a = x0 + bowl * i;
       const b = a + bowl;
       return [
@@ -610,7 +611,7 @@ function threeSink({ L, W, H }: Size): UnitPart[] {
         cyl('base', [(a + b) / 2, (y0 + y1) / 2, top - depth - 0.06], 0.025, 0.12),
       ];
     }),
-    ...[-0.5, 0.5].flatMap((t): UnitPart[] => [
+    ...(bowls === 3 ? [-0.5, 0.5] : [0]).flatMap((t): UnitPart[] => [
       ...pipe('stainless', 0.012, [[t * bowl * 2, W / 2 - 0.04, H - 0.12], [t * bowl * 2, W * 0.06, H - 0.12], [t * bowl * 2, W * 0.06, H - 0.17]]),
       cyl('stainless', [t * bowl * 2, W / 2 - 0.04, H - 0.06], 0.014, 0.12),
       ...[-1, 1].map(s => cyl('knob', [t * bowl * 2 + s * 0.08, W / 2 - 0.05, H - 0.12], 0.014, 0.05, 'y')),
@@ -777,6 +778,263 @@ function vending({ L, W, H }: Size): UnitPart[] {
     onFace(f, 'base', b + 0.04, L / 2 - 0.03, H * 0.46, H * 0.72, 0.02, { edge: true }),
     onFace(f, 'screen', b + 0.055, L / 2 - 0.045, H * 0.62, H * 0.7, 0.026),
     ...range(6).map(i => onFace(f, 'white', b + 0.055 + (i % 2) * 0.05, b + 0.09 + (i % 2) * 0.05, H * 0.48 + Math.floor(i / 2) * 0.05, H * 0.48 + Math.floor(i / 2) * 0.05 + 0.03, 0.026)),
+  ];
+}
+
+// Fixtures and furniture: no heat gain. Backs are on the +y side.
+
+function toilet({ L, W, H }: Size): UnitPart[] {
+  const seat = H * 0.56;
+  const r = L * 0.43;
+  const long = (W * 0.66) / 2 / r;
+  const y = -W / 2 + r * long;
+  return [
+    { k: 'lathe', m: 'white', c: [0, y + 0.03, 0], profile: [[r * 0.62, 0], [r * 0.55, seat * 0.35], [r * 0.85, seat * 0.8], [r * 0.96, seat * 0.94], [r * 0.7, seat * 0.94], [r * 0.4, seat * 0.6], [0, seat * 0.55]], scale: [1, long, 1] },
+    slab('white', [-L * 0.2, y, 0], [L * 0.2, W / 2 - 0.06, seat * 0.8], { bevel: 0.03 }),
+    { k: 'lathe', m: 'linen', c: [0, y, seat * 0.94], profile: [[r, 0], [r, 0.02], [r * 0.6, 0.02], [r * 0.6, 0]], scale: [1, long, 1] },
+    cyl('screen', [0, y, seat * 0.66], r * 0.5, 0.01),
+    slab('white', [-L * 0.44, W / 2 - 0.21, seat * 0.9], [L * 0.44, W / 2 - 0.02, H - 0.03], { bevel: 0.025 }),
+    slab('white', [-L * 0.47, W / 2 - 0.225, H - 0.035], [L * 0.47, W / 2 - 0.01, H], { bevel: 0.012, edge: true }),
+    slab('linen', [-L * 0.3, y + r * long * 0.86, seat * 0.95], [L * 0.3, W / 2 - 0.2, seat * 0.95 + 0.04], { bevel: 0.015 }),
+    cyl('stainless', [-L * 0.34, W / 2 - 0.225, H - 0.1], 0.014, 0.03, 'y'),
+  ];
+}
+
+function urinal({ L, W, H }: Size): UnitPart[] {
+  const lip = H * 0.42;
+  return [
+    slab('white', [-L / 2, W / 2 - 0.09, lip - 0.12], [L / 2, W / 2, H * 0.84], { bevel: 0.04 }),
+    ...[-1, 1].map(s => slab('white', [s * (L / 2 - 0.05), -W * 0.2, lip], [(s * L) / 2, W / 2 - 0.02, H * 0.8], { bevel: 0.02 })),
+    { k: 'lathe', m: 'white', c: [0, -W * 0.06, lip - 0.12], profile: [[L * 0.2, 0], [L * 0.42, 0.1], [L * 0.46, 0.16], [L * 0.36, 0.16], [0, 0.06]], scale: [1, (W * 0.44) / (L * 0.46), 1] },
+    cyl('dark', [0, -W * 0.02, lip - 0.05], 0.03, 0.01),
+    ...pipe('stainless', 0.016, [[0, W / 2 - 0.05, H * 0.84], [0, W / 2 - 0.05, H - 0.06]]),
+    cyl('stainless', [0, W / 2 - 0.06, H - 0.07], 0.032, 0.13),
+  ];
+}
+
+function lavatory({ L, W, H }: Size): UnitPart[] {
+  const rim = Math.min(0.86, H);
+  const parts: UnitPart[] = [
+    slab('white', [-L / 2, -W / 2, rim - 0.13], [L / 2, W / 2, rim], { bevel: 0.03 }),
+    { k: 'lathe', m: 'aluminum', c: [0, -W * 0.08, rim + 0.001], profile: [[L * 0.36, 0], [L * 0.34, 0.004], [0, 0.002]], scale: [1, (W * 0.3) / (L * 0.36), 1] },
+    cyl('dark', [0, -W * 0.08, rim + 0.005], 0.02, 0.006),
+    cyl('stainless', [0, W * 0.34, rim + 0.07], 0.016, 0.14),
+    { k: 'limb', m: 'stainless', a: [0, W * 0.34, rim + 0.13], b: [0, W * 0.06, rim + 0.1], r: 0.013 },
+    ...pipe('stainless', 0.018, [[0, -W * 0.08, rim - 0.13], [0, -W * 0.08, rim - 0.3], [0, W / 2 - 0.02, rim - 0.3]]),
+  ];
+  if (H > 1.5) parts.push(slab('charcoal', [-L * 0.48, W / 2 - 0.025, 1.02], [L * 0.48, W / 2, H]), slab('aluminum', [-L * 0.46, W / 2 - 0.032, 1.04], [L * 0.46, W / 2 - 0.024, H - 0.02]));
+  // Soap, within reach.
+  parts.push(slab('charcoal', [L * 0.3, W * 0.3, rim], [L * 0.42, W * 0.42, rim + 0.15], { bevel: 0.01 }));
+  return parts;
+}
+
+function handSink({ L, W, H }: Size): UnitPart[] {
+  const rim = H * 0.76;
+  return [
+    ...[-1, 1].map(s => slab('stainless', [s * (L / 2 - 0.015), -W / 2, rim - 0.16], [(s * L) / 2, W / 2, rim], { edge: true })),
+    slab('stainless', [-L / 2, -W / 2, rim - 0.16], [L / 2, -W / 2 + 0.015, rim], { edge: true }),
+    slab('stainless', [-L / 2, W / 2 - 0.08, rim - 0.16], [L / 2, W / 2, rim]),
+    slab('galvanized', [-L / 2, -W / 2, rim - 0.16], [L / 2, W / 2, rim - 0.145]),
+    slab('stainless', [-L / 2, W / 2 - 0.02, rim], [L / 2, W / 2, H - 0.04], { edge: true }),
+    cyl('dark', [0, -0.02, rim - 0.14], 0.025, 0.006),
+    ...pipe('stainless', 0.012, [[0, W / 2 - 0.02, H - 0.08], [0, W / 2 - 0.07, H - 0.08], [0, W / 2 - 0.07, H - 0.01], [0, -W * 0.02, H - 0.01], [0, -W * 0.02, H - 0.07]]),
+    ...[-1, 1].map(s => cyl(s < 0 ? 'knob' : 'screen', [s * 0.1, W / 2 - 0.04, H - 0.08], 0.018, 0.05, 'y')),
+    cyl('base', [0, -0.02, rim - 0.26], 0.02, 0.2),
+  ];
+}
+
+function mopSink({ L, W, H }: Size): UnitPart[] {
+  const rim = 0.28;
+  const t = 0.05;
+  return [
+    slab('white', [-L / 2, -W / 2, 0], [L / 2, W / 2, 0.06]),
+    ...[-1, 1].flatMap(s => [slab('white', [s * (L / 2 - t), -W / 2, 0], [(s * L) / 2, W / 2, rim], { bevel: 0.01, edge: true }), slab('white', [-L / 2, s * (W / 2 - t), 0], [L / 2, (s * W) / 2, rim], { bevel: 0.01, edge: true })]),
+    cyl('dark', [0, 0, 0.063], 0.05, 0.008),
+    slab('stainless', [-0.1, W / 2 - 0.02, H - 0.1], [0.1, W / 2, H - 0.02]),
+    ...pipe('stainless', 0.014, [[0, W / 2 - 0.02, H - 0.06], [0, W * 0.1, H - 0.06], [0, W * 0.1, H - 0.14]]),
+    // A mop in its bucket.
+    cyl('knob', [L * 0.12, -W * 0.12, 0.2], 0.1, 0.24),
+    { k: 'limb', m: 'wood', a: [L * 0.12, -W * 0.12, 0.2], b: [-L * 0.3, W * 0.3, Math.max(H, 1.2)], r: 0.013 },
+  ];
+}
+
+function tableFrame(L: number, W: number, top: number): UnitPart[] {
+  return [
+    slab('stainless', [-L / 2, -W / 2, top - 0.04], [L / 2, W / 2, top], { bevel: 0.006, edge: true }),
+    ...legs(L, W, top - 0.03, 'stainless', 0.02, 0.05),
+    slab('galvanized', [-L / 2 + 0.05, -W / 2 + 0.05, 0.22], [L / 2 - 0.05, W / 2 - 0.05, 0.24]),
+  ];
+}
+
+function workTable({ L, W, H }: Size): UnitPart[] {
+  const tubs = Math.max(1, Math.round(L / 0.5));
+  return [
+    ...tableFrame(L, W, H),
+    slab('wood', [-L * 0.34, -W * 0.36, H], [-L * 0.34 + Math.min(0.5, L * 0.3), W * 0.1, H + 0.025], { bevel: 0.006 }),
+    ...range(3).map((i): UnitPart => ({ k: 'ball', m: 'greens', c: [-L * 0.3 + i * 0.09, -W * 0.1, H + 0.045], r: 0.045, scale: [1, 0.8, 0.7] })),
+    { k: 'lathe', m: 'stainless', c: [L * 0.2, W * 0.1, H], profile: [[0.07, 0], [0.15, 0.11], [0.14, 0.11], [0, 0.02]] },
+    slab('stainless', [L * 0.02, -W * 0.36, H], [L * 0.02 + 0.32, -W * 0.08, H + 0.025], { bevel: 0.005 }),
+    ...range(tubs).map(i => slab((['white', 'linen', 'sand'] as const)[i % 3], [-L / 2 + 0.08 + (i * (L - 0.16)) / tubs, -W * 0.3, 0.24], [-L / 2 + 0.02 + ((i + 1) * (L - 0.16)) / tubs, W * 0.3, 0.5], { bevel: 0.015 })),
+  ];
+}
+
+/** The cooks' counter across from the line: plates go up on the shelf, under the lamps, and servers take them. */
+function passCounter({ L, W, H }: Size): UnitPart[] {
+  const top = Math.min(0.9, H);
+  const parts = [
+    ...tableFrame(L, W, top),
+    slab('wood', [-L * 0.42, -W * 0.44, top], [-L * 0.12, -W * 0.06, top + 0.02], { bevel: 0.005 }),
+    ...range(3).map(i => slab((['greens', 'food', 'knob'] as const)[i], [L * 0.02 + i * 0.16, -W * 0.4, top], [L * 0.02 + i * 0.16 + 0.14, -W * 0.12, top + 0.04], { bevel: 0.008 })),
+  ];
+  if (H < top + 0.25) return parts;
+  return [
+    ...parts,
+    ...[-1, 1].map(s => slab('stainless', [s * (L / 2 - 0.06) - 0.02, W * 0.16, top], [s * (L / 2 - 0.06) + 0.02, W * 0.2, H])),
+    slab('stainless', [-L / 2, 0, H - 0.04], [L / 2, W / 2, H - 0.01], { edge: true }),
+    slab('glow', [-L * 0.4, W * 0.1, H - 0.055], [L * 0.4, W * 0.16, H - 0.04]),
+    ...range(Math.max(2, Math.round(L / 0.5))).flatMap((i, _, all): UnitPart[] => {
+      const x = -L / 2 + (L * (i + 0.5)) / all.length;
+      return [cyl('linen', [x, W * 0.26, H - 0.002], 0.12, 0.016), { k: 'ball', m: i % 2 ? 'food' : 'greens', c: [x, W * 0.26, H + 0.006], r: 0.055, scale: [1.2, 1, 0.4] }];
+    }),
+  ];
+}
+
+function dishTable({ L, W, H }: Size): UnitPart[] {
+  const top = Math.min(0.9, H);
+  const racks = Math.max(1, Math.floor((L - 0.1) / 0.54));
+  return [
+    ...tableFrame(L, W, top),
+    slab('stainless', [-L / 2, -W / 2, top], [L / 2, -W / 2 + 0.03, top + 0.06], { edge: true }),
+    slab('stainless', [-L / 2, W / 2 - 0.03, top], [L / 2, W / 2, H], { edge: true }),
+    ...range(racks).flatMap(i => {
+      const x = (i - (racks - 1) / 2) * 0.54;
+      return [
+        slab((['screen', 'slate'] as const)[i % 2], [x - 0.24, -0.24, top], [x + 0.24, 0.24, top + 0.1], { bevel: 0.01 }),
+        ...range(6).map((k): UnitPart => ({ k: 'cyl', m: 'linen', c: [x - 0.18 + k * 0.07, 0, top + 0.12], r: 0.12, h: 0.014, axis: 'x' })),
+      ];
+    }),
+  ];
+}
+
+function wireShelves({ L, W, H }: Size): UnitPart[] {
+  const tiers = 4;
+  const z = (i: number) => 0.18 + ((H - 0.4) * i) / (tiers - 1);
+  const goods: UnitMaterial[] = ['sand', 'linen', 'brick', 'white', 'wood', 'greens', 'slate', 'food'];
+  return [
+    ...[-1, 1].flatMap(sx => [-1, 1].map(sy => cyl('galvanized', [sx * (L / 2 - 0.025), sy * (W / 2 - 0.025), H / 2], 0.014, H))),
+    ...range(tiers).flatMap(i => [
+      ...[-1, 1].map(s => slab('galvanized', [-L / 2, s * (W / 2 - 0.02) - 0.008, z(i) - 0.03], [L / 2, s * (W / 2 - 0.02) + 0.008, z(i)])),
+      slab('galvanized', [-L / 2 + 0.01, -W / 2 + 0.02, z(i) - 0.012], [L / 2 - 0.01, W / 2 - 0.02, z(i)]),
+    ]),
+    ...range(tiers).flatMap(i => {
+      const n = Math.max(1, Math.round(L / 0.3));
+      const room = (i < tiers - 1 ? z(i + 1) - z(i) : H - z(i) + 0.06) - 0.1;
+      return range(n)
+        .filter(k => (k * 7 + i * 3) % 5 !== 0)
+        .map((k): UnitPart => {
+          const x0 = -L / 2 + 0.04 + ((L - 0.08) * k) / n;
+          const x1 = -L / 2 + 0.01 + ((L - 0.08) * (k + 1)) / n;
+          const h = Math.max(0.06, room * (0.6 + ((k * 5 + i * 2) % 4) * 0.12));
+          const m = goods[(k * 3 + i * 5) % goods.length];
+          return (k + i) % 3 === 0 ? cyl(m, [(x0 + x1) / 2, 0, z(i) + h / 2], Math.min(x1 - x0, W - 0.08) / 2 - 0.01, h) : slab(m, [x0, -W * 0.36, z(i)], [x1, W * 0.36, z(i) + h], { bevel: 0.012 });
+        });
+    }),
+  ];
+}
+
+/** Parts turned half round their own middle, and parts moved. */
+function turned(parts: readonly UnitPart[]): UnitPart[] {
+  const flip = ([x, y, z]: V3): V3 => [-x, -y, z];
+  return parts.map((part): UnitPart => {
+    if (part.k === 'limb') return { ...part, a: flip(part.a), b: flip(part.b) };
+    if (part.k === 'prism') return { ...part, outline: part.outline.map(([u, v]): [number, number] => [-u, v]), from: -part.to, to: -part.from };
+    return 'c' in part ? { ...part, c: flip(part.c) } : part;
+  });
+}
+
+function shifted(parts: readonly UnitPart[], x: number, y: number, z: number): UnitPart[] {
+  return parts.map((part): UnitPart => {
+    if (part.k === 'limb') return { ...part, a: [part.a[0] + x, part.a[1] + y, part.a[2] + z], b: [part.b[0] + x, part.b[1] + y, part.b[2] + z] };
+    if (part.k === 'prism') return { ...part, outline: part.outline.map(([u, v]): [number, number] => [u + (part.plane === 'yz' ? y : x), v + z]), from: part.from + (part.plane === 'yz' ? x : y), to: part.to + (part.plane === 'yz' ? x : y) };
+    return 'c' in part ? { ...part, c: [part.c[0] + x, part.c[1] + y, part.c[2] + z] } : part;
+  });
+}
+
+/** A table with as many chairs along both long sides as it is long enough for. */
+function tableSet({ L, W }: Size, m: UnitMaterial, seat: UnitPart[]): UnitPart[] {
+  const deep = Math.max(0.5, W - 1.05);
+  const n = Math.max(1, Math.round(L / 0.62));
+  return [
+    slab(m, [-L / 2, -deep / 2, 0.71], [L / 2, deep / 2, 0.745], { bevel: 0.01, edge: true }),
+    ...(L > 1.4 ? legs(L, deep, 0.71, 'iron', 0.03, 0.25) : [cyl('iron', [0, 0, 0.36], 0.04, 0.7), slab('iron', [-L * 0.3, -0.04, 0], [L * 0.3, 0.04, 0.03]), slab('iron', [-0.04, -0.26, 0], [0.04, 0.26, 0.03])]),
+    ...range(n).flatMap(i => {
+      const x = ((i + 0.5) / n - 0.5) * (L - 0.06);
+      return [...shifted(seat, x, W / 2 - 0.24, 0), ...shifted(turned(seat), x, -W / 2 + 0.24, 0)];
+    }),
+  ];
+}
+
+function barSet({ L, W }: Size): UnitPart[] {
+  const n = Math.max(1, Math.floor(L / 0.6));
+  return [...shifted(barCounter(L - 0.04), 0, W / 2 - 0.34, 0), ...range(n).flatMap(i => shifted(turned(stool()), (i - (n - 1) / 2) * 0.6, -W / 2 + 0.23, 0))];
+}
+
+function sofa({ L, W, H }: Size): UnitPart[] {
+  const seats = Math.max(1, Math.round((L - 0.3) / 0.58));
+  return [
+    ...legs(L, W, 0.12, 'wood', 0.02),
+    slab('slate', [-L / 2, -W / 2 + 0.03, 0.1], [L / 2, W / 2, 0.28], { bevel: 0.03 }),
+    slab('slate', [-L / 2, W / 2 - 0.2, 0.2], [L / 2, W / 2, H], { bevel: 0.05 }),
+    ...[-1, 1].map(s => slab('slate', [s * (L / 2 - 0.15), -W / 2 + 0.03, 0.2], [(s * L) / 2, W / 2, H * 0.76], { bevel: 0.05 })),
+    ...range(seats).map(i => slab('linen', [-L / 2 + 0.16 + ((L - 0.32) * i) / seats, -W / 2 + 0.02, 0.28], [-L / 2 + 0.15 + ((L - 0.32) * (i + 1)) / seats, W / 2 - 0.2, 0.43], { bevel: 0.04 })),
+  ];
+}
+
+/** A counter for a host or a receptionist, who stands on its +y side. */
+function reception({ L, W, H }: Size): UnitPart[] {
+  return [
+    slab('charcoal', [-L / 2 + 0.03, -W / 2 + 0.08, 0], [L / 2 - 0.03, W / 2 - 0.02, 0.08]),
+    slab('wood', [-L / 2, -W / 2 + 0.05, 0.08], [L / 2, -W / 2 + 0.1, H - 0.04], { edge: true }),
+    ...[-1, 1].map(s => slab('wood', [s * (L / 2 - 0.04), -W / 2 + 0.05, 0.08], [(s * L) / 2, W / 2, H - 0.04], { edge: true })),
+    slab('wood', [-L / 2, -W / 2, H - 0.04], [L / 2, -W / 2 + 0.3, H], { bevel: 0.01, edge: true }),
+    slab('wood', [-L / 2 + 0.04, -W / 2 + 0.1, 0.72], [L / 2 - 0.04, W / 2, 0.75], { edge: true }),
+    ...shifted(turned(monitor({ L: 0.5, W: 0.2, H: 0.36 })), -L * 0.18, 0.06, 0.75),
+  ];
+}
+
+function pottedPlant({ L, W, H }: Size): UnitPart[] {
+  const r = Math.min(L, W) / 2;
+  const pot = Math.min(0.4, H * 0.3);
+  return [
+    { k: 'lathe', m: 'brick', c: [0, 0, 0], profile: [[r * 0.55, 0], [r * 0.76, pot], [r * 0.66, pot], [0, pot - 0.03]] },
+    ...range(14).flatMap((i): UnitPart[] => {
+      const a = i * 2.4;
+      const out = r * (0.5 + ((i * 7) % 5) * 0.11);
+      const top = pot + (H - pot) * (0.45 + ((i * 3) % 7) * 0.08);
+      const tip: V3 = [Math.cos(a) * out, Math.sin(a) * out, top];
+      return [{ k: 'limb', m: 'greens', a: [0, 0, pot - 0.03], b: tip, r: 0.006, r2: 0.01 }, { k: 'ball', m: 'greens', c: tip, r: r * 0.3, scale: [1, 0.55, 0.8] }];
+    }),
+  ];
+}
+
+function fileCabinet({ L, W, H }: Size): UnitPart[] {
+  const f = frontAt(-W / 2 + 0.01);
+  return [
+    slab('panel', [-L / 2, -W / 2 + 0.01, 0], [L / 2, W / 2, H], { bevel: 0.006, edge: true }),
+    ...range(4).flatMap(i => [onFace(f, 'panel', -L / 2 + 0.015, L / 2 - 0.015, 0.05 + ((H - 0.08) * i) / 4, 0.03 + ((H - 0.08) * (i + 1)) / 4, 0.01, { edge: true }), ...handle(-0.06, 0.06, -W / 2, 0.02 + ((H - 0.08) * (i + 0.6)) / 4, 'stainless', 0.008)]),
+  ];
+}
+
+function lockers({ L, W, H }: Size): UnitPart[] {
+  const n = Math.max(1, Math.round(L / 0.3));
+  const f = frontAt(-W / 2 + 0.01);
+  return [
+    slab('slate', [-L / 2, -W / 2 + 0.01, 0], [L / 2, W / 2, H], { edge: true }),
+    ...range(n).flatMap(i => {
+      const a = -L / 2 + (L * i) / n + 0.01;
+      const b = -L / 2 + (L * (i + 1)) / n - 0.01;
+      return [onFace(f, 'screen', a, b, 0.08, H - 0.03, 0.01, { edge: true }), ...louvre(f, a + 0.05, b - 0.05, H - 0.3, H - 0.16, 'base', 0.04), cyl('stainless', [b - 0.04, -W / 2, H * 0.55], 0.015, 0.02, 'y')];
+    }),
   ];
 }
 
@@ -950,7 +1208,7 @@ function build(id: string, size: Size): UnitPart[] | null {
     case 'cook-u-soup':
       return soupWarmer(size);
     case 'ware-sink-3':
-      return threeSink(size);
+      return sinkTable(size, 3);
     case 'ware-prerinse':
       return preRinse(size);
     case 'ware-uc-low':
@@ -977,6 +1235,55 @@ function build(id: string, size: Size): UnitPart[] | null {
       return iceMaker(size);
     case 'fridge-vending':
       return vending(size);
+    case 'fix-toilet':
+      return toilet(size);
+    case 'fix-urinal':
+      return urinal(size);
+    case 'fix-lavatory':
+      return lavatory(size);
+    case 'fix-hand-sink':
+      return handSink(size);
+    case 'fix-sink-2':
+      return sinkTable(size, 2);
+    case 'fix-mop-sink':
+      return mopSink(size);
+    case 'fix-table':
+      return workTable(size);
+    case 'fix-pass':
+      return passCounter(size);
+    case 'fix-dish-table':
+      return dishTable(size);
+    case 'fix-shelf':
+      return wireShelves(size);
+    case 'fix-table-4':
+    case 'fix-table-2':
+      return tableSet(size, 'wood', chair('wood', 'iron'));
+    case 'fix-booth':
+      return booth();
+    case 'fix-bar':
+      return barSet(size);
+    case 'fix-back-bar':
+      return barBack(size.L);
+    case 'fix-chair':
+      return chair('wood', 'iron');
+    case 'fix-bench':
+      return waitBench(size.L);
+    case 'fix-sofa':
+      return sofa(size);
+    case 'fix-low-table':
+      return [slab('wood', [-size.L / 2, -size.W / 2, size.H - 0.04], [size.L / 2, size.W / 2, size.H], { bevel: 0.01, edge: true }), ...legs(size.L, size.W, size.H - 0.03, 'iron', 0.015, 0.06)];
+    case 'fix-reception':
+      return reception(size);
+    case 'fix-plant':
+      return pottedPlant(size);
+    case 'fix-desk':
+      return [...shifted(furniture('desk-laptop', 0), 0, size.W / 2 - 0.36, 0), ...shifted(turned(officeChair()), 0, -size.W / 2 + 0.28, 0)];
+    case 'fix-meeting':
+      return tableSet(size, 'wood', officeChair());
+    case 'fix-cabinet':
+      return fileCabinet(size);
+    case 'fix-lockers':
+      return lockers(size);
     case 'plug-desktop':
       return tower(size);
     case 'plug-monitor':
@@ -1030,6 +1337,14 @@ export function standHeight(product: LoadProduct, heightM: number): number {
   return 0;
 }
 
+/** Tops of fixtures that are taller than their top. */
+const COUNTER_TOP: Record<string, number> = { 'fix-pass': 0.9, 'fix-dish-table': 0.9, 'fix-table-4': 0.745, 'fix-table-2': 0.745, 'fix-meeting': 0.745, 'fix-desk': 0.74, 'fix-bar': 1.07, 'fix-back-bar': 0.93 };
+
+/** How high a counter appliance dropped on this one stands. */
+export function topHeight(loadId: string, heightM: number): number {
+  return COUNTER_TOP[loadId] != null ? Math.min(COUNTER_TOP[loadId], heightM) : heightM;
+}
+
 /** The plain table a counter appliance stands on. */
 export function standModel(kind: 'kitchen' | 'desk', L: number, W: number, H: number): UnitModel {
   return cached(`stand|${kind}|${L}|${W}|${H}`, () =>
@@ -1043,7 +1358,7 @@ export function standModel(kind: 'kitchen' | 'desk', L: number, W: number, H: nu
 // People
 
 export type Pose = 'stand' | 'walk' | 'work' | 'sit' | 'watch';
-export type Outfit = 'casual' | 'kitchen' | 'heavy';
+export type Outfit = LoadOutfit;
 /** How many different people there are. */
 export const PEOPLE_VARIANTS = 6;
 
@@ -1054,8 +1369,8 @@ const TROUSERS: UnitMaterial[] = ['slate', 'denim', 'slate', 'sand', 'denim', 's
 /** A person 1.65 to 1.8 m tall, facing −y, their feet (or seat) over the origin. */
 function person(variant: number, pose: Pose, outfit: Outfit): UnitPart[] {
   const skin = SKIN[variant % 3];
-  const top: UnitMaterial = outfit === 'kitchen' ? 'linen' : outfit === 'heavy' ? 'food' : TOPS[variant % 6];
-  const legsM: UnitMaterial = outfit === 'kitchen' ? 'slate' : outfit === 'heavy' ? 'denim' : TROUSERS[variant % 6];
+  const top: UnitMaterial = outfit === 'kitchen' ? 'linen' : outfit === 'heavy' ? 'food' : outfit === 'service' ? 'charcoal' : outfit === 'office' ? (variant % 2 ? 'linen' : 'slate') : TOPS[variant % 6];
+  const legsM: UnitMaterial = outfit === 'kitchen' || outfit === 'service' || outfit === 'office' ? 'slate' : outfit === 'heavy' ? 'denim' : TROUSERS[variant % 6];
   const k = [1, 0.95, 1.03, 0.97, 1.02, 0.94][variant % 6];
   const seated = pose === 'sit' || pose === 'watch';
   // Everything above the hips moves down together when seated.
@@ -1121,6 +1436,9 @@ function person(variant: number, pose: Pose, outfit: Outfit): UnitPart[] {
     parts.push({ k: 'lathe', m: 'linen', c: up(0, 0.005, 1.63), profile: [[0.093, 0], [0.093, 0.07], [0.12, 0.1], [0.115, 0.13], [0, 0.15]] });
     parts.push({ k: 'box', m: 'air', c: [0, -0.115, 0.82], s: [0.28, 0.018, 0.46], bevel: 0.008 });
   }
+  // A waist apron.
+  if (outfit === 'service') parts.push({ k: 'box', m: 'air', c: [0, -0.115, 0.74 + drop * 0.6], s: [0.3, 0.018, 0.44], bevel: 0.008 }, { k: 'box', m: 'linen', c: [0, -0.118, 1.39 + drop], s: [0.07, 0.02, 0.05], bevel: 0.006 });
+  if (outfit === 'office' && variant % 2 === 0) parts.push({ k: 'box', m: 'linen', c: [0, -0.112, 1.34 + drop], s: [0.07, 0.02, 0.14], bevel: 0.006 });
   if (outfit === 'heavy') parts.push({ k: 'lathe', m: 'gas', c: up(0, -0.005, 1.62), profile: [[0.14, 0], [0.14, 0.012], [0.11, 0.015], [0.1, 0.07], [0.06, 0.11], [0, 0.12]] });
   if (k === 1) return parts;
   // Taller and shorter people, with the seat kept at chair height.
@@ -1129,7 +1447,7 @@ function person(variant: number, pose: Pose, outfit: Outfit): UnitPart[] {
   return parts.map((part): UnitPart => {
     if (part.k === 'limb') return { ...part, a: [part.a[0], part.a[1], z(part.a[2])], b: [part.b[0], part.b[1], z(part.b[2])] };
     if (part.k === 'lathe') return { ...part, c: [part.c[0], part.c[1], part.scale ? z(part.c[2] + 0.9) - 0.9 * k : z(part.c[2])], profile: part.profile.map(([r, h]): [number, number] => [r, h * k]) };
-    if (part.k === 'prism') return part;
+    if (!('c' in part)) return part;
     return { ...part, c: [part.c[0], part.c[1], z(part.c[2])] };
   });
 }
@@ -1159,9 +1477,99 @@ function officeChair(): UnitPart[] {
   ];
 }
 
-export type Furniture = 'chair' | 'office-chair' | 'theater-seat' | 'table-4' | 'table-2' | 'desk' | 'desk-laptop' | 'desk-desktop' | 'bench';
+export type Furniture = 'chair' | 'office-chair' | 'theater-seat' | 'table-4' | 'table-2' | 'booth' | 'stool' | 'bar-counter' | 'bar-back' | 'wait-bench' | 'desk' | 'desk-laptop' | 'desk-desktop' | 'bench';
 
-function furniture(kind: Furniture): UnitPart[] {
+/** Two high-backed benches and a table between them. */
+function booth(): UnitPart[] {
+  return [
+    ...[-1, 1].flatMap((s): UnitPart[] => [
+      slab('wood', [-0.56, s * 0.38, 0], [0.56, s * 0.86, 0.36], { bevel: 0.01 }),
+      slab('brick', [-0.56, s * 0.36, 0.36], [0.56, s * 0.82, 0.46], { bevel: 0.03 }),
+      slab('brick', [-0.56, s * 0.78, 0.4], [0.56, s * 0.89, 1.1], { bevel: 0.03 }),
+      slab('wood', [-0.57, s * 0.775, 1.09], [0.57, s * 0.9, 1.13], { bevel: 0.01, edge: true }),
+    ]),
+    slab('wood', [-0.56, -0.34, 0.71], [0.56, 0.34, 0.75], { bevel: 0.01, edge: true }),
+    cyl('iron', [0, 0, 0.36], 0.045, 0.7),
+    cyl('iron', [0, 0, 0.015], 0.24, 0.03),
+    ...[-0.27, 0.27].flatMap(x => [-1, 1].flatMap((s): UnitPart[] => [cyl('linen', [x, s * 0.19, 0.757], 0.11, 0.014), { k: 'ball', m: s > 0 ? 'food' : 'greens', c: [x, s * 0.19, 0.77], r: 0.055, scale: [1.2, 1, 0.45] }])),
+  ];
+}
+
+function stool(): UnitPart[] {
+  return [
+    cyl('brick', [0, 0, 0.71], 0.18, 0.07),
+    { k: 'lathe', m: 'brick', c: [0, 0, 0.74], profile: [[0.18, 0], [0.15, 0.02], [0, 0.025]] },
+    cyl('iron', [0, 0, 0.35], 0.03, 0.66),
+    { k: 'ring', m: 'stainless', c: [0, 0, 0.28], r: 0.16, tube: 0.012 },
+    { k: 'lathe', m: 'iron', c: [0, 0, 0], profile: [[0.22, 0], [0.2, 0.02], [0.03, 0.04], [0, 0.04]] },
+  ];
+}
+
+/** The front of a bar, guests on its −y side: panelled, a thick top over their knees, a foot rail, taps and a few glasses. */
+function barCounter(L: number): UnitPart[] {
+  const panels = Math.max(1, Math.round(L / 0.8));
+  const step = L / panels;
+  const seats = Math.max(1, Math.round((L - 0.15) / 0.6));
+  return [
+    slab('wood', [-L / 2, -0.12, 0.1], [L / 2, 0.24, 1.02], { edge: true }),
+    slab('charcoal', [-L / 2 + 0.02, -0.08, 0], [L / 2 - 0.02, 0.24, 0.1]),
+    ...range(panels).map(i => slab('brick', [-L / 2 + i * step + 0.07, -0.135, 0.24], [-L / 2 + (i + 1) * step - 0.07, -0.12, 0.9], { bevel: 0.006, edge: true })),
+    slab('wood', [-L / 2 - 0.02, -0.33, 1.02], [L / 2 + 0.02, 0.26, 1.07], { bevel: 0.012, edge: true }),
+    // The staff's working shelf and sink behind it.
+    slab('stainless', [-L / 2 + 0.05, 0.24, 0.8], [L / 2 - 0.05, 0.33, 0.84], { edge: true }),
+    { k: 'limb', m: 'copper', a: [-L / 2 + 0.05, -0.25, 0.2], b: [L / 2 - 0.05, -0.25, 0.2], r: 0.02 },
+    ...range(panels + 1).map((i): UnitPart => ({ k: 'limb', m: 'copper', a: [Math.max(-L / 2 + 0.06, Math.min(L / 2 - 0.06, -L / 2 + i * step)), -0.12, 0.2], b: [Math.max(-L / 2 + 0.06, Math.min(L / 2 - 0.06, -L / 2 + i * step)), -0.25, 0.2], r: 0.01 })),
+    // Beer taps.
+    cyl('copper', [0, 0.1, 1.2], 0.035, 0.26),
+    { k: 'limb', m: 'copper', a: [-0.2, 0.1, 1.33], b: [0.2, 0.1, 1.33], r: 0.032 },
+    ...[-0.16, 0, 0.16].flatMap((x): UnitPart[] => [cyl('copper', [x, 0.02, 1.3], 0.012, 0.1), { k: 'limb', m: 'iron', a: [x, 0.1, 1.35], b: [x, 0.08, 1.5], r: 0.014, r2: 0.02 }]),
+    ...range(seats).map((i): UnitPart => ({ k: 'lathe', m: 'glass', c: [(i - (seats - 1) / 2) * 0.6 + 0.12, -0.16, 1.07], profile: [[0.03, 0], [0.036, 0.13], [0.032, 0.13], [0.027, 0.006], [0, 0.006]] })),
+  ];
+}
+
+/** Behind a bar: undercounter coolers with glass doors, and lit shelves of bottles to eye height. */
+function barBack(L: number): UnitPart[] {
+  const doors = Math.max(1, Math.round(L / 0.62));
+  const step = L / doors;
+  const bottles: UnitMaterial[] = ['greens', 'copper', 'glazing', 'food', 'brick', 'screen'];
+  const across = Math.max(3, Math.floor((L - 0.2) / 0.105));
+  return [
+    slab('charcoal', [-L / 2, -0.28, 0.05], [L / 2, 0.28, 0.88], { edge: true }),
+    ...range(doors).flatMap(i => [slab('glass', [-L / 2 + i * step + 0.05, -0.29, 0.16], [-L / 2 + (i + 1) * step - 0.05, -0.28, 0.82], { edge: true }), slab('stainless', [-L / 2 + (i + 1) * step - 0.1, -0.315, 0.4], [-L / 2 + (i + 1) * step - 0.08, -0.29, 0.7])]),
+    slab('wood', [-L / 2 - 0.01, -0.3, 0.88], [L / 2 + 0.01, 0.28, 0.93], { bevel: 0.008, edge: true }),
+    slab('wood', [-L / 2, 0.24, 0.93], [L / 2, 0.28, 2.05]),
+    ...[-1, 1].map(s => slab('wood', [s * (L / 2) - (s > 0 ? 0.05 : 0), -0.02, 0.93], [s * (L / 2) + (s > 0 ? 0 : 0.05), 0.26, 2.1], { edge: true })),
+    slab('wood', [-L / 2, -0.04, 2.05], [L / 2, 0.28, 2.1], { edge: true }),
+    ...[1.22, 1.6].flatMap((z, row): UnitPart[] => [
+      slab('wood', [-L / 2 + 0.05, 0, z], [L / 2 - 0.05, 0.24, z + 0.03], { edge: true }),
+      slab('lamp', [-L / 2 + 0.06, 0.225, z - 0.03], [L / 2 - 0.06, 0.238, z - 0.01]),
+      ...range(across).flatMap((i): UnitPart[] => {
+        const x = -L / 2 + 0.13 + (i * (L - 0.26)) / Math.max(1, across - 1);
+        const tall = 0.2 + ((i * 7 + row * 3) % 4) * 0.015;
+        return (i * 3 + row) % 7 === 0 ? [] : [{ k: 'lathe', m: bottles[(i * 5 + row * 2) % bottles.length], c: [x, 0.11, z + 0.03], profile: [[0.034, 0], [0.034, tall * 0.62], [0.013, tall * 0.78], [0.013, tall], [0, tall]] }];
+      }),
+    ]),
+    ...range(Math.max(2, Math.floor(L / 0.4))).map((i): UnitPart => ({ k: 'lathe', m: 'glass', c: [-L / 2 + 0.25 + i * 0.38, -0.1, 0.93], profile: [[0.032, 0], [0.038, 0.12], [0.034, 0.12], [0.028, 0.006], [0, 0.006]] })),
+  ];
+}
+
+/** An upholstered bench for waiting, its back on the +y side. */
+function waitBench(L: number): UnitPart[] {
+  const feet = Math.max(2, Math.round(L / 1.1) + 1);
+  return [
+    slab('sand', [-L / 2, -0.26, 0.36], [L / 2, 0.22, 0.46], { bevel: 0.03 }),
+    slab('sand', [-L / 2, 0.2, 0.44], [L / 2, 0.29, 0.86], { bevel: 0.03 }),
+    slab('wood', [-L / 2, -0.24, 0.31], [L / 2, 0.28, 0.36]),
+    ...range(feet).flatMap(i => [-0.2, 0.22].map(y => cyl('wood', [-L / 2 + 0.06 + (i * (L - 0.12)) / (feet - 1), y, 0.155], 0.025, 0.31))),
+  ];
+}
+
+function furniture(kind: Furniture, length: number): UnitPart[] {
+  if (kind === 'booth') return booth();
+  if (kind === 'stool') return stool();
+  if (kind === 'bar-counter') return barCounter(length);
+  if (kind === 'bar-back') return barBack(length);
+  if (kind === 'wait-bench') return waitBench(length);
   if (kind === 'chair') return chair('wood', 'iron');
   if (kind === 'office-chair') return officeChair();
   if (kind === 'theater-seat') return [slab('brick', [-0.24, -0.24, 0.36], [0.24, 0.2, 0.44], { bevel: 0.03 }), slab('brick', [-0.24, 0.16, 0.4], [0.24, 0.26, 1.0], { bevel: 0.03 }), ...[-1, 1].map(s => slab('charcoal', [s * 0.24, -0.2, 0], [s * 0.28, 0.22, 0.6], { bevel: 0.01 }))];
@@ -1183,26 +1591,20 @@ function furniture(kind: Furniture): UnitPart[] {
     ...[-1, 1].map(s => slab('charcoal', [s * 0.64 - 0.02, -0.3, 0], [s * 0.64 + 0.02, 0.3, 0.71], { edge: true })),
     slab('charcoal', [-0.62, 0.26, 0.3], [0.62, 0.275, 0.7]),
   ];
-  const lift = (parts: UnitPart[], x: number, y: number, z: number): UnitPart[] =>
-    parts.map((part): UnitPart => {
-      if (part.k === 'limb') return { ...part, a: [part.a[0] + x, part.a[1] + y, part.a[2] + z], b: [part.b[0] + x, part.b[1] + y, part.b[2] + z] };
-      if (part.k === 'prism') return { ...part, outline: part.outline.map(([u, v]): [number, number] => [u + (part.plane === 'yz' ? y : x), v + z]), from: part.from + (part.plane === 'yz' ? x : y), to: part.to + (part.plane === 'yz' ? x : y) };
-      return { ...part, c: [part.c[0] + x, part.c[1] + y, part.c[2] + z] };
-    });
-  if (kind === 'desk-laptop') desk.push(...lift(laptop({ L: 0.33, W: 0.23, H: 0.2 }), 0, 0, 0.74));
-  if (kind === 'desk-desktop') desk.push(...lift(monitor({ L: 0.53, W: 0.2, H: 0.41 }), 0, 0.14, 0.74), ...lift(tower({ L: 0.18, W: 0.38, H: 0.36 }), 0.48, 0.05, 0), slab('charcoal', [-0.2, -0.2, 0.74], [0.2, -0.07, 0.757], { bevel: 0.004 }), slab('charcoal', [0.27, -0.18, 0.74], [0.33, -0.08, 0.765], { bevel: 0.012 }));
+  if (kind === 'desk-laptop') desk.push(...shifted(laptop({ L: 0.33, W: 0.23, H: 0.2 }), 0, 0, 0.74));
+  if (kind === 'desk-desktop') desk.push(...shifted(monitor({ L: 0.53, W: 0.2, H: 0.41 }), 0, 0.14, 0.74), ...shifted(tower({ L: 0.18, W: 0.38, H: 0.36 }), 0.48, 0.05, 0), slab('charcoal', [-0.2, -0.2, 0.74], [0.2, -0.07, 0.757], { bevel: 0.004 }), slab('charcoal', [0.27, -0.18, 0.74], [0.33, -0.08, 0.765], { bevel: 0.012 }));
   if (kind === 'desk') desk.push(slab('linen', [-0.3, -0.2, 0.74], [-0.08, 0.1, 0.752]), cyl('linen', [0.42, 0.08, 0.785], 0.04, 0.09));
   return desk;
 }
 
-export function furnitureModel(kind: Furniture): UnitModel {
-  return cached(`furniture|${kind}`, () => furniture(kind))!;
+export function furnitureModel(kind: Furniture, length = 0): UnitModel {
+  return cached(`furniture|${kind}|${length.toFixed(2)}`, () => furniture(kind, length))!;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // Light fixtures: the origin is on the ceiling, so they hang down into −z.
 
-export type Fixture = 'troffer' | 'pendant' | 'disc';
+export type Fixture = LoadFixture;
 
 export function fixtureModel(kind: Fixture): UnitModel {
   return cached(`fixture|${kind}`, () => {

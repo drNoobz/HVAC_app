@@ -232,6 +232,7 @@ export function cloneProject(source: Project, overrides?: Partial<Project>): Pro
       if (!roomId) return [];
       return [{ ...item, id: createId('load'), roomId, override: item.override ? { ...item.override } : null }];
     }),
+    outdoor: (source.outdoor ?? []).map(item => ({ ...item, id: createId('out') })),
     interfaceWalls: source.interfaceWalls
       ? Object.fromEntries(
           Object.entries(source.interfaceWalls).flatMap(([key, assignment]) => {

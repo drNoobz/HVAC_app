@@ -20,7 +20,7 @@ ventilated by one packaged rooftop unit (RTU).
 | Area | Where | What it's for |
 |---|---|---|
 | **Phase bar** | Across the top: **1 Spaces · 2 Loads · 3 Systems · 4 Check** | You work through these in order. The number beside each shows how many items it has, or the issue count on Check. |
-| **Left panel** | Two tabs: **Project** (what is in your project) and **Catalogue** (things you can drag in) | The Catalogue changes with the phase: walls and doors in Spaces, heat sources in Loads, equipment and ducts in Systems. |
+| **Left panel** | Two tabs: **Project** (what is in your project) and **Catalogue** (things you can drag in) | The Catalogue changes with the phase: walls, doors, fixtures and furniture in Spaces, heat sources in Loads, equipment and ducts in Systems. |
 | **Canvas** | The middle: the floor plan | Everything happens here. Drag items onto it, click to select, drag to move. **Plan / 3D** switch views; **Fit** zooms to the whole project. |
 | **Right panel** | The inspector | Settings for whatever is selected. |
 
@@ -84,6 +84,19 @@ corner. 15 people × 160 ft² ≈ 2,400 ft².
 
 If a drop lands off a wall, a short message at the cursor says "Drop on a wall". Try again closer to the line.
 
+### Furnish the space (optional)
+
+The Spaces **Catalogue** also has fixtures and furniture: **Restrooms** (toilet, urinal, sink and mirror), **Tables and
+seating**, **Sinks**, **Kitchen**, and **Storage and office**. They have no heat gain; they show how the space is used,
+and people and desks keep clear of them. Sizes are planning assumptions.
+
+1. Drag a **Sofa** next to a wall. Toilets, sinks, shelves and sofas turn their backs to a wall they are dropped beside.
+2. Drag a **Meeting table** into the room. Drag it to move it; drag the round handle to turn it.
+3. Change its **Length**, **Depth** and **Height** in the right panel. A longer table gets more chairs.
+
+Fixtures can be placed and moved in **Spaces** and in **Loads** (the **Fixtures and furniture** chip). Table, booth, bar,
+bench and desk furniture is empty; people loads bring their own tables and chairs, so use one or the other.
+
 ---
 
 ## Step 4: Heat sources (phase 2, Loads)
@@ -94,8 +107,16 @@ These are what heat (and humidify) the room from the inside: people, lights and 
 2. **People:** click the **People** chip, then drag **Moderately active office work** into the office.
    - In the right panel, set **People** to **15** and press Enter.
    - The **Type** list in the same panel changes the activity level if your office is different.
+   - **Seating** is how they sit (desks, tables of four or two, booths, a bar counter, waiting benches, auditorium rows,
+     standing) and **Clothing** what they wear (everyday, service staff, kitchen uniform, office, work gear).
+     **Automatic** goes by the space's use. Both only change the drawing, not the heat gain.
+   - A large people load is spread out for you, with ways between tables and clear of doors. To place each table, booth,
+     bar or bench yourself, use one load for each; a load of one standing person stands exactly where you drop it.
 3. **Lights:** click the **Lighting** chip and drag **Office, 13.9 m² or less** into the office.
-   - It covers the whole room automatically (it is a per-square-foot value).
+   - It covers the whole room automatically (it is a per-square-foot value), and the plan shows the lights over it.
+   - Click a light to select the load. **Lights** picks panels, pendants or round lights; **Columns** and **Rows** set
+     how many (empty is automatic). Drag a single light to move it; **Put moved lights back** undoes that. The lights
+     only change the drawing: the heat comes from the watts per area.
    - It is the closest office entry in the catalogue. It is written for small private offices, so it is a little
      higher than an open-plan allowance and errs on the safe side. If you know the installed lighting watts, use
      **Manual** in the right panel to enter them.
@@ -215,16 +236,21 @@ You can also right-click any duct and choose **Draw branch**, then click the duc
   and a surface with no construction stays plain. Doors stand open the way the plan shows. Units, fans and
   hoods are drawn as the kind of equipment they are, in their catalogue size; they are generic shapes, not a
   manufacturer's drawing. Loads look like what they are too: appliances in their own size, with an outline on the
-  floor in their category colour, and people, desks and light fixtures. Where each person, desk or fixture stands is an
-  illustration; the numbers come from the load itself. Drag to orbit, right-drag to pan, scroll to zoom. Click to select; layers outside the current phase recede and let clicks through.
+  floor in their category colour, and people, tables, desks, lights, fixtures and furniture; the plan shows the same
+  things from above. The numbers come from the load itself. Drag to orbit, right-drag to pan, scroll to zoom. Click to select; layers outside the current phase recede and let clicks through.
   Pale chevrons on each duct point the way the air flows; diffusers and grilles hang from the end of their duct.
 - In 3D, **Layers → Visibility and graphics**: **Fade by phase**, **Ghost surfaces** (see-through walls, floors,
-  ceilings, doors and windows), **Realistic materials** (off gives plain plan colours), **Shadows** (sun shadows on or off), and per category a tick box to hide it and a **Transparency** slider.
+  ceilings, doors and windows), **Realistic materials** (off gives plain plan colours), **Shadows** (sun shadows on or off), **Sky and horizon**, and per category a tick box to hide it and a **Transparency** slider.
+- **Site** (optional): in phase 1 Spaces, **Project** tab, **Default surroundings** puts a lawn, a street, parking and
+  trees around the building; **Remove all** takes them away. The Spaces **Catalogue** has the same items one by one
+  under **Site areas** and **Site objects**: drag them in, or click an area and draw it on the plan. Select one to
+  move, turn or resize it. They are drawn only (loads and checks do not change), and the **Site** row in **Layers** hides
+  them.
 - In 3D, **Walk** takes you inside: **W A S D** to walk, the mouse to look around (the cursor is hidden), **Shift** to go
   faster, **C** to show or hide the ceilings, **F** for full view (or start in it with the corners button next to
   **Walk**), **Esc** to leave. It starts in the selected space, or at the way in; right-click a space and choose **Walk in
   here** to start there. Walls and windows stop you, doors and openings let you through. People, furniture and equipment
-  do not stop you. The arrow keys work too. Ducts run hidden above a hung ceiling
+  do not stop you; on the site, cars, fences, hedges, tree trunks and neighbouring buildings do. The arrow keys work too. Ducts run hidden above a hung ceiling
   (a **Ceiling** construction with acoustic tile or gypsum), drawn just under them; under a bare roof they show.
 
 ---
