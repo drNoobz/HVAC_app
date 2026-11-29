@@ -221,9 +221,11 @@ You can also right-click any duct and choose **Draw branch**, then click the duc
 - In 3D, **Layers → Visibility and graphics**: **Fade by phase**, **Ghost surfaces** (see-through walls, floors,
   ceilings, doors and windows), **Realistic materials** (off gives plain plan colours), **Shadows** (sun shadows on or off), and per category a tick box to hide it and a **Transparency** slider.
 - In 3D, **Walk** takes you inside: **W A S D** to walk, the mouse to look around (the cursor is hidden), **Shift** to go
-  faster, **Esc** to leave. It starts in the selected space, or at the way in; right-click a space and choose **Walk in
+  faster, **C** to show or hide the ceilings, **F** for full view (or start in it with the corners button next to
+  **Walk**), **Esc** to leave. It starts in the selected space, or at the way in; right-click a space and choose **Walk in
   here** to start there. Walls and windows stop you, doors and openings let you through. People, furniture and equipment
-  do not stop you. The arrow keys work too. Switch on **Ghost surfaces** first to see the ducts above the ceiling.
+  do not stop you. The arrow keys work too. Ducts run hidden above a hung ceiling
+  (a **Ceiling** construction with acoustic tile or gypsum), drawn just under them; under a bare roof they show.
 
 ---
 

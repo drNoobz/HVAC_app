@@ -222,11 +222,29 @@ The 3D view follows these conventions too. It draws the list `buildScene(project
   load labels show on the selection or with Details on all items.
 - **North:** the plan's `NorthGlyph` in the bottom-left corner, turned to where north points on screen.
 
+## Hung ceilings in 3D (`hungCeilings` in `scene3d.ts`)
+
+- The project stores one height per room, to the structure. The 3D view draws a hung ceiling under the ducts where the
+  Ceiling construction has one (`hasHungCeiling`: acoustic tile, gypsum, or unassigned), so ducts are hidden as in a
+  real building. A bare roof or floor above is open to the structure and its ducts show. Cold rooms have none.
+- Its height is just under the lowest duct, hanging diffuser and concealed unit in the room, never under the door heads
+  or 2.3 m. Nothing to hide: the ceiling stays at the top of the room.
+- Diffusers, grilles and bathroom fans are set in it, troffers are recessed, pendants are shortened, wall units hang
+  under it, and kitchen hoods hang with their lip at 2.03 m (`shownBottom`). `drawnBottom` is where an item is mounted;
+  `scene.solids` and the clash check use that, and skip pieces marked `lookOnly`, so ceilings never change a clash.
+- **Ceilings** and **Roofs** are separate categories. The realistic ceiling has no top face, so hiding Roofs looks down
+  onto the ducts.
+
 ## Walking in 3D (`walk.ts`, `WalkRig.tsx`)
 
 - **Walk** (canvas toolbar, 3D) and **Walk in here** (right-click a space) set `walk` in Studio; `WalkRig` moves the
   camera. The user asked for: WASD, no cursor, no click-to-go, Esc to leave. Keep it so; this is the one place where
-  keys drive the canvas. Arrow keys also walk and turn, Shift is faster.
+  keys drive the canvas. Arrow keys also walk and turn, holding Shift is about three times as fast. A slow frame covers
+  up to 0.12 s of movement, so the pace holds on a slow machine; the canvas draws at 1.5× at most while walking.
+- **Full view** (the corners button next to Walk, F while walking): `.stage-canvas.is-full` covers the window, and the
+  stage asks for the real full screen. Ask after the pointer lock: full screen uses up the click. Esc leaves both, so
+  leaving full screen other than with F ends the walk.
+- **C** flips the Ceilings category in Visibility and graphics, so Layers shows the same.
 - The mouse is captured (pointer lock). Esc then releases it without a key event, so losing the lock while the window
   has focus ends the walk; losing it by switching windows does not, and a click captures it again. Where the lock is
   refused (headless Chrome, or within about a second of the last Esc) the cursor is hidden by CSS and plain mouse

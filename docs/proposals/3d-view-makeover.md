@@ -264,4 +264,4 @@ nothing. **Realistic materials** in Visibility and graphics turns it off. Measur
 ## Walking as built (2026-11-29)
 
 **Walk** puts the camera at eye height (1.6 m): WASD, captured mouse, Esc to leave. Walls and windows stop you, doors do
-not. How it works is in [plan-view-conventions.md](../agents/plan-view-conventions.md), "Walking in 3D".
+not. Full view (F), ceilings on or off (C). Hung ceilings hide the ducts. How it works is in [plan-view-conventions.md](../agents/plan-view-conventions.md), "Walking in 3D".

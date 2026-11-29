@@ -338,7 +338,7 @@ export const SIMPLE_OFFICE: Tutorial = {
       alt: 'The Layers menu in the 3D view, with Visibility and graphics',
       callouts: [
         'In 3D, open **Layers**.',
-        '**Fade by phase** makes what belongs to other phases recede, as on the plan. **Ghost surfaces** makes walls, floors, ceilings, doors and windows see-through, so the equipment and ducts inside show. **Realistic materials** draws walls, doors, windows, floors and roofs as their constructions look; off gives plain plan colours. **Shadows** turns the sun shadows on or off.',
+        '**Fade by phase** makes what belongs to other phases recede, as on the plan. **Ghost surfaces** makes walls, floors, ceilings, roofs, doors and windows see-through, so the equipment and ducts inside show. **Realistic materials** draws walls, doors, windows, floors and roofs as their constructions look; off gives plain plan colours. **Shadows** turns the sun shadows on or off.',
         'Each category has its own tick box to hide it and a **Transparency** slider. **Reset visibility and graphics** puts them all back.',
       ],
     },
@@ -348,7 +348,7 @@ export const SIMPLE_OFFICE: Tutorial = {
       image: '17c-walk.webp',
       alt: 'Walking inside the office in the 3D view',
       callouts: [
-        'In 3D, click **Walk** at the top of the canvas. Press **W A S D** to walk and move the mouse to look around; the cursor is hidden while you walk. Hold **Shift** to go faster. Press **Esc** to leave and go back to the view you had.',
+        'In 3D, click **Walk** at the top of the canvas. Press **W A S D** to walk and move the mouse to look around; the cursor is hidden while you walk. Hold **Shift** to go faster. **C** shows or hides the ceilings, **F** switches full view on or off. Press **Esc** to leave and go back to the view you had.',
         'The map shows where you are and which way you face.',
         'The name of the space you are in.',
       ],
@@ -359,7 +359,9 @@ export const SIMPLE_OFFICE: Tutorial = {
             'The walk starts in the space you selected, or at the way in when nothing is selected. Or right-click a space, on the plan or in the tree, and choose **Walk in here**.',
             'Walls and windows stop you; doors and openings let you through, outside too. People, furniture and equipment do not stop you. A space with no door can only be entered with **Walk in here**.',
             'The arrow keys work too: up and down walk, left and right turn.',
-            'Ceilings hide the ducts above them, as they would. To see through them, switch on **Ghost surfaces** before you start.',
+            'For the walk to fill the screen from the start, click the corners button next to **Walk**.',
+            'Ducts run hidden above a hung ceiling, with the diffusers set in it. A space has one when its **Ceiling** construction has an acoustic tile or gypsum layer. This office has a bare roof, so its ducts show, as they would. Press **C**, or untick **Ceilings** in **Layers**, to see the ducts above a ceiling.',
+            'The height of a hung ceiling is drawn just under the ducts, and hoods are drawn at their usual height over the cooking line. Both are only for the picture; the space keeps its own height.',
           ],
         },
       ],
