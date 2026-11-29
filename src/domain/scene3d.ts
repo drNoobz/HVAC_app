@@ -7,7 +7,7 @@
  */
 import { isUnit, placedPorts, unitSections } from './airUnits';
 import { outdoorOpening, OUTSIDE_IN_COLOR, OUTSIDE_OUT_COLOR, terminalAirColor } from './airColors';
-import { addBuilding, hasHungCeiling, type ShellFace } from './buildingScene';
+import { addBuilding, hasHungCeiling, type DoorLook, type ShellFace } from './buildingScene';
 import { equipmentSizeM, getProduct } from './catalog';
 import { SERVICE_COLOR } from './ductCatalog';
 import { doorArc, doorHinge, doorSwingSide } from './doorSwing';
@@ -89,9 +89,10 @@ export type ScenePiece =
   | (PieceBase & { shape: 'shell'; faces: ShellFace[]; sig: string; tint?: number })
   /**
    * Equipment, a load, a door or a window drawn part by part (`unitModels.ts`, `loadModels.ts`, `buildingScene.ts`). `at` is the centre of its underside.
-   * With `copies`, the same model stands at each of them instead (people, chairs, lights).
+   * With `copies`, the same model stands at each of them instead (people, chairs, lights). `door`: what it takes to draw
+   * it at another angle, for the simulation.
    */
-  | (PieceBase & { shape: 'model'; at: Vec3; yaw: number; model: UnitModel; copies?: { at: Vec3; yaw: number }[] });
+  | (PieceBase & { shape: 'model'; at: Vec3; yaw: number; model: UnitModel; copies?: { at: Vec3; yaw: number }[]; door?: DoorLook });
 
 /** The plain box an item fills, for the clash check. It stays the same however the item is drawn. */
 export interface SolidBox {
@@ -588,7 +589,14 @@ function addEquipment(pieces: ScenePiece[], labels: SceneLabel[], solids: SolidB
         const roof = product.mount === 'roof';
         const entry = entries.get(`${item.id}|${port.id}`);
         const at = roof ? entry?.at ?? roofEntry(item, world, 0.16) : world;
-        const side = roof && entry ? entry.reach * 2 + 0.08 : 0.32;
+        // Collars of neighbouring ports must not run into each other.
+        const gaps = placedPorts(item).flatMap(other => {
+          const there = other.id === port.id ? null : portWorld(item, other);
+          if (!there) return [];
+          const spot = roof ? entries.get(`${item.id}|${other.id}`)?.at ?? roofEntry(item, there, 0.16) : there;
+          return [Math.hypot(spot.x - at.x, spot.y - at.y)];
+        });
+        const side = Math.max(0.1, Math.min(roof && entry ? entry.reach * 2 + 0.08 : 0.32, ...gaps.map(gap => gap - 0.02)));
         const [stubZ, stubH] = roof ? [bottom - 0.06, 0.12] : onEdge ? [bottom + size.heightM / 2, 0.24] : [top + 0.06, 0.12];
         pieces.push({
           key: `eq:${item.id}:port:${port.id}`,

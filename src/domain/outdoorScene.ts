@@ -12,10 +12,13 @@ import { LABEL_PRIORITY } from './viewRules';
 
 const FINISH: Record<string, SurfaceFinish> = { lawn: 'grass', planting: 'soil', gravel: 'gravel', water: 'water', driveway: 'asphalt', road: 'asphalt', parking: 'asphalt', paving: 'paving', pad: 'concrete' };
 
-/** Ground areas sit between the view's grid and the building's floors: one thin step per kind, finer ones within a kind. */
-const GROUND_M = -0.0015;
-const KIND_STEP_M = 0.001;
-const MARKING_M = 0.0005;
+/**
+ * Ground areas sit between the view's grid (-30 mm) and the shade along the walls (8 mm, under the floors at 12 mm): one
+ * thin step per kind, finer ones within a kind.
+ */
+const GROUND_M = -0.018;
+const KIND_STEP_M = 0.003;
+const MARKING_M = 0.002;
 
 const flat = (finish: SurfaceFinish, outline: Vec3[], yaw: number): ShellFace => ({
   finish,
@@ -28,8 +31,9 @@ function areaFaces(item: OutdoorItem, index: number, realistic: boolean): ShellF
   const finish: SurfaceFinish = realistic ? FINISH[item.kind] ?? 'plan' : 'plan';
   const yaw = (item.yawDeg * Math.PI) / 180;
   const corners = outdoorCorners(item);
-  const base = GROUND_M + outdoorRank(item.kind) * KIND_STEP_M + (index % 8) * 0.00005;
-  const z = Math.max(base, item.heightM);
+  const base = GROUND_M + outdoorRank(item.kind) * KIND_STEP_M + (index % 8) * 0.0003;
+  // A raised area (a pad) stands at its height; the rest keep to their step.
+  const z = item.heightM > 0 ? Math.max(base, item.heightM) : base;
   const level = (points: { x: number; y: number }[], at: number): Vec3[] => points.map(point => [point.x, point.y, at]);
   const faces = [flat(finish, level(corners, z), yaw)];
   if (item.heightM > 0.02) {

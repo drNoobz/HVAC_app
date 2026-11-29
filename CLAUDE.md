@@ -50,6 +50,8 @@ Run with `npm run dev` (port 3100).
 | Site around the building (lawn, road, trees, cars; default surroundings); its 3D look; plan marks and handles | `src/domain/outdoor.ts`, `src/domain/outdoorScene.ts`, `src/components/OutdoorMarks.tsx` |
 | Trees, shrubs and hedges in 3D | `src/domain/plantModels.ts`, `src/components/foliageTextures.ts` |
 | Walking in 3D: walls and doors, start points; camera, keys, map | `src/domain/walk.ts`, `src/components/WalkRig.tsx` |
+| Simulation in 3D: air streams; people, doors and cars; walkable floor; drawing them | `src/domain/simulation.ts`, `src/domain/simulationActors.ts`, `src/domain/navGrid.ts`, `src/components/Simulation.tsx` |
+| No flicker between faces in one place (3D) | `src/components/depthPull.ts`, `src/domain/coplanar.ts` |
 | 3D view (React Three Fiber), its scene list and Visibility and graphics | `src/components/Viewport.tsx`, `src/domain/scene3d.ts`, `src/domain/view3d.ts` |
 
 ## Guides

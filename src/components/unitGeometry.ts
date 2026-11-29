@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { separateFaces } from '@/domain/coplanar';
 import type { UnitMaterial, UnitModel, UnitPart } from '@/domain/unitModels';
 
 export interface UnitGeometry {
@@ -167,7 +168,7 @@ export function unitGeometry(model: UnitModel): UnitGeometry {
   if (hit) return hit;
   const byMaterial = new Map<UnitMaterial, THREE.BufferGeometry[]>();
   const lines: THREE.BufferGeometry[] = [];
-  for (const part of model.parts) {
+  for (const part of separateFaces(model.parts)) {
     if (!byMaterial.has(part.m)) byMaterial.set(part.m, []);
     byMaterial.get(part.m)!.push(part.k === 'tube' || part.k === 'leaves' ? solid(part) : plain(solid(part)));
     const edges = edgesOf(part);

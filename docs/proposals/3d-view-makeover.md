@@ -270,6 +270,13 @@ nothing. **Realistic materials** in Visibility and graphics turns it off. Measur
 **Walk** puts the camera at eye height (1.6 m): WASD, captured mouse, Esc to leave. Walls and windows stop you, doors do
 not. Full view (F), ceilings on or off (C). Hung ceilings hide the ducts. How it works is in [plan-view-conventions.md](../agents/plan-view-conventions.md), "Walking in 3D".
 
+## Simulation as built (2026-11-29)
+
+Asked for by the user: people, cars and ventilation air move. **Simulate** plays planned airflow directions as moving
+marks, walks people along the free floor, opens doors and drives cars on the site's roads. It is an illustration; when
+the solver comes, its airflows can replace the planned ones in `airStreams()`. How it works is in
+[plan-view-conventions.md](../agents/plan-view-conventions.md), "Simulation in 3D".
+
 ## Site as built (2026-11-29)
 
 Asked for by the user: what lies around the building. Lawn, beds, water, driveway, road, parking and sidewalk are drawn

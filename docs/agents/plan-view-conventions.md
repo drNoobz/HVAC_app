@@ -276,7 +276,7 @@ The 3D view follows these conventions too. It draws the list `buildScene(project
   theirs (`cloneProject`).
 - `site` fades to 0.25 in Loads and Systems (`viewRules.ts`). Layers has a Site row, Visibility and graphics a Site
   category.
-- 3D ground heights: areas sit 1 mm apart by rank, under the floors (12 mm) and under the contact shade
+- 3D ground heights: the grid is at -30 mm; areas start at -18 mm (`GROUND_M`) and sit 3 mm apart by rank (and 0.3 mm within a rank), under the floors (12 mm) and under the contact shade
   (`GROUND_SHADE_Z`, 8 mm). Keep a new layer inside that stack. The sun's shadow box is wider when there is a site.
 
 ## Walking in 3D (`walk.ts`, `WalkRig.tsx`)
@@ -323,5 +323,29 @@ The 3D view follows these conventions too. It draws the list `buildScene(project
 - Finishes come from the layers (`wallFinish`, `floorFinish`, `ceilingFinish`). A new material id needs a rule there
   when its name does not already say what it is, and a new finish needs a pattern in `surfaceTextures.ts` and colours in
   both themes of `SCENE_LOOK`.
-- The renderer writes logarithmic depth, so `polygonOffset` does nothing there: lap faces over each other or inset lines
-  instead of letting two planes share an edge.
+- **No two planes in one place (z-fighting).** The renderer writes logarithmic depth, so `polygonOffset` does nothing.
+  Lap faces over each other or inset lines instead of letting two planes share an edge. Where that cannot be done:
+  - `depthPull.ts` pulls a material toward the eye through a `DEPTH_PULL` define in the depth shader: lines
+    (`LINE_PULL`), unlit marks (`MARK_PULL`), walls (`WALL_PULL`, so a unit standing against a wall does not flicker).
+    Always pass one of them or `NO_PULL`; a material that gains or loses the define later keeps its old shader.
+  - `separateFaces()` (`coplanar.ts`, called in `unitGeometry`) moves same-place faces of different materials apart by
+    0.8 mm steps, for every unit and load model.
+  - Site areas step up by kind and by order in the list; markings sit above their area (`outdoorScene.ts`).
+
+## Simulation in 3D (`simulation.ts`, `simulationActors.ts`, `navGrid.ts`, `Simulation.tsx`)
+
+- Asked for by the user: things move. **Simulate** (canvas toolbar, 3D) sets `simulating` in Studio; the bar under it has
+  pause, speed, Air, People, Vehicles and See inside (kept in `hvac-simulation`, not in the project). Buttons only, no
+  keys. It is off in the Plan view and on leaving 3D, and runs on while walking.
+- **A picture, not a calculation.** Keep the caption. Nothing here may be read by loads, checks, schedules or tags.
+- `airStreams()` takes directions from the same duct flow directions, terminal airflows and pressure map as the rest of
+  the app. Room streams go from supply to return or exhaust, through doors by the sign of the balance, and never
+  through a wall (`walkWalls`). Colours are those of the kind of air, through `ink()`.
+- `castOf()` decides who moves and lists the static pieces to hide (`cast.hidden`). A door turns by swapping six
+  pre-built angles, a walk is twelve pre-built frames, so everything is instanced: one `InstancedMesh` per look and
+  material. A `LookNeed.most` too low drops instances silently.
+- People walk on a grid of the free floor (`navGrid`), through doors only. The scene itself never changes while running:
+  no React state per frame. The canvas is drawn on demand, so `Simulation` asks for the next frame; paused or off
+  draws nothing.
+- While running: no phase fade, ducts at most 0.3 opaque when Air is on, roofs and ceilings 0.06 with See inside (not
+  while walking). Hidden categories still count. Marks nearer than 2.5 m shrink so walking through air stays clear.

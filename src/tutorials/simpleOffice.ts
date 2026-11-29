@@ -392,6 +392,29 @@ export const SIMPLE_OFFICE: Tutorial = {
       ],
     },
     {
+      id: 'simulate',
+      title: 'See it run',
+      intro: 'Simulation sets the 3D view in motion: air moves the way it is planned to, people walk and doors open for them, and cars drive by. It is a picture, not a calculation.',
+      image: '17e-simulate.webp',
+      alt: 'The office in 3D with air marks in the ducts and rooms, people walking and cars on the street',
+      callouts: [
+        'In 3D, click **Simulate** at the top of the canvas. Click it again, or the cross, to stop.',
+        '**Pause** holds everything still. **½×**, **1×** and **2×** set the pace.',
+        'Choose what moves: **Air**, **People** and **Vehicles**. **See inside** makes roofs and ceilings nearly clear.',
+      ],
+      after: [
+        {
+          kind: 'list',
+          items: [
+            'Air marks point the way the air moves, in the colours of the air key: along each duct from its flow direction, from diffusers to grilles across a space, through doors from a space with air to spare to one that is short of it, and in and out of the building. Ducts are see-through so the air shows.',
+            'In a duct, faster marks mean faster air. In a space, more marks mean more airflow. Nothing is solved: paths across a space are drawn from the planned airflows and the balance of each space, and speeds are for show.',
+            'Standing staff move about their space; seated people and tables of guests stay put. Passers-by, visitors and the cars on the street are scenery: they are not in the loads. Cars need a road in **Site**.',
+            'It keeps running while you walk, and while you edit. Nothing it moves is saved in the project.',
+          ],
+        },
+      ],
+    },
+    {
       id: 'walk',
       title: 'Walk inside',
       image: '17c-walk.webp',
@@ -408,6 +431,7 @@ export const SIMPLE_OFFICE: Tutorial = {
             'The walk starts in the space you selected, or at the way in when nothing is selected. Or right-click a space, on the plan or in the tree, and choose **Walk in here**.',
             'Walls and windows stop you; doors and openings let you through, outside too, where you can walk on the site. People, furniture and equipment do not stop you; cars, fences, hedges, tree trunks and neighbouring buildings do. A space with no door can only be entered with **Walk in here**.',
             'The arrow keys work too: up and down walk, left and right turn.',
+            'Start **Simulate** first to walk among moving people and air.',
             'For the walk to fill the screen from the start, click the corners button next to **Walk**.',
             'Ducts run hidden above a hung ceiling, with the diffusers set in it. A space has one when its **Ceiling** construction has an acoustic tile or gypsum layer. This office has a bare roof, so its ducts show, as they would. Press **C**, or untick **Ceilings** in **Layers**, to see the ducts above a ceiling.',
             'The height of a hung ceiling is drawn just under the ducts, and hoods are drawn at their usual height over the cooking line. Both are only for the picture; the space keeps its own height.',

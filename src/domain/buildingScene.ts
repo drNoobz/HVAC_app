@@ -688,8 +688,20 @@ function glassWall(
   return { key, category: 'walls', shape: 'model', at, yaw: Math.atan2(dir.y, dir.x), model, ...surface, pick };
 }
 
-/** A door in its frame, standing ajar. y points the way it opens; the hinge is at the +x or −x jamb. */
-function doorModel(width: number, height: number, depth: number, hinge: 1 | -1, leafMaterial: UnitMaterial, frameMaterial: UnitMaterial): UnitModel {
+export interface DoorLook {
+  width: number;
+  height: number;
+  depth: number;
+  hinge: 1 | -1;
+  leaf: UnitMaterial;
+  frame: UnitMaterial;
+}
+
+/** How far a door stands open when nothing moves. */
+const AJAR_DEG = 48;
+
+/** A door in its frame. y points the way it opens; the hinge is at the +x or −x jamb. */
+export function doorModel({ width, height, depth, hinge, leaf: leafMaterial, frame: frameMaterial }: DoorLook, openDeg = AJAR_DEG): UnitModel {
   const parts: UnitPart[] = [];
   const half = width / 2;
   const jamb = 0.05;
@@ -702,7 +714,7 @@ function doorModel(width: number, height: number, depth: number, hinge: 1 | -1, 
   const leaf = width - jamb * 2 - 0.008;
   const tall = height - jamb - 0.085;
   const pivot = { x: hinge * (half - jamb - 0.004), y: depth / 2 - 0.03 };
-  const angle = (48 * Math.PI) / 180;
+  const angle = (openDeg * Math.PI) / 180;
   // Along the leaf from its hinge, and the direction its opening face looks.
   const along = { x: -hinge * Math.cos(angle), y: Math.sin(angle) };
   const normal = { x: hinge * Math.sin(angle), y: Math.cos(angle) };
@@ -719,7 +731,7 @@ function doorModel(width: number, height: number, depth: number, hinge: 1 | -1, 
     put('stainless', leaf - 0.13, proud, 1.03, [0.13, 0.02, 0.02]);
     if (leafMaterial !== 'wood') put('stainless', leaf / 2, side ? 0.002 : -thick - 0.002, 0.075 + 0.14, [leaf - 0.06, 0.004, 0.24]);
   }
-  return { key: `door|${[width, height, depth].map(round).join('|')}|${hinge}|${leafMaterial}|${frameMaterial}`, parts };
+  return { key: `door|${[width, height, depth].map(round).join('|')}|${hinge}|${leafMaterial}|${frameMaterial}|${openDeg}`, parts };
 }
 
 /** A framed window: y points outward. */
@@ -796,7 +808,8 @@ function addOpenings(pieces: ScenePiece[], project: Project, places: readonly Pl
       const alongX = edge.wallFace === 'py' || edge.wallFace === 'ny';
       const towardHinge = (doorHinge(opening) === 'end' ? 1 : -1) * (alongX ? arc.ny : -arc.nx);
       const material = leafMaterial(opening);
-      pieces.push({ ...base, yaw: Math.atan2(arc.ny, arc.nx) - Math.PI / 2, model: doorModel(width, height, depth, towardHinge >= 0 ? 1 : -1, material, material === 'air' ? 'air' : material === 'wood' ? 'wood' : 'doorFrame') });
+      const door: DoorLook = { width, height, depth, hinge: towardHinge >= 0 ? 1 : -1, leaf: material, frame: material === 'air' ? 'air' : material === 'wood' ? 'wood' : 'doorFrame' };
+      pieces.push({ ...base, yaw: Math.atan2(arc.ny, arc.nx) - Math.PI / 2, model: doorModel(door), door });
     } else if (opening.kind === 'window') {
       pieces.push({ ...base, yaw: Math.atan2(-inward.y, -inward.x) - Math.PI / 2, model: windowModel(width, height, depth, 'frame') });
     } else {
@@ -834,13 +847,14 @@ function addDrawnWalls(pieces: ScenePiece[], project: Project, holes: readonly H
       const mid = opening.offsetM + opening.widthM / 2;
       const centreAt = line(0)(mid);
       const door = opening.kind === 'door';
+      const drawnDoor: DoorLook = { width: opening.widthM, height: size.height, depth: DRAWN_WALL_M, hinge: -1, leaf: 'air', frame: 'air' };
       pieces.push({
         key: `${run.id}:open:${opening.id}`,
         category: 'openings',
         shape: 'model',
         at: [centreAt.x, centreAt.y, size.sill],
         yaw: Math.atan2(geom.dy, geom.dx),
-        model: door ? doorModel(opening.widthM, size.height, DRAWN_WALL_M, -1, 'air', 'air') : windowModel(opening.widthM, size.height, DRAWN_WALL_M, 'frame'),
+        ...(door ? { model: doorModel(drawnDoor), door: drawnDoor } : { model: windowModel(opening.widthM, size.height, DRAWN_WALL_M, 'frame') }),
         color: door ? MARK_COLOR.door : MARK_COLOR.window,
         pick: { kind: 'wallOpening', wallId: run.id, id: opening.id },
       });

@@ -7,7 +7,7 @@
  */
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Grid, OrbitControls } from '@react-three/drei';
-import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, type MutableRefObject, type ReactNode } from 'react';
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, type MutableRefObject, type ReactNode } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
@@ -24,9 +24,13 @@ import type { DuctClash } from '@/domain/clashes';
 import type { UnitMaterial } from '@/domain/unitModels';
 import { LABEL_ACTIVE } from '@/domain/viewRules';
 import { MARK_COLOR, northDegrees, snapDrawnRect, snapPointToWalls } from '@/domain/walls';
+import { airStreams, type SimulationSettings } from '@/domain/simulation';
+import { castOf, type LookNeed } from '@/domain/simulationActors';
+import { Simulation, WIND, type SimulationProps } from './Simulation';
 import { useWalkWorld, WalkHud, WalkRig, type WalkReport } from './WalkRig';
 import { walkStart } from '@/domain/walk';
 import { AIR_KEY_LABEL, AIR_KEY_ORDER, AirKey, NorthGlyph, type AirKeyEntry } from './PlanView';
+import { LINE_PULL, MARK_PULL, NO_PULL, WALL_PULL } from './depthPull';
 import { shellEdges, shellGeometry } from './shellGeometry';
 import { softDisc, surfaceMaps, type PatternFinish, type SurfaceLook } from './surfaceTextures';
 import { foliageTexture, LEAF_CUT } from './foliageTextures';
@@ -38,6 +42,9 @@ const DEFAULT_HEIGHT_M = 3.05;
 const CLICK_PX = 10;
 const OPENING_PICK_PX = 14;
 const OPENING_BIAS_M = 0.45;
+/** With air moving, ducts are see-through so it shows; roofs and ceilings nearly clear, so the rooms do. */
+const SIMULATED_DUCT_OPACITY = 0.3;
+const SEE_INSIDE_OPACITY = 0.06;
 /** A click goes through anything fainter than this to what is behind it. */
 const PICK_SOLID = 0.6;
 
@@ -65,6 +72,8 @@ export interface ViewportProps {
   /** In the walk: fill the screen or not, and show or hide the ceilings. */
   onWalkFull?: () => void;
   onWalkCeilings?: () => void;
+  /** Things move: air, people and vehicles. Null when nothing does. */
+  simulation?: (SimulationSettings & { paused: boolean }) | null;
 }
 
 /** A walk through the building: where it starts, and whether it fills the screen. */
@@ -388,7 +397,7 @@ const Piece = memo(function Piece({ piece, opacity, selected, theme, shadows }: 
   const shown = Math.min(piece.maxOpacity ?? 1, selected ? Math.max(opacity, 0.5) : opacity);
   const transparent = shown < 0.999;
   const material = piece.unlit ? (
-    <meshBasicMaterial key={transparent ? 'see-through' : 'solid'} color={color} transparent={transparent} opacity={shown} depthWrite={!transparent} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-1} />
+    <meshBasicMaterial key={transparent ? 'see-through' : 'solid'} color={color} transparent={transparent} opacity={shown} depthWrite={!transparent} side={THREE.DoubleSide} defines={MARK_PULL} />
   ) : (
     <meshStandardMaterial
       key={transparent ? 'see-through' : 'solid'}
@@ -401,9 +410,7 @@ const Piece = memo(function Piece({ piece, opacity, selected, theme, shadows }: 
       opacity={shown}
       depthWrite={!transparent}
       side={piece.shape === 'slab' || piece.category === 'walls' ? THREE.DoubleSide : THREE.FrontSide}
-      polygonOffset
-      polygonOffsetFactor={1}
-      polygonOffsetUnits={1}
+      defines={piece.category === 'walls' ? WALL_PULL : NO_PULL}
     />
   );
   const edgeColor = selected ? SCENE_LOOK[theme].selectEdge : SCENE_LOOK[theme].edge;
@@ -412,7 +419,7 @@ const Piece = memo(function Piece({ piece, opacity, selected, theme, shadows }: 
   // Only solid things cast shadows; marks and floors never do.
   const casts = shadows && !transparent && !piece.unlit && piece.category !== 'floors';
   const receives = shadows && !piece.unlit;
-  const edgeMaterial = <lineBasicMaterial key={edgeOpacity < 1 ? 'faint' : 'solid'} color={edgeColor} transparent={edgeOpacity < 1} opacity={edgeOpacity} depthWrite={false} />;
+  const edgeMaterial = <lineBasicMaterial key={edgeOpacity < 1 ? 'faint' : 'solid'} color={edgeColor} transparent={edgeOpacity < 1} opacity={edgeOpacity} depthWrite={false} defines={LINE_PULL} />;
   const userData = { piece, opacity: shown };
 
   if (slab && piece.shape === 'slab') {
@@ -484,14 +491,58 @@ function Copies({ geometry, copies, children, ...mesh }: { geometry: THREE.Buffe
   );
 }
 
-/** Foliage is lit as the crown it belongs to: a card's back is as bright as its front. */
-function crownLit(shader: { fragmentShader: string }) {
+/** Foliage is lit as the crown it belongs to: a card's back is as bright as its front. It stirs in a simulation's wind. */
+function crownLit(shader: { vertexShader: string; fragmentShader: string; uniforms: Record<string, { value: unknown }> }) {
+  shader.uniforms.windTime = WIND.time;
+  shader.uniforms.windStrength = WIND.strength;
+  shader.vertexShader = `uniform float windTime;\nuniform float windStrength;\n${shader.vertexShader}`.replace(
+    '#include <begin_vertex>',
+    `#include <begin_vertex>
+    vec3 windAt = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;
+    transformed.xy += windStrength * 0.012 * max( 0.0, transformed.z ) * vec2( sin( windTime * 1.4 + windAt.x * 0.7 + windAt.z ) + 0.4 * sin( windTime * 3.7 + windAt.y * 2.3 ), sin( windTime * 1.1 + windAt.y * 0.8 + windAt.z * 1.3 ) );`,
+  );
   shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n\tnormal = normalize( vNormal );\n\tnonPerturbedNormal = normal;');
 }
 const crownLitKey = () => 'crown-lit';
 
 /** Plants carry a drawn texture: leaves and needles cut out of their cards, and bark round their branches. */
 const PLANT_TEXTURE: Partial<Record<UnitMaterial, 'leaf' | 'needle' | 'bark'>> = { leaf: 'leaf', leafDark: 'leaf', needle: 'needle', bark: 'bark' };
+
+/** What a part of a model is made of, for the models a simulation moves. */
+function SimulationLayer({ theme, opacityOf, ...rest }: Omit<SimulationProps, 'materialOf' | 'opacityOf'> & { opacityOf: (category: SceneCategory) => number }) {
+  const reflections = useContext(ReflectionContext);
+  const materials = useMemo(() => new Map<string, THREE.Material>(), [theme, opacityOf, reflections]);
+  useEffect(() => () => materials.forEach(material => material.dispose()), [materials]);
+  const materialOf = useCallback(
+    (part: UnitMaterial, color: string, category: LookNeed['category']) => {
+      const key = `${part}|${part === 'air' ? color : ''}|${category}`;
+      let made = materials.get(key);
+      if (!made) {
+        const look = SCENE_LOOK[theme];
+        const surface: Finish = part === 'air' ? finish(category === 'site' ? sceneColor(wash(color)) : sceneColor(ink(color)), 0.5, 0.1) : look.finishes[part];
+        const opacity = opacityOf(category) * (surface.opacity ?? 1);
+        made = new THREE.MeshStandardMaterial({
+          color: surface.color,
+          roughness: surface.roughness,
+          metalness: surface.metalness,
+          envMap: reflections,
+          envMapIntensity: look.reflection,
+          envMapRotation: REFLECTION_TURN,
+          emissive: surface.glow ? surface.color : 0x000000,
+          emissiveIntensity: surface.glow ?? 0,
+          transparent: opacity < 0.999,
+          opacity,
+          depthWrite: surface.opacity == null,
+          side: THREE.DoubleSide,
+        });
+        materials.set(key, made);
+      }
+      return made;
+    },
+    [materials, theme, opacityOf, reflections],
+  );
+  return <Simulation {...rest} theme={theme} materialOf={materialOf} opacityOf={opacityOf} />;
+}
 
 /** A unit or load drawn part by part: one mesh per material, and faint outlines on its main panels. */
 const UnitModelPiece = memo(function UnitModelPiece({ piece, opacity, selected, theme, shadows }: { piece: Extract<ScenePiece, { shape: 'model' }>; opacity: number; selected: boolean; theme: Theme; shadows: boolean }) {
@@ -565,7 +616,7 @@ const UnitModelPiece = memo(function UnitModelPiece({ piece, opacity, selected, 
       {meshes}
       {geometry.edges && (
         <lineSegments geometry={geometry.edges} raycast={noRaycast} renderOrder={4}>
-          <lineBasicMaterial color={selected ? look.selectEdge : look.edge} transparent opacity={(selected ? 0.9 : 0.45) * shown} depthWrite={false} />
+          <lineBasicMaterial color={selected ? look.selectEdge : look.edge} transparent opacity={(selected ? 0.9 : 0.45) * shown} depthWrite={false} defines={LINE_PULL} />
         </lineSegments>
       )}
     </group>
@@ -631,16 +682,14 @@ const ShellPiece = memo(function ShellPiece({ piece, opacity, selected, theme, s
               opacity={shown}
               depthWrite={!transparent}
               shadowSide={THREE.DoubleSide}
-              polygonOffset={!maps}
-              polygonOffsetFactor={1}
-              polygonOffsetUnits={1}
+              defines={piece.category === 'walls' ? WALL_PULL : NO_PULL}
             />
           </mesh>
         );
       })}
       {built.edges && (
         <lineSegments geometry={built.edges} raycast={noRaycast} renderOrder={4}>
-          <lineBasicMaterial color={selected ? look.selectEdge : look.edge} transparent opacity={(selected ? 0.9 : 0.5) * shown} depthWrite={false} />
+          <lineBasicMaterial color={selected ? look.selectEdge : look.edge} transparent opacity={(selected ? 0.9 : 0.5) * shown} depthWrite={false} defines={LINE_PULL} />
         </lineSegments>
       )}
     </group>
@@ -655,7 +704,7 @@ function Ground({ theme, bounds, shadows }: { theme: Theme; bounds: { min: Vec3;
   const depth = bounds.max[1] - bounds.min[1];
   const apron = Math.max(8, Math.max(width, depth) * 0.7);
   return (
-    <mesh position={[(bounds.min[0] + bounds.max[0]) / 2, (bounds.min[1] + bounds.max[1]) / 2, -0.01]} raycast={noRaycast} receiveShadow={shadows} renderOrder={-1}>
+    <mesh position={[(bounds.min[0] + bounds.max[0]) / 2, (bounds.min[1] + bounds.max[1]) / 2, -0.04]} raycast={noRaycast} receiveShadow={shadows} renderOrder={-1}>
       <planeGeometry args={[width + apron * 2, depth + apron * 2]} />
       <meshStandardMaterial color={SCENE_LOOK[theme].ground} emissive={SCENE_LOOK[theme].ground} emissiveIntensity={0.12} alphaMap={disc} transparent depthWrite={false} roughness={1} />
     </mesh>
@@ -928,7 +977,7 @@ function Lights({ theme, bounds, shadows, wide }: { theme: Theme; bounds: { min:
   );
 }
 
-export default function Viewport({ project, step, clashes = [], layers, view3d, selection, tool, fitToken, cameraPose = 'orbit', onCameraSettled, onSelect, onDrawRoom, onPlace, onPlaceLoad, onPlaceOutdoor, onContextMenu, walk = null, onWalkEnd, onWalkFull, onWalkCeilings }: ViewportProps) {
+export default function Viewport({ project, step, clashes = [], layers, view3d, selection, tool, fitToken, cameraPose = 'orbit', onCameraSettled, onSelect, onDrawRoom, onPlace, onPlaceLoad, onPlaceOutdoor, onContextMenu, walk = null, onWalkEnd, onWalkFull, onWalkCeilings, simulation = null }: ViewportProps) {
   const theme = useTheme();
   const hostRef = useRef<HTMLDivElement>(null);
   const piecesRef = useRef<THREE.Group>(null);
@@ -957,17 +1006,26 @@ export default function Viewport({ project, step, clashes = [], layers, view3d, 
   // In Check every layer is solid, so ceilings hide the ducts. With a duct selected (a clash, or a duct just hopped),
   // the building surfaces turn see-through, as with Ghost surfaces, so the duct can be seen.
   const ghostForClash = step === 'check' && shownSelection.kind === 'duct';
+  const simulating = simulation !== null;
+  const showAir = simulation?.air ?? false;
+  const seeInside = simulating && simulation.seeInside && !walking;
   const opacityOf = useMemo(() => {
     const cache = new Map<SceneCategory, number>();
     return (category: SceneCategory) => {
       if (!cache.has(category)) {
-        // Nothing recedes by phase while walking: the rooms look as they are.
-        const opacity = categoryOpacity(walking ? { ...view3d, fadeByPhase: false } : view3d, category, step, layers);
+        // Nothing recedes by phase while walking or simulating: the rooms look as they are.
+        let opacity = categoryOpacity(walking || simulating ? { ...view3d, fadeByPhase: false } : view3d, category, step, layers);
+        if (showAir && category === 'ducts') opacity = Math.min(opacity, SIMULATED_DUCT_OPACITY);
+        if (seeInside && (category === 'roofs' || category === 'ceilings')) opacity = Math.min(opacity, SEE_INSIDE_OPACITY);
         cache.set(category, ghostForClash && SURFACE_CATEGORIES.includes(category) ? Math.min(opacity, GHOST_OPACITY) : opacity);
       }
       return cache.get(category)!;
     };
-  }, [view3d, step, layers, ghostForClash, walking]);
+  }, [view3d, step, layers, ghostForClash, walking, simulating, showAir, seeInside]);
+  const wantPeople = simulation?.people ?? false;
+  const wantVehicles = simulation?.vehicles ?? false;
+  const cast = useMemo(() => (simulating ? castOf(project, scene, { people: wantPeople, vehicles: wantVehicles }) : null), [simulating, wantPeople, wantVehicles, project, scene]);
+  const streams = useMemo(() => (showAir ? airStreams(project, scene) : []), [showAir, project, scene]);
   const clashMarks = !walking && (step === 'systems' || step === 'check') && opacityOf('ducts') > 0 ? clashes : [];
   const clashEls = useRef(new Map<string, HTMLDivElement>());
 
@@ -1185,7 +1243,7 @@ export default function Viewport({ project, step, clashes = [], layers, view3d, 
             <Grid
               args={[200, 200]}
               rotation={[Math.PI / 2, 0, 0]}
-              position={[0, 0, -0.002]}
+              position={[0, 0, -0.03]}
               cellSize={1}
               sectionSize={5}
               cellColor={look.gridMinor}
@@ -1203,13 +1261,14 @@ export default function Viewport({ project, step, clashes = [], layers, view3d, 
           <group ref={piecesRef}>
             {scene.pieces.map(piece => {
               const opacity = opacityOf(piece.category);
-              if (opacity <= 0) return null;
+              if (opacity <= 0 || cast?.hidden.has(piece.key)) return null;
               const selected = shownSelection.kind !== 'project' && pieceSelected(piece, shownSelection);
               if (piece.shape === 'model') return <UnitModelPiece key={piece.key} piece={piece} opacity={opacity} selected={selected} theme={theme} shadows={view3d.shadows} />;
               if (piece.shape === 'shell') return <ShellPiece key={piece.key} piece={piece} opacity={opacity} selected={selected} theme={theme} shadows={view3d.shadows} />;
               return <Piece key={piece.key} piece={piece} opacity={opacity} selected={selected} theme={theme} shadows={view3d.shadows} />;
             })}
           </group>
+          {simulation && cast && <SimulationLayer cast={cast} streams={streams} settings={simulation} paused={simulation.paused} theme={theme} shadows={view3d.shadows} airShown={opacityOf('ducts') > 0} opacityOf={opacityOf} />}
           </Reflections>
           <mesh ref={previewRef} visible={false} raycast={noRaycast}>
             <boxGeometry args={[1, 1, 1]} />

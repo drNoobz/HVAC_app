@@ -575,6 +575,32 @@ async function main() {
       await t.sleep(600);
     });
 
+    // 17e. The simulation, held still for the picture
+    await run(async t => {
+      t.btn('Simulate').click();
+      const canvas = document.querySelector('.viewport canvas');
+      for (let i = 0; i < 4; i += 1) {
+        const r = canvas.getBoundingClientRect();
+        canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: 120, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, bubbles: true, cancelable: true }));
+        await t.sleep(120);
+      }
+      await t.sleep(9000);
+      document.querySelector('.canvas-sim button[aria-label="Pause"]').click();
+      await t.sleep(800);
+    });
+    await shot('17e-simulate', t => {
+      const part = label => [...document.querySelectorAll('.canvas-sim button')].find(b => b.textContent.trim() === label);
+      t.mark([
+        t.btn('Simulate'),
+        { el: [document.querySelector('.canvas-sim button'), document.querySelector('.canvas-sim .seg')], pad: 1 },
+        { el: ['Air', 'People', 'Vehicles', 'See inside'].map(part), pad: 1, badge: 'tr' },
+      ]);
+    });
+    await run(async t => {
+      document.querySelector('.canvas-sim button[aria-label="Stop the simulation"]').click();
+      await t.sleep(800);
+    });
+
     // 17c. Walking inside
     await run(async t => {
       t.btn('Walk').click();

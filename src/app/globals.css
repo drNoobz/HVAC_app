@@ -1324,6 +1324,9 @@ h3 { font-size: 13px; margin: 16px 0 8px; letter-spacing: 0.02em; }
 }
 .canvas-tools { left: 10px; }
 .canvas-view { right: 10px; }
+.canvas-float.canvas-sim { top: 56px; right: 10px; max-width: calc(100% - 20px); display: grid; gap: 0; }
+.canvas-sim .sim-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.canvas-sim p { margin: 0; padding: 2px 8px 4px; font-size: 11px; color: var(--muted); }
 .canvas-float button {
   display: inline-flex;
   align-items: center;

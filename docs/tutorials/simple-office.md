@@ -246,6 +246,11 @@ You can also right-click any duct and choose **Draw branch**, then click the duc
   under **Site areas** and **Site objects**: drag them in, or click an area and draw it on the plan. Select one to
   move, turn or resize it. They are drawn only (loads and checks do not change), and the **Site** row in **Layers** hides
   them.
+- In 3D, **Simulate** sets the view in motion: air marks move along the ducts, across the spaces, through doors and in
+  and out of the building the way the planned airflows go; people walk, doors open for them, and cars drive on the
+  site's roads. The bar has **Pause**, **½× / 1× / 2×**, **Air**, **People**, **Vehicles** and **See inside** (roofs and
+  ceilings nearly clear). It is a picture, not a calculation: passers-by, visitors and passing cars are not in the loads.
+  It keeps running while you walk.
 - In 3D, **Walk** takes you inside: **W A S D** to walk, the mouse to look around (the cursor is hidden), **Shift** to go
   faster, **C** to show or hide the ceilings, **F** for full view (or start in it with the corners button next to
   **Walk**), **Esc** to leave. It starts in the selected space, or at the way in; right-click a space and choose **Walk in

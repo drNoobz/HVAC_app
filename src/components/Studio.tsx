@@ -82,6 +82,7 @@ import { ink, wash } from '@/domain/theme';
 import { SCENE_CATEGORIES } from '@/domain/scene3d';
 import { selectionRoomId } from '@/domain/walk';
 import { defaultView3D, loadView3D, saveView3D, type View3DSettings } from '@/domain/view3d';
+import { defaultSimulation, loadSimulation, saveSimulation, SIMULATION_SPEEDS, type SimulationSettings } from '@/domain/simulation';
 import type { WalkRequest } from './Viewport';
 
 const Viewport = dynamic(() => import('./Viewport'), {
@@ -225,6 +226,15 @@ export function Studio({
   const [cameraPose, setCameraPose] = useState<'orbit' | 'top'>('top');
   /** A walk through the building in 3D, starting in this room; Esc ends it. */
   const [walk, setWalk] = useState<WalkRequest | null>(null);
+  /** Simulation mode in 3D: running, paused, or off. */
+  const [simulating, setSimulating] = useState<'off' | 'running' | 'paused'>('off');
+  const [simulation, setSimulation] = useState<SimulationSettings>(defaultSimulation);
+  useEffect(() => setSimulation(loadSimulation()), []);
+  const simulationShown = useMemo(() => ({ ...simulation, paused: simulating === 'paused' }), [simulation, simulating]);
+  const changeSimulation = (next: SimulationSettings) => {
+    setSimulation(next);
+    saveSimulation(next);
+  };
   useEffect(() => setView3d(loadView3D()), []);
   const changeView3d = (next: View3DSettings) => {
     setView3d(next);
@@ -358,7 +368,9 @@ export function Studio({
     select(next);
   };
   useEffect(() => {
-    if (scene !== '3d' || view !== 'model') setWalk(null);
+    if (scene === '3d' && view === 'model') return;
+    setWalk(null);
+    setSimulating('off');
   }, [scene, view]);
   const validation = useMemo(() => validateModel(projectToBuildingModel(project)), [project]);
   /** Duct clashes in the 3D model: listed in Check and marked in the Plan and 3D views. */
@@ -1653,6 +1665,7 @@ export function Studio({
                       onPlaceOutdoor={placeOutdoor}
                       onContextMenu={openMenu}
                       walk={walk}
+                      simulation={simulating === 'off' ? null : simulationShown}
                       onWalkEnd={() => setWalk(null)}
                       onWalkFull={() => setWalk(current => current && { ...current, full: !current.full })}
                       onWalkCeilings={() => changeView3d({ ...view3d, categories: { ...view3d.categories, ceilings: { ...view3d.categories.ceilings, visible: !view3d.categories.ceilings.visible } } })}
@@ -1721,6 +1734,19 @@ export function Studio({
                       <FullIcon />
                     </button>
                   )}
+                  {scene === '3d' && (
+                    <button
+                      type="button"
+                      className={simulating === 'off' ? '' : 'active'}
+                      aria-pressed={simulating !== 'off'}
+                      disabled={project.rooms.length === 0}
+                      title="Simulation: air moves the way it is planned to, people walk, and cars drive. A picture, not a calculation"
+                      onClick={() => setSimulating(now => (now === 'off' ? 'running' : 'off'))}
+                    >
+                      <PlayIcon />
+                      Simulate
+                    </button>
+                  )}
                   <button type="button" data-layers-toggle className={layersOpen ? 'active' : ''} aria-expanded={layersOpen} onClick={() => setLayersOpen(open => !open)}>
                     Layers ▾
                   </button>
@@ -1728,6 +1754,9 @@ export function Studio({
                     Fit
                   </button>
                 </div>
+                {simulating !== 'off' && scene === '3d' && (
+                  <SimulationBar paused={simulating === 'paused'} settings={simulation} onPause={paused => setSimulating(paused ? 'paused' : 'running')} onChange={changeSimulation} onClose={() => setSimulating('off')} />
+                )}
                 {layersOpen && <LayersMenu layers={layers} scene={scene} view3d={view3d} onChange={setLayers} onView3d={changeView3d} onClose={() => setLayersOpen(false)} />}
               <div className="options-strip" aria-label={`${stepLabel} options`}>
                 <div className="strip-scroll">
@@ -2649,6 +2678,50 @@ function FullIcon() {
     <svg width={22} height={22} viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
       <path d="M4 8V4h4M14 4h4v4M18 14v4h-4M8 18H4v-4" />
     </svg>
+  );
+}
+
+function PlayIcon({ paused = true }: { paused?: boolean }) {
+  return (
+    <svg width={22} height={22} viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
+      <path d={paused ? 'M7.5 5.2v11.6l9-5.8Z' : 'M8 5.5v11M14 5.5v11'} />
+    </svg>
+  );
+}
+
+const SIMULATION_PARTS: { id: 'air' | 'people' | 'vehicles' | 'seeInside'; label: string; title: string }[] = [
+  { id: 'air', label: 'Air', title: 'Planned airflow: in the ducts, across the rooms, and in and out of the building' },
+  { id: 'people', label: 'People', title: 'People walk and doors open for them. Passers-by and visitors are scenery: they are not in the loads' },
+  { id: 'vehicles', label: 'Vehicles', title: 'Cars drive along the roads of the site' },
+  { id: 'seeInside', label: 'See inside', title: 'Roofs and ceilings nearly clear, while looking from outside' },
+];
+
+/** On the canvas while a simulation runs: what moves, and how fast. */
+function SimulationBar({ paused, settings, onPause, onChange, onClose }: { paused: boolean; settings: SimulationSettings; onPause: (paused: boolean) => void; onChange: (settings: SimulationSettings) => void; onClose: () => void }) {
+  return (
+    <div className="canvas-float canvas-sim" role="toolbar" aria-label="Simulation">
+      <div className="sim-row">
+        <button type="button" className="icon-only" aria-label={paused ? 'Play' : 'Pause'} title={paused ? 'Play' : 'Pause'} onClick={() => onPause(!paused)}>
+          <PlayIcon paused={paused} />
+        </button>
+        <div className="seg" role="group" aria-label="Speed">
+          {SIMULATION_SPEEDS.map(speed => (
+            <button key={speed} type="button" className={settings.speed === speed ? 'active' : ''} aria-pressed={settings.speed === speed} onClick={() => onChange({ ...settings, speed })}>
+              {speed === 0.5 ? '½×' : `${speed}×`}
+            </button>
+          ))}
+        </div>
+        {SIMULATION_PARTS.map(part => (
+          <button key={part.id} type="button" className={settings[part.id] ? 'active' : ''} aria-pressed={settings[part.id]} title={part.title} onClick={() => onChange({ ...settings, [part.id]: !settings[part.id] })}>
+            {part.label}
+          </button>
+        ))}
+        <button type="button" className="icon-only" aria-label="Stop the simulation" title="Stop the simulation" onClick={onClose}>
+          ×
+        </button>
+      </div>
+      <p>Air follows the planned airflows and duct directions. A picture, not a calculation.</p>
+    </div>
   );
 }
 

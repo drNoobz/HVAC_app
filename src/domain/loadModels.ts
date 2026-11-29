@@ -1367,14 +1367,32 @@ const TOPS: UnitMaterial[] = ['air', 'linen', 'brick', 'slate', 'air', 'sand'];
 const TROUSERS: UnitMaterial[] = ['slate', 'denim', 'slate', 'sand', 'denim', 'slate'];
 
 /** A person 1.65 to 1.8 m tall, facing −y, their feet (or seat) over the origin. */
-function person(variant: number, pose: Pose, outfit: Outfit): UnitPart[] {
+/** A walk is drawn in this many steps, over two strides. */
+export const GAIT_FRAMES = 12;
+/** How far one round of them carries someone. */
+export const GAIT_STRIDE_M = 1.33;
+const THIGH_M = 0.4;
+const SHIN_M = 0.42;
+
+/** One leg part way through a walk: knee and ankle below and in front (−y) of the hip. */
+function gaitLeg(phase: number): { knee: [number, number]; ankle: [number, number] } {
+  const thigh = 0.06 + 0.42 * Math.sin(phase);
+  // The knee bends while the leg swings forward.
+  const shin = thigh - (0.12 + 0.85 * Math.max(0, Math.cos(phase)) ** 1.5);
+  const knee: [number, number] = [-Math.sin(thigh) * THIGH_M, -Math.cos(thigh) * THIGH_M];
+  return { knee, ankle: [knee[0] - Math.sin(shin) * SHIN_M, knee[1] - Math.cos(shin) * SHIN_M] };
+}
+
+function person(variant: number, pose: Pose, outfit: Outfit, gait: number | null = null): UnitPart[] {
   const skin = SKIN[variant % 3];
   const top: UnitMaterial = outfit === 'kitchen' ? 'linen' : outfit === 'heavy' ? 'food' : outfit === 'service' ? 'charcoal' : outfit === 'office' ? (variant % 2 ? 'linen' : 'slate') : TOPS[variant % 6];
   const legsM: UnitMaterial = outfit === 'kitchen' || outfit === 'service' || outfit === 'office' ? 'slate' : outfit === 'heavy' ? 'denim' : TROUSERS[variant % 6];
   const k = [1, 0.95, 1.03, 0.97, 1.02, 0.94][variant % 6];
   const seated = pose === 'sit' || pose === 'watch';
-  // Everything above the hips moves down together when seated.
-  const drop = seated ? -0.4 : 0;
+  const phase = gait == null ? 0 : (gait / GAIT_FRAMES) * Math.PI * 2;
+  const legAt = { 1: gaitLeg(phase), [-1]: gaitLeg(phase + Math.PI) } as Record<1 | -1, ReturnType<typeof gaitLeg>>;
+  // Everything above the hips moves down together when seated, and bobs in a walk: the lower foot is on the floor.
+  const drop = seated ? -0.4 : gait == null ? 0 : 0.085 - 0.9 - Math.min(legAt[1].ankle[1], legAt[-1].ankle[1]);
   const up = (x: number, y: number, z: number): V3 => [x, y, z + drop];
   const parts: UnitPart[] = [
     // Head, hair, neck.
@@ -1396,7 +1414,14 @@ function person(variant: number, pose: Pose, outfit: Outfit): UnitPart[] {
       { k: 'ball', m: skin, c: up(wrist[0], wrist[1] - 0.03, wrist[2] - (pose === 'stand' || pose === 'walk' ? 0.05 : 0)), r: 0.042, scale: [0.8, 1.1, pose === 'stand' || pose === 'walk' ? 1.3 : 0.8] },
     );
   };
-  if (pose === 'stand') {
+  if (gait != null) {
+    ([1, -1] as const).forEach(s => {
+      const swing = -0.42 * Math.sin(phase + (s > 0 ? 0 : Math.PI));
+      const elbow: V3 = [s * 0.235, -Math.sin(swing) * 0.26, 1.375 - Math.cos(swing) * 0.26];
+      const fore = swing + 0.3;
+      arm(s, elbow, [s * 0.225, elbow[1] - Math.sin(fore) * 0.23, elbow[2] - Math.cos(fore) * 0.23]);
+    });
+  } else if (pose === 'stand') {
     arm(1, [0.235, 0.02, 1.12], [0.225, -0.05, 0.9]);
     if (variant % 3 === 0) arm(-1, [-0.25, -0.02, 1.13], [-0.12, -0.23, 1.16]);
     else arm(-1, [-0.235, 0.02, 1.12], [-0.225, -0.05, 0.9]);
@@ -1421,7 +1446,12 @@ function person(variant: number, pose: Pose, outfit: Outfit): UnitPart[] {
       { k: 'ball', m: 'iron', c: [ankle[0], ankle[1] - 0.05, ankle[2] - 0.035], r: 0.05, scale: [0.95, 2.4, 0.95] },
     );
   };
-  if (seated) {
+  if (gait != null) {
+    ([1, -1] as const).forEach(s => {
+      const { knee, ankle } = legAt[s];
+      leg(s, [s * 0.09, knee[0], 0.9 + drop + knee[1]], [s * 0.09, ankle[0], 0.9 + drop + ankle[1]]);
+    });
+  } else if (seated) {
     leg(1, [0.1, -0.42, 0.5], [0.1, -0.4, 0.085]);
     leg(-1, [-0.1, -0.42, 0.5], [-0.1, -0.38, 0.085]);
   } else if (pose === 'walk') {
@@ -1454,6 +1484,11 @@ function person(variant: number, pose: Pose, outfit: Outfit): UnitPart[] {
 
 export function personModel(variant: number, pose: Pose, outfit: Outfit): UnitModel {
   return cached(`person|${variant % PEOPLE_VARIANTS}|${pose}|${outfit}`, () => person(variant, pose, outfit))!;
+}
+
+/** Someone part way through a walk: frame 0 up to `GAIT_FRAMES`. */
+export function walkingModel(variant: number, outfit: Outfit, frame: number): UnitModel {
+  return cached(`person|${variant % PEOPLE_VARIANTS}|walk|${outfit}|${frame}`, () => person(variant, 'walk', outfit, frame))!;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
