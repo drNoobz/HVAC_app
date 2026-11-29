@@ -44,7 +44,8 @@ export function loadView3D(): View3DSettings {
     if (!raw || typeof raw !== 'object') return base;
     const categories = { ...base.categories };
     for (const entry of SCENE_CATEGORIES) {
-      const saved = raw.categories?.[entry.id];
+      // Roofs used to be part of Ceilings.
+      const saved = raw.categories?.[entry.id] ?? (entry.id === 'roofs' ? raw.categories?.ceilings : undefined);
       if (!saved) continue;
       categories[entry.id] = {
         visible: saved.visible !== false,
@@ -79,7 +80,7 @@ export function categoryOpacity(settings: View3DSettings, category: SceneCategor
   if (settings.fadeByPhase) {
     const fade = stepFade(step)[entry.layer];
     // Ceilings sit between the eye and the ductwork, so when the spaces recede they recede twice as far.
-    opacity *= category === 'ceilings' && fade < 1 ? fade / 2 : fade;
+    opacity *= (category === 'ceilings' || category === 'roofs') && fade < 1 ? fade / 2 : fade;
   }
   if (settings.ghostSurfaces && SURFACE_CATEGORIES.includes(category)) opacity = Math.min(opacity, GHOST_OPACITY);
   return Math.max(0, Math.min(1, opacity));

@@ -56,7 +56,7 @@ type Point = { x: number; y: number };
 
 const SLAB_M = 0.05;
 /** Height of a floor's top above the room's base, and of a baseboard. */
-const FLOOR_TOP_M = 0.062;
+export const FLOOR_TOP_M = 0.062;
 const BASEBOARD_M = 0.1;
 const PARAPET_M = 0.22;
 const DRAWN_WALL_M = 0.15;
@@ -138,6 +138,11 @@ function ceilingFinish(assignment: SurfaceAssignment): { under: SurfaceFinish; t
   const first = names[0];
   const under: SurfaceFinish = first.startsWith('roof-') ? 'deck' : first.includes('acoustic') ? 'acoustic' : first.includes('walkin') ? 'coolerPanel' : first.includes('concrete') ? 'concrete' : 'gypsum';
   return { under, top };
+}
+
+/** Does a room have a ceiling hung below its structure? A bare roof or floor above, or a cold room's panels, is none. */
+export function hasHungCeiling(room: Room): boolean {
+  return ['acoustic', 'gypsum', 'plan'].includes(ceilingFinish(room.surfaces.ceiling).under);
 }
 
 /** A hole through every wall on its line. */
@@ -378,7 +383,7 @@ const SHADE = 0.15;
 const SHADE_WIDE_M = 0.55;
 const SHADE_CORNER_M = 0.4;
 
-function addRoomShell(pieces: ScenePiece[], project: Project, room: Room, holes: readonly Hole[]): void {
+function addRoomShell(pieces: ScenePiece[], project: Project, room: Room, holes: readonly Hole[], hung: number | undefined): void {
   const outline = outlineOf(room);
   const edges = roomEdges(project, room);
   if (!outline || edges.length === 0) return;
@@ -571,10 +576,17 @@ function addRoomShell(pieces: ScenePiece[], project: Project, room: Room, holes:
   pieces.push({ key: `${room.id}:floor`, category: 'floors', shape: 'shell', faces: floorFaces, sig: shellSig(floorFaces), tint: 0.55, ...surface, face: 'floor', pick: { kind: 'surface', roomId: room.id, face: 'floor' } });
   const top = clean(innerLoop);
   const ceilingPick: Selection = { kind: 'surface', roomId: room.id, face: 'ceiling' };
-  const ceilingFaces = [level(ceiling.top, top, z1, true), level(ceiling.under, top, z1 - SLAB_M, false), ...sides('plan', top, z1 - SLAB_M, z1)];
-  pieces.push({ key: `${room.id}:ceiling`, category: 'ceilings', shape: 'shell', faces: ceilingFaces, sig: shellSig(ceilingFaces), tint: 0.5, ...surface, face: 'ceiling', pick: ceilingPick });
+  // A ceiling is drawn apart from the roof over it, so either can be hidden. It is seen from below only.
+  const finished = hasHungCeiling(room);
+  const deck: SurfaceFinish = finished ? (ceiling.top === 'plan' ? 'plan' : ceiling.top === 'concrete' ? 'concrete' : 'deck') : ceiling.under;
+  const roofFaces = [level(ceiling.top, top, z1, true), level(deck, top, z1 - SLAB_M, false), ...sides('plan', top, z1 - SLAB_M, z1)];
+  pieces.push({ key: `${room.id}:roof`, category: 'roofs', shape: 'shell', faces: roofFaces, sig: shellSig(roofFaces), tint: 0.5, ...surface, face: 'ceiling', pick: ceilingPick });
+  if (finished) {
+    const ceilingFaces = [level(ceiling.under, top, hung ?? z1 - SLAB_M - 0.012, false)];
+    pieces.push({ key: `${room.id}:ceiling`, category: 'ceilings', shape: 'shell', faces: ceilingFaces, sig: shellSig(ceilingFaces), tint: 0.15, ...surface, face: 'ceiling', pick: ceilingPick });
+  }
   if (roofEdge.length > 0) {
-    pieces.push({ key: `${room.id}:roof-edge`, category: 'ceilings', shape: 'shell', faces: roofEdge, sig: shellSig(roofEdge), color: roofColor, roomId: room.id, face: 'ceiling', pick: ceilingPick });
+    pieces.push({ key: `${room.id}:roof-edge`, category: 'roofs', shape: 'shell', faces: roofEdge, sig: shellSig(roofEdge), color: roofColor, roomId: room.id, face: 'ceiling', pick: ceilingPick });
   }
 }
 
@@ -826,11 +838,54 @@ function addDrawnWalls(pieces: ScenePiece[], project: Project, holes: readonly H
   }
 }
 
-/** Walls, openings, floors, ceilings and roofs of the whole project, in their materials. */
-export function addBuilding(pieces: ScenePiece[], project: Project): void {
+/** Walls, openings, floors, ceilings and roofs of the whole project, in their materials. `hung`: ceiling heights by room. */
+export function addBuilding(pieces: ScenePiece[], project: Project, hung: ReadonlyMap<string, number>): void {
   const places = openingPlaces(project);
   const holes = holesOf(project, places);
-  for (const room of project.rooms) addRoomShell(pieces, project, room, holes);
+  for (const room of project.rooms) addRoomShell(pieces, project, room, holes, hung.get(room.id));
   addOpenings(pieces, project, places);
   addDrawnWalls(pieces, project, holes);
+}
+
+/** A solid stretch of wall, for walking in 3D: a box along a line, from offset `v0` to `v1` on the line's left. */
+export interface WalkWall {
+  ax: number;
+  ay: number;
+  dx: number;
+  dy: number;
+  u0: number;
+  u1: number;
+  v0: number;
+  v1: number;
+  z0: number;
+  z1: number;
+}
+
+/** An opening this near the floor, and this tall, can be walked through. */
+const WALK_STEP_M = 0.3;
+const WALK_HEADROOM_M = 1.5;
+
+/** What stops someone walking: the walls as drawn, with gaps where a door or a doorway opens. Windows stay shut. */
+export function walkWalls(project: Project): WalkWall[] {
+  const runs = project.wallRuns ?? [];
+  const doorsOnly = { ...project, wallRuns: runs.map(run => ({ ...run, openings: run.openings.filter(opening => opening.kind === 'door') })) };
+  const holes = holesOf(doorsOnly, openingPlaces(project).filter(place => place.opening.kind !== 'window'));
+  const solid = (line: { a: Point; dx: number; dy: number; length: number }, span: { u0: number; u1: number; v0: number; v1: number }, z0: number, z1: number): WalkWall[] => {
+    const gaps = holesOn(line, holes).filter(hole => hole.z0 <= z0 + WALK_STEP_M && hole.z1 >= z0 + WALK_HEADROOM_M);
+    return gaps
+      .reduce((rects, gap) => cut(rects, { ...gap, z0: 0, z1: 1 }), [{ u0: span.u0, u1: span.u1, z0: 0, z1: 1 }])
+      .map(rect => ({ ax: line.a.x, ay: line.a.y, dx: line.dx, dy: line.dy, u0: rect.u0, u1: rect.u1, v0: span.v0, v1: span.v1, z0, z1 }));
+  };
+  return [
+    ...project.rooms.flatMap(room =>
+      roomEdges(project, room).flatMap(edge =>
+        edge.stretches.flatMap(stretch => solid(edge, { u0: stretch.start, u1: stretch.end, v0: 0, v1: stretch.thickness }, room.zM, room.zM + room.heightM)),
+      ),
+    ),
+    ...runs.flatMap(run => {
+      const geom = runGeom(run);
+      if (geom.length < 0.05) return [];
+      return solid({ a: { x: geom.x0, y: geom.y0 }, dx: geom.dx, dy: geom.dy, length: geom.length }, { u0: 0, u1: geom.length, v0: -DRAWN_WALL_M / 2, v1: DRAWN_WALL_M / 2 }, 0, DRAWN_WALL_HEIGHT_M);
+    }),
+  ];
 }

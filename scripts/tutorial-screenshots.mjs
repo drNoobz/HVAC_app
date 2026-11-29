@@ -526,12 +526,26 @@ async function main() {
       t.mark([t.btn('Layers ▾'), { el: [t.layersRow('Fade by phase'), t.layersRow('Ghost surfaces'), t.layersRow('Realistic materials'), t.layersRow('Shadows')], badge: 'l' }, { el: document.querySelector('.vg-grid'), pad: 2, badge: 'l' }])
     );
 
-    // 18. Schedule and export
     await run(async t => {
       t.layersRow('Ghost surfaces').querySelector('input').click();
       await t.sleep(200);
       t.btn('Layers ▾').click();
       await t.sleep(200);
+    });
+
+    // 17c. Walking inside
+    await run(async t => {
+      t.btn('Walk').click();
+      await t.sleep(3000);
+    });
+    await shot('17c-walk', t => t.mark([document.querySelector('.walk-keys'), document.querySelector('.walk-map'), document.querySelector('.walk-room')]));
+    await run(async t => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+      await t.sleep(1500);
+    });
+
+    // 18. Schedule and export
+    await run(async t => {
       t.btn('Plan').click();
       await t.sleep(300);
       t.btn('Schedule').click();

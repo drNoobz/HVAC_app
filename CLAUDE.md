@@ -47,6 +47,7 @@ Run with `npm run dev` (port 3100).
 | 3D look of units (parts and materials; merged geometry) | `src/domain/unitModels.ts`, `src/components/unitGeometry.ts` |
 | 3D look of loads (appliances, people, furniture, lights) and where they stand | `src/domain/loadModels.ts`, `src/domain/loadScene.ts` |
 | 3D building look: walls, openings, floors, roofs from their constructions; material patterns | `src/domain/buildingScene.ts`, `src/components/surfaceTextures.ts`, `src/components/shellGeometry.ts` |
+| Walking in 3D: walls and doors, start points; camera, keys, map | `src/domain/walk.ts`, `src/components/WalkRig.tsx` |
 | 3D view (React Three Fiber), its scene list and Visibility and graphics | `src/components/Viewport.tsx`, `src/domain/scene3d.ts`, `src/domain/view3d.ts` |
 
 ## Guides

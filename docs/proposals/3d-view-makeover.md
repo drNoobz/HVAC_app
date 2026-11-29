@@ -260,3 +260,8 @@ patterns in `src/components/surfaceTextures.ts`), with parapets, mitred corners,
 painted corner shading. Shading is geometry with fading alpha rather than a screen-space pass, so it costs almost
 nothing. **Realistic materials** in Visibility and graphics turns it off. Measured on the full-service template: about
 44 frames a second against 48 flat in Check, 33 against 38 in Spaces, nothing drawn while idle (one noisy machine).
+
+## Walking as built (2026-11-29)
+
+**Walk** puts the camera at eye height (1.6 m): WASD, captured mouse, Esc to leave. Walls and windows stop you, doors do
+not. How it works is in [plan-view-conventions.md](../agents/plan-view-conventions.md), "Walking in 3D".

@@ -198,6 +198,10 @@ const FIXTURE: Record<Fixture, { pitch: number; hx: number; hy: number }> = {
   disc: { pitch: 1.8, hx: 0.2, hy: 0.2 },
 };
 
+/** A pendant's length, and how high its lower edge hangs over the floor at least. */
+const PENDANT_DROP_M = 0.83;
+const PENDANT_CLEAR_M = 2;
+
 /** Fixtures on an even grid over the room, each moved aside a little when a diffuser, hood or duct is in its way. */
 function lightSpots(fixture: Fixture, loop: Spot[], blocks: readonly Block[], anchor: Spot): Spot[] {
   const { pitch, hx, hy } = FIXTURE[fixture];
@@ -226,7 +230,7 @@ function lightSpots(fixture: Fixture, loop: Spot[], blocks: readonly Block[], an
   return found.sort((a, b) => Math.hypot(a.x - anchor.x, a.y - anchor.y) - Math.hypot(b.x - anchor.x, b.y - anchor.y));
 }
 
-export function addLoads(pieces: ScenePiece[], labels: SceneLabel[], project: Project, slabM: number): void {
+export function addLoads(pieces: ScenePiece[], labels: SceneLabel[], project: Project, slabM: number, hung: ReadonlyMap<string, number>): void {
   const loads = project.loads ?? [];
   if (loads.length === 0) return;
   const rooms = new Map(project.rooms.map(room => [room.id, room]));
@@ -351,7 +355,10 @@ export function addLoads(pieces: ScenePiece[], labels: SceneLabel[], project: Pr
       flush();
     } else if (product && room && loop && product.category === 'lighting') {
       const fixture = fixtureFor(item.loadId);
-      const top = room.zM + room.heightM - slabM - 0.02;
+      const ceilingZ = hung.get(room.id);
+      // In a hung ceiling troffers are recessed, and pendants keep clear of people's heads.
+      const top =
+        ceilingZ == null ? room.zM + room.heightM - slabM - 0.02 : fixture === 'troffer' ? ceilingZ + 0.056 : fixture === 'pendant' ? Math.max(ceilingZ, base + PENDANT_CLEAR_M + PENDANT_DROP_M) : ceilingZ;
       const spots = lightSpots(fixture, loop, ceiling, { x: item.xM, y: item.yM });
       draw(fixtureModel(fixture), spots.map(spot => ({ at: [spot.x, spot.y, top] as Vec3, yaw: 0 })), { noShadow: true });
       spots.forEach(spot => ceiling.push({ ...spot, hx: FIXTURE[fixture].hx, hy: FIXTURE[fixture].hy }));

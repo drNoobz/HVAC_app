@@ -343,6 +343,28 @@ export const SIMPLE_OFFICE: Tutorial = {
       ],
     },
     {
+      id: 'walk',
+      title: 'Walk inside',
+      image: '17c-walk.webp',
+      alt: 'Walking inside the office in the 3D view',
+      callouts: [
+        'In 3D, click **Walk** at the top of the canvas. Press **W A S D** to walk and move the mouse to look around; the cursor is hidden while you walk. Hold **Shift** to go faster. Press **Esc** to leave and go back to the view you had.',
+        'The map shows where you are and which way you face.',
+        'The name of the space you are in.',
+      ],
+      after: [
+        {
+          kind: 'list',
+          items: [
+            'The walk starts in the space you selected, or at the way in when nothing is selected. Or right-click a space, on the plan or in the tree, and choose **Walk in here**.',
+            'Walls and windows stop you; doors and openings let you through, outside too. People, furniture and equipment do not stop you. A space with no door can only be entered with **Walk in here**.',
+            'The arrow keys work too: up and down walk, left and right turn.',
+            'Ceilings hide the ducts above them, as they would. To see through them, switch on **Ghost surfaces** before you start.',
+          ],
+        },
+      ],
+    },
+    {
       id: 'share',
       title: 'Share the results',
       image: '18-export.webp',

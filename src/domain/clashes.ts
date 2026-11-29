@@ -97,7 +97,7 @@ export function findClashes(project: Project, scene: Scene3D): DuctClash[] {
 
   const segments: Segment[] = [];
   for (const piece of scene.pieces) {
-    if (piece.pick?.kind !== 'duct' || !runs.has(piece.pick.id)) continue;
+    if (piece.lookOnly || piece.pick?.kind !== 'duct' || !runs.has(piece.pick.id)) continue;
     if (piece.shape === 'tube') segments.push({ runId: piece.pick.id, a: piece.from, b: piece.to, r: piece.radius });
     else if (piece.shape === 'beam') segments.push({ runId: piece.pick.id, a: piece.from, b: piece.to, r: Math.max(piece.width, piece.height) / 2 });
   }

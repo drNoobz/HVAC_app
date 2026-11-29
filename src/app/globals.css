@@ -786,6 +786,33 @@ h3 { font-size: 13px; margin: 16px 0 8px; letter-spacing: 0.02em; }
 .viewport-north { position: absolute; left: 10px; bottom: 56px; width: 64px; height: 64px; pointer-events: none; }
 .viewport-north svg { display: block; width: 64px; height: 64px; }
 .viewport-canvas[data-tool="draw"] { cursor: crosshair; }
+/* Walking in 3D: no cursor, no tools in the way. */
+.viewport-canvas[data-walking], .viewport-canvas[data-walking] * { cursor: none; }
+.stage-canvas.is-walking .canvas-float { visibility: hidden; }
+/* Full view: the walk fills the window, and the whole screen where the browser allows it. */
+.stage-canvas.is-full { position: fixed; inset: 0; z-index: 200; background: var(--bg); }
+.stage-canvas.is-full .options-strip { display: none; }
+.stage-canvas.is-full .walk-map, .stage-canvas.is-full .walk-keys { bottom: 16px; }
+.canvas-float button.icon-only { padding: 3px 6px; }
+.walk-hud { position: absolute; inset: 0; pointer-events: none; }
+.walk-room, .walk-keys, .walk-map {
+  position: absolute;
+  background: var(--float-bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: var(--shadow-float);
+  color: var(--ink);
+}
+.walk-room { top: 12px; left: 50%; transform: translateX(-50%); padding: 5px 14px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.walk-keys { bottom: 56px; left: 50%; transform: translateX(-50%); display: flex; gap: 14px; padding: 6px 12px; font-size: 11.5px; color: var(--ink-2); white-space: nowrap; }
+.walk-keys span { display: inline-flex; align-items: center; gap: 3px; }
+.walk-keys kbd { min-width: 18px; padding: 1px 5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: var(--surface); font: inherit; font-size: 10.5px; font-weight: 600; text-align: center; color: var(--ink); }
+.walk-keys span kbd:last-of-type { margin-right: 3px; }
+.walk-map { left: 12px; bottom: 56px; padding: 4px; }
+.walk-map svg { display: block; }
+@container (max-width: 1120px) {
+  .stage-canvas .walk-hud .walk-keys { bottom: auto; top: 48px; }
+}
 .viewport-canvas[data-drop="catalog"] { box-shadow: inset 0 0 0 2px var(--teal); cursor: copy; }
 
 .inspector p { margin: 0; }

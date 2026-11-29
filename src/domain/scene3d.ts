@@ -7,7 +7,7 @@
  */
 import { isUnit, placedPorts, unitSections } from './airUnits';
 import { outdoorOpening, OUTSIDE_IN_COLOR, OUTSIDE_OUT_COLOR, terminalAirColor } from './airColors';
-import { addBuilding, type ShellFace } from './buildingScene';
+import { addBuilding, hasHungCeiling, type ShellFace } from './buildingScene';
 import { equipmentSizeM, getProduct } from './catalog';
 import { SERVICE_COLOR } from './ductCatalog';
 import { doorArc, doorHinge, doorSwingSide } from './doorSwing';
@@ -19,18 +19,19 @@ import { equipmentTag } from './tags';
 import { unitModel, type UnitModel } from './unitModels';
 import { fade, ink } from './theme';
 import { LABEL_PRIORITY } from './viewRules';
-import { outlineCentroid, polygonArea, runGeom, solidSpans, WALL_THICK_M } from './wallDraw';
+import { outlineCentroid, pointInOutline, polygonArea, roomLoop, runGeom, solidSpans, WALL_THICK_M } from './wallDraw';
 import { edgePortions, facePortions, INTERFACE_COLOR, interfaceConstructionColor, MARK_COLOR, portionFill, portionInterfaceKey, roomFill } from './walls';
 
 export type Vec3 = [number, number, number];
 
-export type SceneCategory = 'walls' | 'floors' | 'ceilings' | 'openings' | 'equipment' | 'terminals' | 'ducts' | 'loads';
+export type SceneCategory = 'walls' | 'floors' | 'ceilings' | 'roofs' | 'openings' | 'equipment' | 'terminals' | 'ducts' | 'loads';
 
 /** Which Layers row shows a category, and which phase-fade value applies to it (`stepFade` keys). */
 export const SCENE_CATEGORIES: { id: SceneCategory; label: string; layer: 'spaces' | 'loads' | 'equipment' | 'ducts' }[] = [
   { id: 'walls', label: 'Walls', layer: 'spaces' },
   { id: 'floors', label: 'Floors', layer: 'spaces' },
-  { id: 'ceilings', label: 'Ceilings and roofs', layer: 'spaces' },
+  { id: 'ceilings', label: 'Ceilings', layer: 'spaces' },
+  { id: 'roofs', label: 'Roofs', layer: 'spaces' },
   { id: 'openings', label: 'Doors and windows', layer: 'spaces' },
   { id: 'equipment', label: 'Equipment', layer: 'equipment' },
   { id: 'terminals', label: 'Air terminals', layer: 'equipment' },
@@ -39,7 +40,7 @@ export const SCENE_CATEGORIES: { id: SceneCategory; label: string; layer: 'space
 ];
 
 /** Building surfaces: the categories that ghost surfaces make see-through. */
-export const SURFACE_CATEGORIES: readonly SceneCategory[] = ['walls', 'floors', 'ceilings', 'openings'];
+export const SURFACE_CATEGORIES: readonly SceneCategory[] = ['walls', 'floors', 'ceilings', 'roofs', 'openings'];
 
 interface PieceBase {
   key: string;
@@ -63,6 +64,8 @@ interface PieceBase {
   edges?: boolean;
   /** Painted marks (flow chevrons): flat colour, no lighting or shadow. */
   unlit?: boolean;
+  /** Only drawn, where the 3D view sets an item lower than it is mounted: the clash check ignores it. */
+  lookOnly?: boolean;
   /** Casts no sun shadow (light fixtures). */
   noShadow?: boolean;
 }
@@ -178,7 +181,7 @@ function surfaceColor(own: string | null, kind: 'interface' | 'outside', constru
 }
 
 /** A room's surfaces and openings as plain coloured boxes (Realistic materials off). */
-function addRoom(pieces: ScenePiece[], project: Project, room: Room): void {
+function addRoom(pieces: ScenePiece[], project: Project, room: Room, hung: number | undefined): void {
   const rooms = project.rooms;
   if (room.heightM <= 0) return;
   const outline = room.outline && room.outline.length >= 3 ? room.outline : room.lengthM > 0 && room.widthM > 0 ? rectOutline(room) : null;
@@ -188,7 +191,8 @@ function addRoom(pieces: ScenePiece[], project: Project, room: Room): void {
   // Rectangular rooms' slabs stop inside their walls, so floor and wall faces never fight for the same pixels.
   const slab = room.outline && room.outline.length >= 3 ? outline : insetRect(room, SHELL_M + 0.015);
   pieces.push({ key: `${room.id}:floor`, category: 'floors', shape: 'slab', outline: slab, z: room.zM + 0.012, depth: SLAB_M, color: fill, ...surface, face: 'floor', pick: { kind: 'surface', roomId: room.id, face: 'floor' } });
-  pieces.push({ key: `${room.id}:ceiling`, category: 'ceilings', shape: 'slab', outline: slab, z: room.zM + room.heightM - SLAB_M, depth: SLAB_M, color: fill, ...surface, face: 'ceiling', pick: { kind: 'surface', roomId: room.id, face: 'ceiling' } });
+  if (hung != null) pieces.push({ key: `${room.id}:ceiling`, category: 'ceilings', shape: 'slab', outline: slab, z: hung, depth: 0.02, color: fill, ...surface, face: 'ceiling', pick: { kind: 'surface', roomId: room.id, face: 'ceiling' } });
+  pieces.push({ key: `${room.id}:roof`, category: 'roofs', shape: 'slab', outline: slab, z: room.zM + room.heightM - SLAB_M, depth: SLAB_M, color: fill, ...surface, face: 'ceiling', pick: { kind: 'surface', roomId: room.id, face: 'ceiling' } });
 
   if (room.outline && room.outline.length >= 3) {
     const loop = room.outline;
@@ -414,6 +418,68 @@ function ductReach(run: { shape: string; widthM: number; heightM?: number | null
   return Math.max(run.widthM, ductDepth(run)) / 2;
 }
 
+/** A hung ceiling is never lower than this over the floor, nor than the door heads. */
+const LOWEST_CEILING_M = 2.3;
+/** Where a kitchen hood's lower edge hangs over the floor: within 4 ft of the cooking surface, over people's heads. */
+const HOOD_LIP_M = 2.03;
+/** A face plate stands this far below the ceiling it is set in. */
+const FACE_M = 0.012;
+/** Ceiling items that go above a hung ceiling. Terminals and bathroom fans are set in it; hoods and wall units hang below. */
+const CONCEALED: readonly string[] = ['exhaust-fan', 'air-path', 'air-handling', 'system-equipment'];
+
+/**
+ * How high each hung ceiling is drawn (its underside): just under the ducts, so they run hidden above it, with the
+ * diffusers set in it. The project stores one height per room, to the structure; this is a look, and only the 3D view
+ * has it. Rooms open to the structure have none, nor do rooms with nothing up there to hide.
+ */
+function hungCeilings(project: Project, hangs: Map<string, Hang>): Map<string, number> {
+  const rooms = new Map(project.rooms.map(room => [room.id, room]));
+  const loops = project.rooms.filter(room => room.heightM > 0 && hasHungCeiling(room)).map(room => ({ room, loop: roomLoop(room) }));
+  const lowest = new Map<string, number>();
+  const hide = (x: number, y: number, z: number) => {
+    for (const { room, loop } of loops) {
+      if (z < room.zM + 1.8 || z > room.zM + room.heightM || z >= (lowest.get(room.id) ?? Infinity) || !pointInOutline(loop, x, y)) continue;
+      lowest.set(room.id, z);
+    }
+  };
+  for (const run of project.ducts ?? []) {
+    if (ductViewOf(run) !== 'plan') continue;
+    for (let index = 1; index < run.points.length; index += 1) {
+      const a = run.points[index - 1];
+      const b = run.points[index];
+      const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 0.25));
+      for (let step = 0; step <= steps; step += 1) hide(a.x + ((b.x - a.x) * step) / steps, a.y + ((b.y - a.y) * step) / steps, run.zM - ductDepth(run) / 2 - 0.03);
+    }
+  }
+  for (const item of project.equipment) {
+    const product = getProduct(item.catalogId);
+    if (product?.mount !== 'ceiling') continue;
+    const hang = hangs.get(item.id);
+    if (hang || CONCEALED.includes(product.category)) hide(item.xM, item.yM, drawnBottom(rooms, item, hang) + (hang ? FACE_M : -0.03));
+  }
+  const found = new Map<string, number>();
+  lowest.forEach((z, id) => {
+    const room = rooms.get(id)!;
+    const heads = room.openings.filter(opening => opening.kind !== 'window').map(opening => opening.sillM + opening.heightM + 0.05);
+    const least = room.zM + Math.max(LOWEST_CEILING_M, ...heads);
+    found.set(id, Math.min(room.zM + room.heightM - 0.1, Math.max(least, z)));
+  });
+  return found;
+}
+
+/** Where an item is drawn: as `drawnBottom`, but set in a hung ceiling, under it, or a hood at its working height. */
+function shownBottom(rooms: Map<string, Room>, item: Project['equipment'][number], hang: Hang | undefined, hung: ReadonlyMap<string, number>): number {
+  const bottom = drawnBottom(rooms, item, hang);
+  const product = getProduct(item.catalogId);
+  const room = item.roomId ? rooms.get(item.roomId) : undefined;
+  if (!product || product.mount !== 'ceiling' || !room) return bottom;
+  if (product.category === 'kitchen-hood') return Math.min(bottom, room.zM + HOOD_LIP_M);
+  const ceiling = hung.get(room.id);
+  if (ceiling == null || outdoorOpening(item.catalogId) || CONCEALED.includes(product.category)) return bottom;
+  if (product.category === 'air-terminal' || product.category === 'bathroom-exhaust') return ceiling - FACE_M;
+  return Math.min(bottom, ceiling - equipmentSizeM(product).heightM - 0.08);
+}
+
 function hangingTerminals(project: Project): Map<string, Hang> {
   const items = new Map(project.equipment.map(item => [item.id, item]));
   const hangs = new Map<string, Hang>();
@@ -439,7 +505,7 @@ function hangingTerminals(project: Project): Map<string, Hang> {
   return hangs;
 }
 
-function addEquipment(pieces: ScenePiece[], labels: SceneLabel[], solids: SolidBox[], project: Project, hangs: Map<string, Hang>): void {
+function addEquipment(pieces: ScenePiece[], labels: SceneLabel[], solids: SolidBox[], project: Project, hangs: Map<string, Hang>, hung: ReadonlyMap<string, number>): void {
   const ducted = new Set<string>();
   // Each ducted connection of a rooftop item: where its riser enters the underside, and the duct's reach.
   const entries = new Map<string, { at: { x: number; y: number }; reach: number }>();
@@ -460,7 +526,9 @@ function addEquipment(pieces: ScenePiece[], labels: SceneLabel[], solids: SolidB
     const size = equipmentSizeM(product);
     // Ceiling items hang just under the ceiling slab; rooftop items sit just on the roof.
     const hang = hangs.get(item.id);
-    const bottom = drawnBottom(rooms, item, hang);
+    // The clash check keeps the plain box where the item is mounted; the drawing may set it in a hung ceiling.
+    const mounted = drawnBottom(rooms, item, hang);
+    const bottom = shownBottom(rooms, item, hang, hung);
     const airColor = terminalAirColor(item.catalogId);
     const terminal = product?.category === 'air-terminal';
     const color = airColor ?? (size.stated ? MARK_COLOR.equipment : MARK_COLOR.unsized);
@@ -472,22 +540,25 @@ function addEquipment(pieces: ScenePiece[], labels: SceneLabel[], solids: SolidB
     const model = unitModel(item);
     if (model) {
       pieces.push({ ...base, key: `eq:${item.id}`, shape: 'model', at: [item.xM, item.yM, bottom], model });
-      solid([item.xM, item.yM, bottom + size.heightM / 2], [size.lengthM, size.widthM, size.heightM]);
+      solid([item.xM, item.yM, mounted + size.heightM / 2], [size.lengthM, size.widthM, size.heightM]);
     } else if (terminal && product?.mount === 'ceiling') {
       // A ceiling diffuser or grille: a face plate with a plenum box above it, and a darker core on its face.
       const plate = Math.min(0.04, size.heightM * 0.3);
       pieces.push({ ...base, key: `eq:${item.id}`, shape: 'box', center: [item.xM, item.yM, bottom + plate / 2], size: [size.lengthM, size.widthM, plate], edges: true });
       pieces.push({ ...base, key: `eq:${item.id}:body`, shape: 'box', center: [item.xM, item.yM, bottom + plate + (size.heightM - plate) / 2], size: [size.lengthM * 0.76, size.widthM * 0.76, size.heightM - plate], edges: true });
       pieces.push({ ...base, key: `eq:${item.id}:core`, shape: 'box', center: [item.xM, item.yM, bottom - 0.003], size: [size.lengthM * 0.56, size.widthM * 0.56, 0.006], color: fade(color, 0.45), unlit: true });
-      solid([item.xM, item.yM, bottom + plate / 2], [size.lengthM, size.widthM, plate]);
-      solid([item.xM, item.yM, bottom + plate + (size.heightM - plate) / 2], [size.lengthM * 0.76, size.widthM * 0.76, size.heightM - plate]);
+      solid([item.xM, item.yM, mounted + plate / 2], [size.lengthM, size.widthM, plate]);
+      solid([item.xM, item.yM, mounted + plate + (size.heightM - plate) / 2], [size.lengthM * 0.76, size.widthM * 0.76, size.heightM - plate]);
     } else {
       pieces.push({ ...base, key: `eq:${item.id}`, shape: 'box', center: [item.xM, item.yM, bottom + size.heightM / 2], size: [size.lengthM, size.widthM, size.heightM], edges: true });
-      solid([item.xM, item.yM, bottom + size.heightM / 2], [size.lengthM, size.widthM, size.heightM]);
+      solid([item.xM, item.yM, mounted + size.heightM / 2], [size.lengthM, size.widthM, size.heightM]);
     }
     if (hang) {
       // The neck: from the top of the terminal up into the duct, part of the duct run.
-      pieces.push({ key: `eq:${item.id}:neck`, category: 'ducts', shape: 'tube', from: [item.xM, item.yM, top - 0.01], to: [item.xM, item.yM, hang.z], radius: hang.neckRadius, color: hang.color, systemId: hang.systemId, pick: { kind: 'duct', id: hang.runId } });
+      const neck = { category: 'ducts' as const, shape: 'tube' as const, radius: hang.neckRadius, color: hang.color, systemId: hang.systemId, pick: { kind: 'duct' as const, id: hang.runId } };
+      const neckEnd = mounted + size.heightM - 0.01;
+      pieces.push({ ...neck, key: `eq:${item.id}:neck`, from: [item.xM, item.yM, neckEnd], to: [item.xM, item.yM, hang.z] });
+      if (neckEnd - top > 0.005) pieces.push({ ...neck, key: `eq:${item.id}:neck2`, from: [item.xM, item.yM, top - 0.01], to: [item.xM, item.yM, neckEnd], lookOnly: true });
     }
     // The tag, as on the plan and in the Systems tree; the model shows as detail.
     const name = equipmentTag(item);
@@ -527,7 +598,7 @@ function addEquipment(pieces: ScenePiece[], labels: SceneLabel[], solids: SolidB
           systemId: item.systemId,
           pick,
         });
-        solid([at.x, at.y, stubZ], [side, side, stubH]);
+        solid([at.x, at.y, stubZ + mounted - bottom], [side, side, stubH]);
       }
     }
 
@@ -572,7 +643,7 @@ function addEquipment(pieces: ScenePiece[], labels: SceneLabel[], solids: SolidB
   }
 }
 
-function addDucts(pieces: ScenePiece[], labels: SceneLabel[], project: Project, services: Set<DuctService>, hangs: Map<string, Hang>): void {
+function addDucts(pieces: ScenePiece[], labels: SceneLabel[], project: Project, services: Set<DuctService>, hangs: Map<string, Hang>, hung: ReadonlyMap<string, number>): void {
   const flows = ductFlows(project).runs;
   const nodes = new Map((project.ductNodes ?? []).map(node => [node.id, node]));
   const runs = (project.ducts ?? []).filter(run => ductViewOf(run) === 'plan' && run.points.length >= 2);
@@ -597,9 +668,10 @@ function addDucts(pieces: ScenePiece[], labels: SceneLabel[], project: Project, 
     const z = run.zM;
     const pick: Selection = { kind: 'duct', id: run.id };
     const base = { category: 'ducts' as const, color, systemId: run.systemId, pick };
-    const segment = (key: string, from: Vec3, to: Vec3) => {
+    const segment = (key: string, from: Vec3, to: Vec3, lookOnly = false) => {
       if (Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]) < 0.01) return;
-      pieces.push(round ? { ...base, key, shape: 'tube', from, to, radius: run.widthM / 2 } : { ...base, key, shape: 'beam', from, to, width: run.widthM, height: depth, edges: true });
+      const drawn = { ...base, ...(lookOnly ? { lookOnly } : {}), key, from, to };
+      pieces.push(round ? { ...drawn, shape: 'tube', radius: run.widthM / 2 } : { ...drawn, shape: 'beam', width: run.widthM, height: depth, edges: true });
     };
     const joint = (key: string, at: Vec3) => {
       if (round) pieces.push({ ...base, key, shape: 'ball', at, radius: run.widthM / 2 });
@@ -633,6 +705,15 @@ function addDucts(pieces: ScenePiece[], labels: SceneLabel[], project: Project, 
           segment(`duct:${run.id}:${which}:riser`, [entry.x, entry.y, z], [entry.x, entry.y, top]);
         }
         return;
+      }
+      // A hood hangs at its working height: its duct carries on down to the top of it.
+      if (item && getProduct(item.catalogId)?.category === 'kitchen-hood') {
+        const top = shownBottom(rooms, item, undefined, hung) + equipmentSizeM(getProduct(item.catalogId)).heightM;
+        if (z - top > 0.03) {
+          joint(`duct:${run.id}:${which}:elbow`, [point.x, point.y, z]);
+          segment(`duct:${run.id}:${which}:riser`, [point.x, point.y, z], [point.x, point.y, top - 0.02], true);
+          return;
+        }
       }
       const node = end.nodeId ? jointAt.get(end.nodeId) : undefined;
       const rise = node ? node.at[2] - z : endRise(project, run, which);
@@ -707,16 +788,17 @@ export function buildScene(project: Project, { realistic = false }: { realistic?
   const labels: SceneLabel[] = [];
   const solids: SolidBox[] = [];
   const services = new Set<DuctService>();
-  if (realistic) addBuilding(pieces, project);
+  const hangs = hangingTerminals(project);
+  const hung = hungCeilings(project, hangs);
+  if (realistic) addBuilding(pieces, project, hung);
   else {
-    for (const room of project.rooms) addRoom(pieces, project, room);
+    for (const room of project.rooms) addRoom(pieces, project, room, hung.get(room.id));
     addDrawnWalls(pieces, project);
   }
   for (const room of project.rooms) addRoomLabel(labels, project, room);
-  const hangs = hangingTerminals(project);
-  addEquipment(pieces, labels, solids, project, hangs);
-  addDucts(pieces, labels, project, services, hangs);
-  addLoads(pieces, labels, project, SLAB_M);
+  addEquipment(pieces, labels, solids, project, hangs, hung);
+  addDucts(pieces, labels, project, services, hangs, hung);
+  addLoads(pieces, labels, project, SLAB_M, hung);
   const min: Vec3 = [Infinity, Infinity, Infinity];
   const max: Vec3 = [-Infinity, -Infinity, -Infinity];
   for (const room of project.rooms) {

@@ -78,7 +78,9 @@ import { SchedulePanel } from './SchedulePanel';
 import { SettingsButton } from './Settings';
 import { ink, wash } from '@/domain/theme';
 import { SCENE_CATEGORIES } from '@/domain/scene3d';
+import { selectionRoomId } from '@/domain/walk';
 import { defaultView3D, loadView3D, saveView3D, type View3DSettings } from '@/domain/view3d';
+import type { WalkRequest } from './Viewport';
 
 const Viewport = dynamic(() => import('./Viewport'), {
   ssr: false,
@@ -219,6 +221,8 @@ export function Studio({
   const [wallTypeId, setWallTypeId] = useState<string | null>(null);
   const [scene, setScene] = useState<'plan' | '3d'>('plan');
   const [cameraPose, setCameraPose] = useState<'orbit' | 'top'>('top');
+  /** A walk through the building in 3D, starting in this room; Esc ends it. */
+  const [walk, setWalk] = useState<WalkRequest | null>(null);
   useEffect(() => setView3d(loadView3D()), []);
   const changeView3d = (next: View3DSettings) => {
     setView3d(next);
@@ -349,6 +353,9 @@ export function Studio({
     if (wallTypeId && paintWall(next, wallTypeId)) return;
     select(next);
   };
+  useEffect(() => {
+    if (scene !== '3d' || view !== 'model') setWalk(null);
+  }, [scene, view]);
   const validation = useMemo(() => validateModel(projectToBuildingModel(project)), [project]);
   /** Duct clashes in the 3D model: listed in Check and marked in the Plan and 3D views. */
   const clashes = useMemo(() => projectClashes(project), [project]);
@@ -483,6 +490,15 @@ export function Studio({
     edit(updateRoom(project, room.id, { openings: next.openings }));
     setSelection({ kind: 'opening', roomId: room.id, id: created.id });
   };
+  const startWalk = (roomId: string | null, full = false) => {
+    setView('model');
+    setTool({ kind: 'select' });
+    setWallTypeId(null);
+    setLayersOpen(false);
+    setCameraPose('orbit');
+    setScene('3d');
+    setWalk({ roomId, full });
+  };
   const renameSelection = (next: Selection) => {
     setSelection(next);
     setNameFocus(token => token + 1);
@@ -497,6 +513,7 @@ export function Studio({
     if (next.kind === 'room') {
       return [
         { id: 'rename', label: 'Rename', run: () => renameSelection(next) },
+        { id: 'walk', label: 'Walk in here', detail: 'In 3D, with W A S D and the mouse', run: () => startWalk(next.id) },
         { id: 'delete', label: 'Delete', danger: true, run: () => { edit(removeRoom(project, next.id)); setSelection({ kind: 'project' }); } },
       ];
     }
@@ -1379,7 +1396,7 @@ export function Studio({
         <section className="stage">
           {view === 'model' && (
             <>
-              <div className="stage-canvas">
+              <div className={`stage-canvas${walk ? ' is-walking' : ''}${walk?.full ? ' is-full' : ''}`}>
                 {scene === 'plan' ? (
                   <PlanView
                     project={project}
@@ -1512,6 +1529,10 @@ export function Studio({
                       onPlace={placeEquipment}
                       onPlaceLoad={placeLoad}
                       onContextMenu={openMenu}
+                      walk={walk}
+                      onWalkEnd={() => setWalk(null)}
+                      onWalkFull={() => setWalk(current => current && { ...current, full: !current.full })}
+                      onWalkCeilings={() => changeView3d({ ...view3d, categories: { ...view3d.categories, ceilings: { ...view3d.categories.ceilings, visible: !view3d.categories.ceilings.visible } } })}
                     />
                   </div>
                 )}
@@ -1566,6 +1587,17 @@ export function Studio({
                       3D
                     </button>
                   </div>
+                  {scene === '3d' && (
+                    <button type="button" disabled={project.rooms.length === 0} title="Walk through the building: W A S D to walk, the mouse to look around, Esc to exit" onClick={() => startWalk(selectionRoomId(project, selection))}>
+                      <WalkIcon />
+                      Walk
+                    </button>
+                  )}
+                  {scene === '3d' && (
+                    <button type="button" className="icon-only" disabled={project.rooms.length === 0} aria-label="Walk in full view" title="Walk in full view: the walk fills the screen. F switches while walking" onClick={() => startWalk(selectionRoomId(project, selection), true)}>
+                      <FullIcon />
+                    </button>
+                  )}
                   <button type="button" data-layers-toggle className={layersOpen ? 'active' : ''} aria-expanded={layersOpen} onClick={() => setLayersOpen(open => !open)}>
                     Layers ▾
                   </button>
@@ -2413,6 +2445,23 @@ function pointPlace(project: Project, point: NonNullable<Project['controlPoints'
 }
 
 const LOCK_KEY = 'hvac-plan-positions-locked';
+
+function FullIcon() {
+  return (
+    <svg width={22} height={22} viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 8V4h4M14 4h4v4M18 14v4h-4M8 18H4v-4" />
+    </svg>
+  );
+}
+
+function WalkIcon() {
+  return (
+    <svg width={22} height={22} viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="4" r="1.7" />
+      <path d="M11.6 8 10.4 13l3 2.4.9 4M10.4 13l-1 3-2.6 3.2M7 11.4l1.4-2.6L11.6 8l1.8 2.6 2.4.9" />
+    </svg>
+  );
+}
 
 function LockIcon({ locked }: { locked: boolean }) {
   return (

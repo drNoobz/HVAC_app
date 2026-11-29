@@ -24,6 +24,8 @@ import type { DuctClash } from '@/domain/clashes';
 import type { UnitMaterial } from '@/domain/unitModels';
 import { LABEL_ACTIVE } from '@/domain/viewRules';
 import { MARK_COLOR, northDegrees, snapDrawnRect, snapPointToWalls } from '@/domain/walls';
+import { useWalkWorld, WalkHud, WalkRig, type WalkReport } from './WalkRig';
+import { walkStart } from '@/domain/walk';
 import { AIR_KEY_LABEL, AIR_KEY_ORDER, AirKey, NorthGlyph, type AirKeyEntry } from './PlanView';
 import { shellEdges, shellGeometry } from './shellGeometry';
 import { softDisc, surfaceMaps, type PatternFinish, type SurfaceLook } from './surfaceTextures';
@@ -55,6 +57,18 @@ export interface ViewportProps {
   onPlace: (point: { xM: number; yM: number }, catalogId: string) => void;
   onPlaceLoad?: (point: { xM: number; yM: number }, loadId: string) => void;
   onContextMenu: (selection: Selection, x: number, y: number) => void;
+  /** Walking through the building, from this room; null looks from outside. */
+  walk?: WalkRequest | null;
+  onWalkEnd?: () => void;
+  /** In the walk: fill the screen or not, and show or hide the ceilings. */
+  onWalkFull?: () => void;
+  onWalkCeilings?: () => void;
+}
+
+/** A walk through the building: where it starts, and whether it fills the screen. */
+export interface WalkRequest {
+  roomId: string | null;
+  full: boolean;
 }
 
 interface Finish {
@@ -74,6 +88,8 @@ interface SceneLook {
   light: number;
   sun: number;
   fill: number;
+  /** Light from all round while walking inside, where the roof keeps the sun out. */
+  indoor: number;
   gridMajor: number;
   gridMinor: number;
   edge: number;
@@ -101,7 +117,7 @@ const finish = (color: number, roughness: number, metalness: number): Finish => 
  */
 const SCENE_LOOK: Record<Theme, SceneLook> = {
   light: {
-    background: 0xd7e1e8, sky: 0xf7fafc, groundLight: 0xc5d0d6, light: 1.0, sun: 1.15, fill: 0.3, gridMajor: 0x8aa0ae, gridMinor: 0xbfcbd3, edge: 0x5c6d78, selectEdge: 0xd9843f,
+    background: 0xd7e1e8, sky: 0xf7fafc, groundLight: 0xc5d0d6, light: 1.0, sun: 1.15, fill: 0.3, indoor: 0.75, gridMajor: 0x8aa0ae, gridMinor: 0xbfcbd3, edge: 0x5c6d78, selectEdge: 0xd9843f,
     reflection: 0.5,
     finishes: {
       cabinet: finish(0xa8a79c, 0.5, 0.1),
@@ -169,7 +185,7 @@ const SCENE_LOOK: Record<Theme, SceneLook> = {
     },
   },
   dark: {
-    background: 0x0c1115, sky: 0xdde6ee, groundLight: 0x33404b, light: 0.95, sun: 1.05, fill: 0.25, gridMajor: 0x3b4a55, gridMinor: 0x222c34, edge: 0x8796a1, selectEdge: 0xd9843f,
+    background: 0x0c1115, sky: 0xdde6ee, groundLight: 0x33404b, light: 0.95, sun: 1.05, fill: 0.25, indoor: 0.75, gridMajor: 0x3b4a55, gridMinor: 0x222c34, edge: 0x8796a1, selectEdge: 0xd9843f,
     reflection: 0.4,
     finishes: {
       cabinet: finish(0x95958d, 0.5, 0.1),
@@ -241,6 +257,7 @@ const SCENE_LOOK: Record<Theme, SceneLook> = {
 const MOUSE_BUTTONS = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
 const UP = new THREE.Vector3(0, 1, 0);
 const noRaycast = () => undefined;
+const NOTHING: Selection = { kind: 'project' };
 
 /** Unit shapes, shared by every piece and scaled into place. */
 let shapes: { box: THREE.BoxGeometry; boxEdges: THREE.EdgesGeometry; cylinder: THREE.CylinderGeometry; sphere: THREE.SphereGeometry; cone: THREE.ConeGeometry; chevron: THREE.ShapeGeometry } | null = null;
@@ -579,7 +596,7 @@ function Ground({ theme, bounds, shadows }: { theme: Theme; bounds: { min: Vec3;
 
 type Blend = { fromPos: THREE.Vector3; fromTarget: THREE.Vector3; toPos: THREE.Vector3; toTarget: THREE.Vector3; start: number; duration: number; pose: 'orbit' | 'top' };
 
-function CameraRig({ pose, fitToken, bounds, onSettled }: { pose: 'orbit' | 'top'; fitToken: number; bounds: { min: Vec3; max: Vec3 }; onSettled?: (pose: 'orbit' | 'top') => void }) {
+function CameraRig({ pose, fitToken, bounds, walking, onSettled }: { pose: 'orbit' | 'top'; fitToken: number; bounds: { min: Vec3; max: Vec3 }; walking: boolean; onSettled?: (pose: 'orbit' | 'top') => void }) {
   const camera = useThree(state => state.camera);
   const controls = useThree(state => state.controls) as OrbitControlsImpl | null;
   const invalidate = useThree(state => state.invalidate);
@@ -587,6 +604,8 @@ function CameraRig({ pose, fitToken, bounds, onSettled }: { pose: 'orbit' | 'top
   const entered = useRef(false);
   const boundsRef = useRef(bounds);
   const settledRef = useRef(onSettled);
+  const walkingRef = useRef(walking);
+  walkingRef.current = walking;
   boundsRef.current = bounds;
   settledRef.current = onSettled;
 
@@ -597,6 +616,13 @@ function CameraRig({ pose, fitToken, bounds, onSettled }: { pose: 'orbit' | 'top
     // The first orbit comes down from the plan's overhead view.
     const fromPlan = pose === 'orbit' && !entered.current;
     entered.current = true;
+    if (walkingRef.current) {
+      // A walk from here starts at once, and comes back to this view.
+      camera.position.copy(dest.position);
+      controls.target.copy(dest.target);
+      camera.lookAt(controls.target);
+      return;
+    }
     const fromPos = (fromPlan ? poses.top.position : camera.position).clone();
     const fromTarget = (fromPlan ? poses.top.target : controls.target).clone();
     camera.position.copy(fromPos);
@@ -604,6 +630,15 @@ function CameraRig({ pose, fitToken, bounds, onSettled }: { pose: 'orbit' | 'top
     blend.current = { fromPos, fromTarget, toPos: dest.position.clone(), toTarget: dest.target.clone(), start: performance.now(), duration: 720, pose };
     invalidate();
   }, [pose, fitToken, controls, camera, invalidate]);
+
+  useEffect(() => {
+    const current = blend.current;
+    if (!walking || !current || !controls) return;
+    blend.current = null;
+    camera.position.copy(current.toPos);
+    controls.target.copy(current.toTarget);
+    camera.lookAt(controls.target);
+  }, [walking, controls, camera]);
 
   useEffect(() => {
     if (!controls) return;
@@ -778,7 +813,7 @@ function Lights({ theme, bounds, shadows }: { theme: Theme; bounds: { min: Vec3;
   );
 }
 
-export default function Viewport({ project, step, clashes = [], layers, view3d, selection, tool, fitToken, cameraPose = 'orbit', onCameraSettled, onSelect, onDrawRoom, onPlace, onPlaceLoad, onContextMenu }: ViewportProps) {
+export default function Viewport({ project, step, clashes = [], layers, view3d, selection, tool, fitToken, cameraPose = 'orbit', onCameraSettled, onSelect, onDrawRoom, onPlace, onPlaceLoad, onContextMenu, walk = null, onWalkEnd, onWalkFull, onWalkCeilings }: ViewportProps) {
   const theme = useTheme();
   const hostRef = useRef<HTMLDivElement>(null);
   const piecesRef = useRef<THREE.Group>(null);
@@ -794,41 +829,52 @@ export default function Viewport({ project, step, clashes = [], layers, view3d, 
   roomsRef.current = project.rooms;
 
   const scene = useMemo(() => buildScene(project, { realistic: view3d.realistic }), [project, view3d.realistic]);
+  const walking = walk !== null;
+  const walkWorld = useWalkWorld(project, walking);
+  // Only a new walk moves the start; editing the project meanwhile does not.
+  const start = useMemo(() => (walk && walkWorld ? walkStart(project, walkWorld, walk.roomId, scene.pieces) : null), [walking, walk?.roomId]);
+  const walkReport = useRef<WalkReport | null>(null);
+  const walkingRef = useRef(walking);
+  walkingRef.current = walking;
+  // Inside, what is selected is not lit up: the whole room would glow. It stays selected for when the walk ends.
+  const shownSelection: Selection = walking ? NOTHING : selection;
+
   // In Check every layer is solid, so ceilings hide the ducts. With a duct selected (a clash, or a duct just hopped),
   // the building surfaces turn see-through, as with Ghost surfaces, so the duct can be seen.
-  const ghostForClash = step === 'check' && selection.kind === 'duct';
+  const ghostForClash = step === 'check' && shownSelection.kind === 'duct';
   const opacityOf = useMemo(() => {
     const cache = new Map<SceneCategory, number>();
     return (category: SceneCategory) => {
       if (!cache.has(category)) {
-        const opacity = categoryOpacity(view3d, category, step, layers);
+        // Nothing recedes by phase while walking: the rooms look as they are.
+        const opacity = categoryOpacity(walking ? { ...view3d, fadeByPhase: false } : view3d, category, step, layers);
         cache.set(category, ghostForClash && SURFACE_CATEGORIES.includes(category) ? Math.min(opacity, GHOST_OPACITY) : opacity);
       }
       return cache.get(category)!;
     };
-  }, [view3d, step, layers, ghostForClash]);
-  const clashMarks = (step === 'systems' || step === 'check') && opacityOf('ducts') > 0 ? clashes : [];
+  }, [view3d, step, layers, ghostForClash, walking]);
+  const clashMarks = !walking && (step === 'systems' || step === 'check') && opacityOf('ducts') > 0 ? clashes : [];
   const clashEls = useRef(new Map<string, HTMLDivElement>());
 
   const labels = useMemo(
     () =>
-      scene.labels.flatMap(label => {
+      (walking ? [] : scene.labels).flatMap(label => {
         const opacity = opacityOf(label.category);
         if (opacity <= 0) return [];
         const active = labelActive(label, selection);
         if (label.detailOnly && !layers.labels && !active) return [];
         return [{ ...label, rank: active ? LABEL_ACTIVE : label.priority, opacity }];
       }),
-    [scene, opacityOf, selection, layers.labels],
+    [scene, opacityOf, selection, layers.labels, walking],
   );
 
   const airKey = useMemo<AirKeyEntry[]>(() => {
-    if (opacityOf('ducts') <= 0) return [];
+    if (walking || opacityOf('ducts') <= 0) return [];
     const groups = new Set<DuctService>(scene.services.map(service => (service === 'relief' ? 'exhaust' : service)));
     return [...groups]
       .sort((a, b) => AIR_KEY_ORDER.indexOf(a) - AIR_KEY_ORDER.indexOf(b))
       .map(service => ({ label: AIR_KEY_LABEL[service], color: SERVICE_COLOR[service], service, double: false }));
-  }, [scene, opacityOf]);
+  }, [scene, opacityOf, walking]);
 
   useEffect(() => {
     if (tool.kind !== 'draw' && previewRef.current) previewRef.current.visible = false;
@@ -896,7 +942,7 @@ export default function Viewport({ project, step, clashes = [], layers, view3d, 
     /** Clash marks take their own clicks. */
     const onMark = (event: Event) => !!(event.target as Element | null)?.closest?.('.viewport-clash');
     const onPointerDown = (event: PointerEvent) => {
-      if (onMark(event)) return;
+      if (walkingRef.current || onMark(event)) return;
       if (event.button === 2) {
         sawRight = true;
         rightX = event.clientX;
@@ -924,7 +970,7 @@ export default function Viewport({ project, step, clashes = [], layers, view3d, 
       if (point) showPreview(point);
     };
     const onPointerUp = (event: PointerEvent) => {
-      if (event.button !== 0 || onMark(event)) return;
+      if (walkingRef.current || event.button !== 0 || onMark(event)) return;
       if (drawing) {
         const point = groundAt(event.clientX, event.clientY);
         if (start && point) {
@@ -944,6 +990,7 @@ export default function Viewport({ project, step, clashes = [], layers, view3d, 
     };
     const onContextMenu = (event: MouseEvent) => {
       event.preventDefault();
+      if (walkingRef.current) return;
       const dragged = sawRight && Math.hypot(event.clientX - rightX, event.clientY - rightY) > CLICK_PX;
       sawRight = false;
       if (dragged) return;
@@ -995,18 +1042,20 @@ export default function Viewport({ project, step, clashes = [], layers, view3d, 
 
   return (
     <>
-      <div ref={hostRef} className="viewport-canvas" data-tool={tool.kind}>
+      <div ref={hostRef} className="viewport-canvas" data-tool={tool.kind} data-walking={walking || undefined}>
         <Canvas
           frameloop="demand"
           flat
           shadows={{ type: THREE.PCFSoftShadowMap }}
-          dpr={[1, 2]}
+          dpr={walking ? [1, 1.5] : [1, 2]}
           gl={{ antialias: true, logarithmicDepthBuffer: true }}
           camera={{ fov: 45, near: 0.1, far: 500, up: [0, 0, 1], position: [initial.position.x, initial.position.y, initial.position.z] }}
         >
           <Lights theme={theme} bounds={scene.bounds} shadows={view3d.shadows} />
+          {walking && <ambientLight color={look.sky} intensity={look.indoor} />}
           <OrbitControls makeDefault enableDamping dampingFactor={0.08} zoomSpeed={1} zoomToCursor mouseButtons={MOUSE_BUTTONS} />
-          <CameraRig pose={cameraPose} fitToken={fitToken} bounds={scene.bounds} onSettled={onCameraSettled} />
+          <CameraRig pose={cameraPose} fitToken={fitToken} bounds={scene.bounds} walking={walking} onSettled={onCameraSettled} />
+          <WalkRig start={start} world={walkWorld} host={hostRef} full={walk?.full ?? false} report={walkReport} onExit={() => onWalkEnd?.()} onFull={() => onWalkFull?.()} onCeilings={() => onWalkCeilings?.()} />
           <Bridge apiRef={apiRef} />
           <Grid
             args={[200, 200]}
@@ -1029,7 +1078,7 @@ export default function Viewport({ project, step, clashes = [], layers, view3d, 
             {scene.pieces.map(piece => {
               const opacity = opacityOf(piece.category);
               if (opacity <= 0) return null;
-              const selected = selection.kind !== 'project' && pieceSelected(piece, selection);
+              const selected = shownSelection.kind !== 'project' && pieceSelected(piece, shownSelection);
               if (piece.shape === 'model') return <UnitModelPiece key={piece.key} piece={piece} opacity={opacity} selected={selected} theme={theme} shadows={view3d.shadows} />;
               if (piece.shape === 'shell') return <ShellPiece key={piece.key} piece={piece} opacity={opacity} selected={selected} theme={theme} shadows={view3d.shadows} />;
               return <Piece key={piece.key} piece={piece} opacity={opacity} selected={selected} theme={theme} shadows={view3d.shadows} />;
@@ -1080,9 +1129,12 @@ export default function Viewport({ project, step, clashes = [], layers, view3d, 
             ))}
           </div>
         )}
-        <div className="viewport-north" role="img" aria-label="North">
-          <NorthGlyph degrees={0} groupRef={northRef} />
-        </div>
+        {!walking && (
+          <div className="viewport-north" role="img" aria-label="North">
+            <NorthGlyph degrees={0} groupRef={northRef} />
+          </div>
+        )}
+        {walking && walkWorld && <WalkHud project={project} world={walkWorld} report={walkReport} />}
       </div>
       <AirKey entries={airKey} mixed={false} />
     </>

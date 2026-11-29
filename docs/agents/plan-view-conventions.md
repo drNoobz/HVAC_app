@@ -222,6 +222,24 @@ The 3D view follows these conventions too. It draws the list `buildScene(project
   load labels show on the selection or with Details on all items.
 - **North:** the plan's `NorthGlyph` in the bottom-left corner, turned to where north points on screen.
 
+## Walking in 3D (`walk.ts`, `WalkRig.tsx`)
+
+- **Walk** (canvas toolbar, 3D) and **Walk in here** (right-click a space) set `walk` in Studio; `WalkRig` moves the
+  camera. The user asked for: WASD, no cursor, no click-to-go, Esc to leave. Keep it so; this is the one place where
+  keys drive the canvas. Arrow keys also walk and turn, Shift is faster.
+- The mouse is captured (pointer lock). Esc then releases it without a key event, so losing the lock while the window
+  has focus ends the walk; losing it by switching windows does not, and a click captures it again. Where the lock is
+  refused (headless Chrome, or within about a second of the last Esc) the cursor is hidden by CSS and plain mouse
+  movement looks around. Headless tests always run this way: mock `requestPointerLock` to test the other.
+- While walking, all keys stop at `WalkRig` (Delete must not remove the selected space), clicks select nothing, and
+  labels, clash marks, highlights, the phase fade, the compass, the air key and the canvas toolbars are off. Hidden
+  categories and Ghost surfaces still count. `SCENE_LOOK[theme].indoor` adds light under the roof.
+- `walkWalls()` in `buildingScene.ts` gives the solid wall boxes from the same edges and holes the walls are drawn
+  with; doors and doorways near the floor and at least 1.5 m tall are gaps, windows never are. `walkBy()` slides along
+  walls and refuses steps over 0.5 m. Furniture, people and equipment do not block on purpose.
+- Per-frame movement never sets React state (`WalkReport` moves the map marker); the HUD re-renders only when the room
+  or level changes. Standing still must draw nothing.
+
 ## 3D building look (`buildingScene.ts`)
 
 - `buildScene(project, { realistic })`: with **Realistic materials** on (Layers → Visibility and graphics, default),
