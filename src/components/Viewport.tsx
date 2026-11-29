@@ -25,6 +25,8 @@ import type { UnitMaterial } from '@/domain/unitModels';
 import { LABEL_ACTIVE } from '@/domain/viewRules';
 import { MARK_COLOR, northDegrees, snapDrawnRect, snapPointToWalls } from '@/domain/walls';
 import { AIR_KEY_LABEL, AIR_KEY_ORDER, AirKey, NorthGlyph, type AirKeyEntry } from './PlanView';
+import { shellEdges, shellGeometry } from './shellGeometry';
+import { softDisc, surfaceMaps, type PatternFinish, type SurfaceLook } from './surfaceTextures';
 import { unitGeometry } from './unitGeometry';
 
 const SNAP_M = 0.05;
@@ -80,8 +82,17 @@ interface SceneLook {
   reflection: number;
   /** What equipment is made of. 'air' parts take the item's own air colour instead. */
   finishes: Record<Exclude<UnitMaterial, 'air'>, Finish>;
+  /** Building materials: main colour and joint colour of each pattern (`surfaceTextures.ts`). */
+  surfaces: Record<PatternFinish, SurfaceLook>;
+  /** The ground around the building. */
+  ground: number;
+  /** Corner shading strength: 1 is as modelled. */
+  shading: number;
+  /** Light bounced onto building materials from all round, so rooms are not gloomy. */
+  bounce: number;
 }
 
+const surface = (color: number, joint: number, roughness = 0.9, metalness = 0, relief = 1): SurfaceLook => ({ color, joint, roughness, metalness, relief });
 const finish = (color: number, roughness: number, metalness: number): Finish => ({ color, roughness, metalness });
 
 /**
@@ -124,7 +135,37 @@ const SCENE_LOOK: Record<Theme, SceneLook> = {
       skinA: finish(0xdcae8c, 0.7, 0),
       skinB: finish(0xa8744f, 0.7, 0),
       skinC: finish(0x6d4630, 0.7, 0),
+      frame: finish(0x4b4640, 0.45, 0.4),
+      glazing: { ...finish(0x7fa3ad, 0.06, 0.2), opacity: 0.38 },
+      doorPaint: finish(0x77726a, 0.55, 0.05),
+      doorFrame: finish(0x5c5852, 0.55, 0.1),
       hair: finish(0x33271f, 0.8, 0),
+    },
+    ground: 0xf1f4ef,
+    shading: 1,
+    bounce: 0.2,
+    surfaces: {
+      brick: surface(0xb06f55, 0xcabfae, 0.92, 0, 0.6),
+      block: surface(0xcccbc5, 0xb3b2ab, 0.95, 0, 0.8),
+      precast: surface(0xd6d3ca, 0x9d9a93, 0.9, 0, 1.5),
+      stucco: surface(0xe6dcc7, 0xcfc5b0, 0.95, 0, 1.5),
+      ribbed: surface(0xc3cacc, 0x9ba4a7, 0.55, 0.25, 3),
+      imp: surface(0xd6dbdc, 0xb3babd, 0.5, 0.2, 2),
+      coolerPanel: surface(0xe0e6e8, 0xadb7bc, 0.45, 0.25, 0.4),
+      gypsum: surface(0xf0eee7, 0xe2e0d8, 0.95, 0, 0.3),
+      trim: surface(0xfbfaf6, 0xdcdbd5, 0.6, 0, 0),
+      carpet: surface(0xa8a39d, 0x8a8680, 1, 0, 1),
+      tile: surface(0xd8cebf, 0xa59d90, 0.55, 0, 1.5),
+      vinyl: surface(0xdddbd3, 0xbebcb4, 0.6, 0, 0.5),
+      hardwood: surface(0xbf8e5c, 0x7d5936, 0.6, 0, 0.6),
+      concrete: surface(0xcfcec9, 0xb5b4ae, 0.8, 0, 0.5),
+      plywood: surface(0xdcbc8d, 0x9f8259, 0.85, 0, 0.6),
+      floorPanel: surface(0xb4babd, 0xc8cdd0, 0.4, 0.4, 1.5),
+      acoustic: surface(0xf2f1ec, 0xfbfbf7, 0.95, 0, 1),
+      deck: surface(0xaab0b2, 0x80878a, 0.6, 0.3, 3),
+      membrane: surface(0xebedea, 0xbcbfbc, 0.85, 0, 0.8),
+      seam: surface(0x9aa6ab, 0x6f7b80, 0.5, 0.25, 3),
+      shingle: surface(0x6f6a64, 0x4b4742, 0.95, 0, 2),
     },
   },
   dark: {
@@ -162,7 +203,37 @@ const SCENE_LOOK: Record<Theme, SceneLook> = {
       skinA: finish(0xc49a7b, 0.7, 0),
       skinB: finish(0x986947, 0.7, 0),
       skinC: finish(0x6a4530, 0.7, 0),
+      frame: finish(0x4a4742, 0.45, 0.4),
+      glazing: { ...finish(0x6f95a1, 0.06, 0.2), opacity: 0.38 },
+      doorPaint: finish(0x6a665f, 0.55, 0.05),
+      doorFrame: finish(0x514e49, 0.55, 0.1),
       hair: finish(0x33271f, 0.8, 0),
+    },
+    ground: 0x1b2328,
+    shading: 1.5,
+    bounce: 0.12,
+    surfaces: {
+      brick: surface(0x7d4a39, 0x6f675d, 0.92, 0, 0.6),
+      block: surface(0x7f7f7b, 0x696965, 0.95, 0, 0.8),
+      precast: surface(0x85837d, 0x5b5954, 0.9, 0, 1.5),
+      stucco: surface(0x958c7a, 0x7c7464, 0.95, 0, 1.5),
+      ribbed: surface(0x777f83, 0x5a6165, 0.55, 0.25, 3),
+      imp: surface(0x838a8d, 0x666d71, 0.5, 0.2, 2),
+      coolerPanel: surface(0x8d9599, 0x667076, 0.45, 0.25, 0.4),
+      gypsum: surface(0x97968f, 0x88877f, 0.95, 0, 0.3),
+      trim: surface(0xa5a49e, 0x8f8e88, 0.6, 0, 0),
+      carpet: surface(0x5a5754, 0x484542, 1, 0, 1),
+      tile: surface(0x7d766b, 0x5b554d, 0.55, 0, 1.5),
+      vinyl: surface(0x82807a, 0x6a6862, 0.6, 0, 0.5),
+      hardwood: surface(0x7a5938, 0x4d3722, 0.6, 0, 0.6),
+      concrete: surface(0x73736f, 0x605f5c, 0.8, 0, 0.5),
+      plywood: surface(0x8d7552, 0x614f35, 0.85, 0, 0.6),
+      floorPanel: surface(0x788084, 0x8c9498, 0.4, 0.4, 1.5),
+      acoustic: surface(0x96958f, 0xa3a29d, 0.95, 0, 1),
+      deck: surface(0x737a7d, 0x555b5e, 0.6, 0.3, 3),
+      membrane: surface(0x7f8382, 0x616564, 0.85, 0, 0.8),
+      seam: surface(0x66727a, 0x495359, 0.5, 0.25, 3),
+      shingle: surface(0x4d4a46, 0x33302d, 0.95, 0, 2),
     },
   },
 };
@@ -416,6 +487,96 @@ const UnitModelPiece = memo(function UnitModelPiece({ piece, opacity, selected, 
   );
 });
 
+/** Walls, floors, ceilings and roofs in their materials: one mesh per finish, and outlines on the plan-coloured parts. */
+const ShellPiece = memo(function ShellPiece({ piece, opacity, selected, theme, shadows }: { piece: Extract<ScenePiece, { shape: 'shell' }>; opacity: number; selected: boolean; theme: Theme; shadows: boolean }) {
+  const look = SCENE_LOOK[theme];
+  const reflections = useContext(ReflectionContext);
+  // The same faces make the same geometry, however often the project is rebuilt around them.
+  const built = useMemo(() => {
+    const meshes = shellGeometry(piece.faces);
+    return { meshes, edges: shellEdges(piece.faces) };
+  }, [piece.sig]);
+  useEffect(
+    () => () => {
+      built.meshes.forEach(mesh => mesh.geometry.dispose());
+      built.edges?.dispose();
+    },
+    [built],
+  );
+  const flat = useMemo(() => pieceColor(piece), [piece.color, piece.fill, theme]);
+  // The plan colour as a tint: only its hue, so a material keeps its own lightness in both themes.
+  const tint = useMemo(() => {
+    const color = new THREE.Color(1, 1, 1);
+    if (!piece.tint) return color;
+    const hue = new THREE.Color(flat);
+    return color.lerp(hue.multiplyScalar(1 / Math.max(hue.r, hue.g, hue.b, 0.01)), piece.tint);
+  }, [flat, piece.tint]);
+  const select = useMemo(() => sceneColor(PLAN_COLOR.select), [theme]);
+  const shown = selected ? Math.max(opacity, 0.5) : opacity;
+  const transparent = shown < 0.999;
+  const userData = { piece, opacity: shown };
+  return (
+    <group>
+      {built.meshes.map(({ finish, geometry }) => {
+        if (finish === 'shade') {
+          return (
+            <mesh key={finish} geometry={geometry} raycast={noRaycast} renderOrder={3}>
+              <meshBasicMaterial vertexColors transparent opacity={shown * look.shading} depthWrite={false} />
+            </mesh>
+          );
+        }
+        const surface = finish === 'plan' ? null : look.surfaces[finish];
+        const maps = surface && finish !== 'plan' ? surfaceMaps(finish, surface) : null;
+        return (
+          <mesh key={finish} geometry={geometry} userData={userData} renderOrder={transparent ? 2 : 0} castShadow={shadows && !transparent && finish !== 'trim' && piece.category !== 'floors'} receiveShadow={shadows}>
+            <meshStandardMaterial
+              key={`${theme}${transparent}${maps ? 'map' : ''}`}
+              color={maps ? tint : flat}
+              map={maps?.map ?? null}
+              bumpMap={surface && surface.relief > 0 ? maps?.bumpMap ?? null : null}
+              bumpScale={surface?.relief ?? 0}
+              roughness={surface?.roughness ?? 0.9}
+              metalness={surface?.metalness ?? 0.04}
+              envMap={maps ? reflections : null}
+              envMapIntensity={look.bounce}
+              envMapRotation={REFLECTION_TURN}
+              emissive={selected ? select : 0x000000}
+              emissiveIntensity={selected ? 0.4 : 0}
+              transparent={transparent}
+              opacity={shown}
+              depthWrite={!transparent}
+              shadowSide={THREE.DoubleSide}
+              polygonOffset={!maps}
+              polygonOffsetFactor={1}
+              polygonOffsetUnits={1}
+            />
+          </mesh>
+        );
+      })}
+      {built.edges && (
+        <lineSegments geometry={built.edges} raycast={noRaycast} renderOrder={4}>
+          <lineBasicMaterial color={selected ? look.selectEdge : look.edge} transparent opacity={(selected ? 0.9 : 0.5) * shown} depthWrite={false} />
+        </lineSegments>
+      )}
+    </group>
+  );
+});
+
+/** Soft ground under and around the building, fading out into the grid. */
+function Ground({ theme, bounds, shadows }: { theme: Theme; bounds: { min: Vec3; max: Vec3 }; shadows: boolean }) {
+  const disc = useMemo(softDisc, []);
+  useEffect(() => () => disc.dispose(), [disc]);
+  const width = bounds.max[0] - bounds.min[0];
+  const depth = bounds.max[1] - bounds.min[1];
+  const apron = Math.max(8, Math.max(width, depth) * 0.7);
+  return (
+    <mesh position={[(bounds.min[0] + bounds.max[0]) / 2, (bounds.min[1] + bounds.max[1]) / 2, -0.01]} raycast={noRaycast} receiveShadow={shadows} renderOrder={-1}>
+      <planeGeometry args={[width + apron * 2, depth + apron * 2]} />
+      <meshStandardMaterial color={SCENE_LOOK[theme].ground} emissive={SCENE_LOOK[theme].ground} emissiveIntensity={0.12} alphaMap={disc} transparent depthWrite={false} roughness={1} />
+    </mesh>
+  );
+}
+
 type Blend = { fromPos: THREE.Vector3; fromTarget: THREE.Vector3; toPos: THREE.Vector3; toTarget: THREE.Vector3; start: number; duration: number; pose: 'orbit' | 'top' };
 
 function CameraRig({ pose, fitToken, bounds, onSettled }: { pose: 'orbit' | 'top'; fitToken: number; bounds: { min: Vec3; max: Vec3 }; onSettled?: (pose: 'orbit' | 'top') => void }) {
@@ -632,7 +793,7 @@ export default function Viewport({ project, step, clashes = [], layers, view3d, 
   const roomsRef = useRef(project.rooms);
   roomsRef.current = project.rooms;
 
-  const scene = useMemo(() => buildScene(project), [project]);
+  const scene = useMemo(() => buildScene(project, { realistic: view3d.realistic }), [project, view3d.realistic]);
   // In Check every layer is solid, so ceilings hide the ducts. With a duct selected (a clash, or a duct just hopped),
   // the building surfaces turn see-through, as with Ghost surfaces, so the duct can be seen.
   const ghostForClash = step === 'check' && selection.kind === 'duct';
@@ -862,6 +1023,7 @@ export default function Viewport({ project, step, clashes = [], layers, view3d, 
             infiniteGrid
             side={THREE.DoubleSide}
           />
+          {view3d.realistic && scene.pieces.length > 0 && opacityOf('floors') > 0 && <Ground theme={theme} bounds={scene.bounds} shadows={view3d.shadows} />}
           <Reflections>
           <group ref={piecesRef}>
             {scene.pieces.map(piece => {
@@ -869,6 +1031,7 @@ export default function Viewport({ project, step, clashes = [], layers, view3d, 
               if (opacity <= 0) return null;
               const selected = selection.kind !== 'project' && pieceSelected(piece, selection);
               if (piece.shape === 'model') return <UnitModelPiece key={piece.key} piece={piece} opacity={opacity} selected={selected} theme={theme} shadows={view3d.shadows} />;
+              if (piece.shape === 'shell') return <ShellPiece key={piece.key} piece={piece} opacity={opacity} selected={selected} theme={theme} shadows={view3d.shadows} />;
               return <Piece key={piece.key} piece={piece} opacity={opacity} selected={selected} theme={theme} shadows={view3d.shadows} />;
             })}
           </group>

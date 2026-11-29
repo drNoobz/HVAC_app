@@ -2514,6 +2514,10 @@ function LayersMenu({
             <input type="checkbox" checked={view3d.ghostSurfaces} onChange={event => onView3d({ ...view3d, ghostSurfaces: event.target.checked })} />
             Ghost surfaces
           </label>
+          <label title="Walls, doors, windows, floors and roofs in the materials of their constructions. Off shows plain plan colours.">
+            <input type="checkbox" checked={view3d.realistic} onChange={event => onView3d({ ...view3d, realistic: event.target.checked })} />
+            Realistic materials
+          </label>
           <label title="Sun shadows, for depth">
             <input type="checkbox" checked={view3d.shadows} onChange={event => onView3d({ ...view3d, shadows: event.target.checked })} />
             Shadows

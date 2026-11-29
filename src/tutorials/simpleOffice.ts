@@ -322,6 +322,7 @@ export const SIMPLE_OFFICE: Tutorial = {
           items: [
             'Drag to orbit, right-drag to pan, scroll to zoom toward the pointer. **Fit** frames the whole project again.',
             'Click anything to select it, as on the plan. Layers outside the current phase recede, and a click goes through them to what is behind.',
+            'Walls, floors and roofs show the materials of the constructions you picked: brick, block, metal, carpet, tile, roof membrane. Wall tops and roof edges keep the plan’s colours, and a surface with no construction stays plain. Doors stand open the way the plan shows. It is a picture of the assembly, not a finish schedule.',
             'Units, fans and hoods are drawn as the kind of equipment they are, in their catalogue size: doors, coils, fans and hoods. They are generic shapes, not a manufacturer’s drawing. Diffusers and grilles keep the colour of their air.',
             'Loads look like what they are too: appliances in their own size, with an outline on the floor in their category colour, and people, desks and light fixtures. The app stores one marker for people, lights and loads per area, so where each person, desk or fixture stands is an illustration; the numbers come from the load itself. Click any of them to select the load.',
             'Green arrows show outside air coming in, brown arrows air going out, as on the plan.',
@@ -337,7 +338,7 @@ export const SIMPLE_OFFICE: Tutorial = {
       alt: 'The Layers menu in the 3D view, with Visibility and graphics',
       callouts: [
         'In 3D, open **Layers**.',
-        '**Fade by phase** makes what belongs to other phases recede, as on the plan. **Ghost surfaces** makes walls, floors, ceilings, doors and windows see-through, so the equipment and ducts inside show. **Shadows** turns the sun shadows on or off.',
+        '**Fade by phase** makes what belongs to other phases recede, as on the plan. **Ghost surfaces** makes walls, floors, ceilings, doors and windows see-through, so the equipment and ducts inside show. **Realistic materials** draws walls, doors, windows, floors and roofs as their constructions look; off gives plain plan colours. **Shadows** turns the sun shadows on or off.',
         'Each category has its own tick box to hide it and a **Transparency** slider. **Reset visibility and graphics** puts them all back.',
       ],
     },

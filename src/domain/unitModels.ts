@@ -49,6 +49,11 @@ export type UnitMaterial =
   | 'skinB'
   | 'skinC'
   | 'hair'
+  // Doors and windows (buildingScene.ts) also use:
+  | 'frame' // window and glass wall frames
+  | 'glazing' // tinted window glass
+  | 'doorPaint' // painted metal leaves
+  | 'doorFrame'
   | 'air'; // the piece's own colour: the air it handles, or a load's category
 
 export type UnitPart = { m: UnitMaterial; rot?: V3 } & (

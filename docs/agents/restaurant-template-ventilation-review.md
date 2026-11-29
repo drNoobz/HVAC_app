@@ -24,8 +24,10 @@ seat count before design use.
 
 | Space | Area | People | Outdoor air needed | What serves it | Status |
 |---|---|---|---|---|---|
-| Dining | 1,033 ft² | 70 (`DINING_SEATS`) | 711 CFM | RTU, 6 × 500 CFM supply on a 3 × 2 grid, 2 × 1,050 CFM return between them | ✅ (returns were all at the west wall) |
+| Dining | 1,033 ft² | 70 (`DINING_SEATS`) | 711 CFM | RTU, 6 × 450 CFM supply on a 3 × 2 grid, 2 × 1,050 CFM return between them | ✅ (returns were all at the west wall) |
 | Bar | 237 ft² | 16 (`BAR_SEATS`) | 163 CFM | RTU, 2 × 275 CFM supply, 1 × 450 CFM return | ✅ (returned through its doorway) |
+| Waiting and host | 193 ft² | 13 (`WAITING_GUESTS` 12 + host) | 77 CFM | RTU, 1 × 300 CFM; air moves on to the dining room through its opening | ✅ (added 2026-11-29) |
+| Vestibule | 83 ft² | — | — (not occupied, not conditioned) | Air spilling from the waiting area when the inner door opens | ✅ by design |
 | Corridor | 318 ft² | — | 19 CFM | RTU, 1 × 120 CFM | ✅ |
 | Storage | 145 ft² | — | 17 CFM | RTU, 1 × 80 CFM, branched on from the bar; returns through its door to the bar return | ✅ (was ❌: nothing served it) |
 | Kitchen | 667 ft² | 4 | 110 CFM OA; 467 CFM exhaust | MAU 2 × 775 CFM (100% outdoor air); 10 ft hood at 2,000 CFM | ✅ (hood was 8 ft) |
@@ -43,7 +45,7 @@ seat count before design use.
 | Net | +50 | +200 (about 7% of outdoor air); it leaves through the RTU's barometric relief |
 
 How the air moves now:
-- The RTU zone (dining, bar, corridor, storage) supplies 3,750 CFM and returns 2,550, so it is 1,200 CFM positive.
+- The RTU zone (dining, bar, waiting, corridor, storage) supplies 3,750 CFM and returns 2,550, so it is 1,200 CFM positive.
 - That air moves on into the kitchen zone and the restrooms:
   - **Kitchen zone** (kitchen, prep, dish): MAU 1,700 in, hood 2,000 plus dish 400 out. It is 700 CFM negative,
     so it draws from the dining room and corridor.
@@ -64,20 +66,21 @@ occupant load for unconcentrated tables). The bar went from 8 to 16. Both counts
 
 RTU multiple-zone check at the new counts:
 - Assumptions: zone air distribution effectiveness Ez = 0.8 (warm ceiling supply), occupant diversity D = 1.
-- Zones: dining, bar, corridor, storage.
+- Zones: dining, bar, waiting, corridor, storage.
 
 | Zone | Vbz | Voz | Vpz (supply) | Zpz |
 |---|---|---|---|---|
-| Dining | 711 | 889 | 3,000 | 0.30 |
+| Dining | 711 | 889 | 2,700 | 0.33 |
 | Bar | 163 | 203 | 550 | 0.37 |
+| Waiting and host | 77 | 96 | 300 | 0.32 |
 | Corridor | 19 | 24 | 120 | 0.20 |
 | Storage | 17 | 22 | 80 | 0.27 |
 
-- **Uncorrected outdoor air:** Vou = 7.5 × 86 + 265 = 910 CFM, which gives Xs = 0.24.
-- **Appendix A:** Ev = 1 + 0.24 − 0.37 = 0.87, so Vot = 1,043 CFM.
-- **Simplified method:** Ev = 0.75, so Vot = 1,213 CFM.
+- **Uncorrected outdoor air:** Vou = 7.5 × 86 + 265 + 77 = 987 CFM, which gives Xs = 0.26.
+- **Appendix A:** Ev = 1 + 0.26 − 0.37 = 0.89, so Vot ≈ 1,105 CFM.
+- **Simplified method:** Ev = 0.75, so Vot = 1,316 CFM.
 - **RTU minimum outdoor air is set to 1,200 CFM** (`RTU_MIN_OA_CFM`), so return = 3,750 − 1,200 = 2,550. That
-  covers Appendix A and is within 1% of the simplified figure.
+  covers Appendix A; the simplified method would ask for about 116 CFM more.
 - **If the seat count changes,** recompute and reset the constant. The bar has the highest Zpz, so it sets Ev:
   give the bar more supply before raising outdoor air.
 
@@ -144,7 +147,7 @@ CO2-2. The office is under 500 ft², so its CO2-1 is optional.
 
 | Equipment | Estimate | Selected |
 |---|---|---|
-| RTU cooling | People 86 × 615 Btu/h ≈ 53,000; outdoor air 4.5 × 1,200 × 9.9 Btu/lb ≈ 53,000 (Chicago design day, room at 75 °F / 50%); lights ≈ 5,500; envelope and sun ≈ 20,000 (guess). About 132,000 Btu/h ≈ 11 tons. | 12.5 tons ✅ |
+| RTU cooling | People 99 × 615 Btu/h ≈ 61,000; outdoor air 4.5 × 1,200 × 9.9 Btu/lb ≈ 53,000 (Chicago design day, room at 75 °F / 50%); lights ≈ 6,000; envelope and sun ≈ 24,000 (guess). About 144,000 Btu/h ≈ 12 tons. | 12.5 tons ✅ (little margin left) |
 | MAU burner | 1.08 × 1,700 CFM × (65 − (−4) °F) ≈ 127,000 Btu/h | About 130 MBH output (was 400 MBH) |
 | Office split | 193 ft² office, 2 people, one window | 1 ton ✅ (rule of thumb) |
 
@@ -162,7 +165,7 @@ With ceiling diffusers mixing the room, a return's exact spot matters less than 
 but each room should have supply over all of it and a return of its own nearby. Now (`DINING_BAR_RTU`):
 - The RTU sits over the middle of the dining room (drop at 6, 4 m), turned 90° so its return end faces south and
   its supply end north.
-- Dining: 6 × 500 CFM on a 3 × 2 grid (columns 4 m apart, rows 4.8 m apart, 1.6–2 m from the walls). Supply runs
+- Dining: 6 × 500 CFM (450 since finding 11) on a 3 × 2 grid (columns 4 m apart, rows 4.8 m apart, 1.6–2 m from the walls). Supply runs
   along the north side; one feed drops down x = 3 m, between the west diffusers and the west return, and runs east
   along y = 1 m under the south diffusers to the bar and storage. No duct passes over a diffuser and no supply
   crosses a return (rerouted 2026-11-28: the old west and east drops ran over the south diffusers, and the east
@@ -172,6 +175,25 @@ but each room should have supply over all of it and a return of its own nearby. 
   room and the bar stays slightly positive.
 - Totals are unchanged (return 2,550, outdoor air 1,200), so the air balance and pressure map above still hold.
   Diffuser throw against spacing is a planning check: confirm it with the diffuser data.
+
+### 11. No entrance, no second exit — added (2026-11-29)
+
+The user asked where the entrance was. The template had no door to the outside at all.
+
+| Requirement | Source | Design response |
+|---|---|---|
+| A public entrance with a place to wait and be seated | User; about 15 ft² per waiting guest (IBC Table 1004.5, unconcentrated) | `Waiting and host`, 193 ft², 12 guests and the host, open to the dining room (1.5 m) and the bar (1.2 m). POS at the host stand |
+| Vestibule at a building entrance in climate zone 5A | IECC 2021 §C402, with an exception for spaces under 3,000 ft² | Provided. Inner and outer doors turn a corner about 2.5 m apart (7 ft is the usual least). Not heated or cooled, so no vestibule heating controls apply |
+| Doors swing the way people leave at 50 or more occupants | IBC Chapter 10 | Vestibule doors and the corridor exit swing out; leaves 1.1 m (under the 48 in limit) |
+| Two exits over 49 occupants, at least half the area's diagonal apart (a third if sprinklered) | IBC Chapter 10 | Second door at the corridor's west end, about 19.7 m from the street door; half the building's diagonal is about 13.7 m |
+| Outdoor air 5 CFM a person + 0.06 CFM/ft² | IMC Table 403.3.1.1, main entry lobby; ASHRAE 62.1 | 77 CFM needed; 300 CFM supply from the RTU |
+
+The RTU stays at its 3,750 CFM rating: dining gave up 300 CFM (6 × 450), so return (2,550), outdoor air (1,200) and the
+air balance are unchanged. Cooling is now about 12 of 12.5 tons; the solver should look at this unit first.
+Not checked: exit widths, travel distances, the route through the corridor, door hardware, accessible clearances, and
+whether the city wants a heated vestibule or an air curtain.
+
+Check no longer says a plain opening "has no construction": it is a hole.
 
 ## Not checked here
 

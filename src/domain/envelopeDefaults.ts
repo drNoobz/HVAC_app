@@ -21,10 +21,15 @@ const DINING: UseDefaults = { floor: 'asm-floor-dining', wall: 'asm-wall-dining'
 const KITCHEN: UseDefaults = { floor: 'asm-floor-kitchen', wall: 'asm-wall-kitchen', shared: 'asm-wall-partition', ceiling: 'asm-ceiling-kitchen' };
 const SERVICE: UseDefaults = { floor: 'asm-floor-service', wall: 'asm-wall-kitchen', shared: 'asm-wall-partition', ceiling: 'asm-ceiling-dining' };
 
+/** Street entrances: a floor that takes wet shoes. */
+const ENTRANCE: UseDefaults = { ...DINING, floor: 'asm-floor-kitchen' };
+
 const TEMPLATE_DEFAULTS: Record<string, UseDefaults> = {
   Dining: DINING,
   Bar: DINING,
   Office: DINING,
+  Lobby: ENTRANCE,
+  Vestibule: ENTRANCE,
   Kitchen: KITCHEN,
   'Hot line': KITCHEN,
   Prep: KITCHEN,

@@ -252,3 +252,11 @@ Either way, `buildScene` (A1) stays in the domain and is shared.
    plan), or Shaded.
 3. **Phase fade on by default** (recommended: the building recedes in Systems, like the plan), or everything solid
    until the user sets transparency.
+
+## Building look as built (2026-11-29)
+
+Walls, doors, windows, floors and roofs are drawn in the materials of their constructions (`src/domain/buildingScene.ts`,
+patterns in `src/components/surfaceTextures.ts`), with parapets, mitred corners, cut openings with reveals, ground and
+painted corner shading. Shading is geometry with fading alpha rather than a screen-space pass, so it costs almost
+nothing. **Realistic materials** in Visibility and graphics turns it off. Measured on the full-service template: about
+44 frames a second against 48 flat in Check, 33 against 38 in Spaces, nothing drawn while idle (one noisy machine).

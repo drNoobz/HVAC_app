@@ -125,6 +125,7 @@ export const SPACE_USE_GROUPS: SpaceUseGroup[] = [
     fill: '#e6eaec',
     uses: [
       { name: 'Corridor', fill: '#e6eaec' },
+      { name: 'Vestibule', fill: '#e6eaec' },
       { name: 'Restroom', wet: true, fill: '#e2dff2' },
       { name: 'Locker and shower', wet: true, fill: '#e2dff2' },
       { name: 'Janitor closet', wet: true },

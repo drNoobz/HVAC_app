@@ -221,3 +221,23 @@ The 3D view follows these conventions too. It draws the list `buildScene(project
 - **Labels:** HTML, decluttered with `LABEL_PRIORITY`. Room names and OUTSIDE AIR always show; duct, equipment and
   load labels show on the selection or with Details on all items.
 - **North:** the plan's `NorthGlyph` in the bottom-left corner, turned to where north points on screen.
+
+## 3D building look (`buildingScene.ts`)
+
+- `buildScene(project, { realistic })`: with **Realistic materials** on (Layers → Visibility and graphics, default),
+  `addBuilding()` replaces the flat boxes. It is only a look: no area, load, check or clash reads it. Off must stay the
+  plain plan-coloured scene.
+- Pieces are `shell`s: flat faces, each with a named finish, in world metres, so brick courses run on from one room to
+  the next. Same `sig`, same geometry. They keep the same picks, `roomId`, `wallFace`, `edge` and `interfaceKey` as the
+  flat pieces, so clicking and highlighting work alike.
+- Walls take their thickness from the construction's layers (least thickness per class where layers leave out studs).
+  Outside walls sit inside the room's outline; each room draws its own half of a shared wall. Corners are mitred, so
+  partitions never show on the façade.
+- Every opening cuts each wall on its line: both rooms', outline rooms' and drawn walls'. A door or window stored in
+  both rooms is drawn once.
+- Plan colours stay on wall tops and roof caps, and tint floors and roofs. An unassigned surface stays flat.
+- Finishes come from the layers (`wallFinish`, `floorFinish`, `ceilingFinish`). A new material id needs a rule there
+  when its name does not already say what it is, and a new finish needs a pattern in `surfaceTextures.ts` and colours in
+  both themes of `SCENE_LOOK`.
+- The renderer writes logarithmic depth, so `polygonOffset` does nothing there: lap faces over each other or inset lines
+  instead of letting two planes share an edge.

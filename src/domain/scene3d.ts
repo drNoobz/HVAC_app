@@ -7,6 +7,7 @@
  */
 import { isUnit, placedPorts, unitSections } from './airUnits';
 import { outdoorOpening, OUTSIDE_IN_COLOR, OUTSIDE_OUT_COLOR, terminalAirColor } from './airColors';
+import { addBuilding, type ShellFace } from './buildingScene';
 import { equipmentSizeM, getProduct } from './catalog';
 import { SERVICE_COLOR } from './ductCatalog';
 import { doorArc, doorHinge, doorSwingSide } from './doorSwing';
@@ -76,7 +77,12 @@ export type ScenePiece =
   | (PieceBase & { shape: 'puck'; at: Vec3; radius: number; height: number })
   | (PieceBase & { shape: 'chevron'; at: Vec3; yaw: number; width: number; length: number })
   /**
-   * Equipment or a load drawn part by part (`unitModels.ts`, `loadModels.ts`). `at` is the centre of its underside.
+   * Building surfaces in their materials (`buildingScene.ts`): flat faces, each with a finish. `sig` changes when the
+   * faces do; `tint` is how much of the plan colour (a room's fill) shows in the materials.
+   */
+  | (PieceBase & { shape: 'shell'; faces: ShellFace[]; sig: string; tint?: number })
+  /**
+   * Equipment, a load, a door or a window drawn part by part (`unitModels.ts`, `loadModels.ts`, `buildingScene.ts`). `at` is the centre of its underside.
    * With `copies`, the same model stands at each of them instead (people, chairs, lights).
    */
   | (PieceBase & { shape: 'model'; at: Vec3; yaw: number; model: UnitModel; copies?: { at: Vec3; yaw: number }[] });
@@ -171,7 +177,8 @@ function surfaceColor(own: string | null, kind: 'interface' | 'outside', constru
   return own ?? (kind === 'interface' ? INTERFACE_COLOR : portionFill(constructionId, 'outside'));
 }
 
-function addRoom(pieces: ScenePiece[], labels: SceneLabel[], project: Project, room: Room): void {
+/** A room's surfaces and openings as plain coloured boxes (Realistic materials off). */
+function addRoom(pieces: ScenePiece[], project: Project, room: Room): void {
   const rooms = project.rooms;
   if (room.heightM <= 0) return;
   const outline = room.outline && room.outline.length >= 3 ? room.outline : room.lengthM > 0 && room.widthM > 0 ? rectOutline(room) : null;
@@ -298,7 +305,12 @@ function addRoom(pieces: ScenePiece[], labels: SceneLabel[], project: Project, r
       });
     });
   }
+}
 
+function addRoomLabel(labels: SceneLabel[], project: Project, room: Room): void {
+  if (room.heightM <= 0) return;
+  const outline = room.outline && room.outline.length >= 3 ? room.outline : room.lengthM > 0 && room.widthM > 0 ? rectOutline(room) : null;
+  if (!outline) return;
   const center = outlineCentroid(outline);
   const area = Math.abs(polygonArea(outline));
   labels.push({
@@ -689,14 +701,18 @@ function addDucts(pieces: ScenePiece[], labels: SceneLabel[], project: Project, 
   }
 }
 
-/** Everything the 3D view draws for a project. */
-export function buildScene(project: Project): Scene3D {
+/** Everything the 3D view draws for a project. `realistic` draws the building in its materials instead of flat colours. */
+export function buildScene(project: Project, { realistic = false }: { realistic?: boolean } = {}): Scene3D {
   const pieces: ScenePiece[] = [];
   const labels: SceneLabel[] = [];
   const solids: SolidBox[] = [];
   const services = new Set<DuctService>();
-  for (const room of project.rooms) addRoom(pieces, labels, project, room);
-  addDrawnWalls(pieces, project);
+  if (realistic) addBuilding(pieces, project);
+  else {
+    for (const room of project.rooms) addRoom(pieces, project, room);
+    addDrawnWalls(pieces, project);
+  }
+  for (const room of project.rooms) addRoomLabel(labels, project, room);
   const hangs = hangingTerminals(project);
   addEquipment(pieces, labels, solids, project, hangs);
   addDucts(pieces, labels, project, services, hangs);

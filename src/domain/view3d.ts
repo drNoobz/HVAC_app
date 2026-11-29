@@ -20,6 +20,8 @@ export interface View3DSettings {
   ghostSurfaces: boolean;
   /** Sun shadows, as Revit's Shadows switch. */
   shadows: boolean;
+  /** Walls, openings, floors and roofs in the materials of their constructions, rather than flat plan colours. */
+  realistic: boolean;
   categories: Record<SceneCategory, CategoryGraphics>;
 }
 
@@ -31,7 +33,7 @@ export const GHOST_OPACITY = 0.22;
 export function defaultView3D(): View3DSettings {
   const categories = {} as Record<SceneCategory, CategoryGraphics>;
   for (const entry of SCENE_CATEGORIES) categories[entry.id] = { visible: true, transparency: 0 };
-  return { fadeByPhase: true, ghostSurfaces: false, shadows: true, categories };
+  return { fadeByPhase: true, ghostSurfaces: false, shadows: true, realistic: true, categories };
 }
 
 export function loadView3D(): View3DSettings {
@@ -49,7 +51,7 @@ export function loadView3D(): View3DSettings {
         transparency: Math.max(0, Math.min(100, Math.round(Number(saved.transparency) || 0))),
       };
     }
-    return { fadeByPhase: raw.fadeByPhase !== false, ghostSurfaces: raw.ghostSurfaces === true, shadows: raw.shadows !== false, categories };
+    return { fadeByPhase: raw.fadeByPhase !== false, ghostSurfaces: raw.ghostSurfaces === true, shadows: raw.shadows !== false, realistic: raw.realistic !== false, categories };
   } catch {
     return base;
   }

@@ -115,7 +115,8 @@ export function planningIssues(project: Project): PlanningIssue[] {
       }
     }
     for (const opening of room.openings) {
-      if (!hasStack(opening.constructionId, opening.layers)) {
+      // A plain opening is a hole: it has nothing to be built of.
+      if (opening.kind !== 'opening' && !hasStack(opening.constructionId, opening.layers)) {
         issues.push({
           id: `opening-stack-${opening.id}`,
           message: `${room.name} ${opening.kind} on the ${wallNameInText(room, { face: opening.face }, rooms, project.northDeg)} has no construction.`,

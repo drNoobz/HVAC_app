@@ -63,7 +63,8 @@ unamended**.
 |---|---|
 | Ventilation and exhaust rates | IMC 2021 §403 (Table 403.3.1.1); ASHRAE 62.1-2022 |
 | Kitchen hoods, grease ducts, make-up air | IMC 2021 §506–508; NFPA 96-2021; UL 710 hood listing |
-| Occupant load | IBC 2021 Table 1004.5 |
+| Occupant load, exits | IBC 2021 Table 1004.5; Chapter 10 (two exits over 49 people, doors swinging out) |
+| Entrance doors | ADA Standards §404; IECC 2021 §C402 vestibules |
 | Energy (economizer, demand-controlled ventilation, energy recovery) | IECC 2021 §C403 or ASHRAE 90.1-2019 |
 | Food-service rules | FDA Food Code as adopted by the state |
 
@@ -88,6 +89,7 @@ Before placing anything, write one requirement record per room. Fields:
 | Hoods | Type I over grease-producing appliances, sized for 6 in overhang, at the listing rate (IMC §507, NFPA 96). Type II over steam or heat (for example dishwashers) unless the machine is listed otherwise. |
 | Make-up air | About equal to the kitchen exhaust from all sources, interlocked with the hood fan (IMC §508) |
 | Energy rules | Economizer by climate zone and size; demand-controlled ventilation for spaces over 500 ft² at ≥ 25 people per 1,000 ft² on systems with an economizer or modulating outdoor-air damper (IECC §C403.7.1); energy recovery above the IECC thresholds |
+| Way in and out | A building template needs its public entrance, a vestibule where the energy code asks for one, and its exits. Check the plan for them before equipment: the restaurant once had no outside door at all |
 | Food code | Hood coverage and cleanable surfaces; ventilation enough to keep condensation and grease off surfaces |
 
 Put the records in the template review document as a table, with the section cited on each number.

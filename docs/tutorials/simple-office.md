@@ -210,14 +210,16 @@ You can also right-click any duct and choose **Draw branch**, then click the duc
 
 - **Schedule** (top centre) lists the equipment, construction and a bill of materials.
 - **Export** (top right): **Schedule CSV**, **Project summary JSON**, or **Print schedule**.
-- **3D** (top of the canvas) shows the building, the loads, the equipment and the ducts in their air colours. Units, fans and
+- **3D** (top of the canvas) shows the building, the loads, the equipment and the ducts in their air colours. Walls,
+  floors and roofs show the materials of the constructions you picked; wall tops and roof edges keep the plan's colours,
+  and a surface with no construction stays plain. Doors stand open the way the plan shows. Units, fans and
   hoods are drawn as the kind of equipment they are, in their catalogue size; they are generic shapes, not a
   manufacturer's drawing. Loads look like what they are too: appliances in their own size, with an outline on the
   floor in their category colour, and people, desks and light fixtures. Where each person, desk or fixture stands is an
   illustration; the numbers come from the load itself. Drag to orbit, right-drag to pan, scroll to zoom. Click to select; layers outside the current phase recede and let clicks through.
   Pale chevrons on each duct point the way the air flows; diffusers and grilles hang from the end of their duct.
 - In 3D, **Layers → Visibility and graphics**: **Fade by phase**, **Ghost surfaces** (see-through walls, floors,
-  ceilings, doors and windows), **Shadows** (sun shadows on or off), and per category a tick box to hide it and a **Transparency** slider.
+  ceilings, doors and windows), **Realistic materials** (off gives plain plan colours), **Shadows** (sun shadows on or off), and per category a tick box to hide it and a **Transparency** slider.
 
 ---
 

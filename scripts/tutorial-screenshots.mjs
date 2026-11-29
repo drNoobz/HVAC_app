@@ -523,7 +523,7 @@ async function main() {
       await t.sleep(1200);
     });
     await shot('17b-3d-graphics', t =>
-      t.mark([t.btn('Layers ▾'), { el: [t.layersRow('Fade by phase'), t.layersRow('Ghost surfaces'), t.layersRow('Shadows')], badge: 'l' }, { el: document.querySelector('.vg-grid'), pad: 2, badge: 'l' }])
+      t.mark([t.btn('Layers ▾'), { el: [t.layersRow('Fade by phase'), t.layersRow('Ghost surfaces'), t.layersRow('Realistic materials'), t.layersRow('Shadows')], badge: 'l' }, { el: document.querySelector('.vg-grid'), pad: 2, badge: 'l' }])
     );
 
     // 18. Schedule and export
