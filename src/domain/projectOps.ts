@@ -1,9 +1,12 @@
 import { equipmentSizeM, getProduct, type CatalogProduct } from './catalog';
-import { builtinAssembly, cloneLayers, findAssembly, type ConstructionAssembly } from './constructionLibrary';
+import { builtinAssembly, cloneLayers, findAssembly, getAssembly, type ConstructionAssembly } from './constructionLibrary';
 import { ductPairAllowed, getDuctProduct } from './ductCatalog';
 import { defaultSections } from './airUnits';
 import { ductElevation, linkedPort, nearestNode, nearestRun, polylineLength, sealDuct } from './ducts';
 import { createId, nowIso } from './ids';
+import { isFixtureLoad } from './loadCatalog';
+import { offsetOnWall, openingCopies, openingLine, openingsOn, wallFields, wallLineOf, wallsBehind } from './openingWalls';
+import { placeBeside, type SpanItem } from './spanFit';
 import type {
   ControlPoint,
   DuctEnd,
@@ -23,8 +26,8 @@ import type {
   WallFace,
   WallRun,
 } from './types';
-import { openingWidth, outlineRoomOk, pointInOutline, polygonArea } from './wallDraw';
-import { blankWallAssignment, cloneWallAssignment, remapInterfaceWallKey, touchingRooms } from './walls';
+import { openingSize, openingWidth, outlineRoomOk, pointInOutline, polygonArea } from './wallDraw';
+import { blankWallAssignment, cloneWallAssignment, remapInterfaceWallKey, type WallRef } from './walls';
 
 export const UNASSIGNED_SURFACE = 'No construction material assigned. Choose one from the material library, or add a row there.';
 
@@ -106,7 +109,7 @@ export function createBlankProject(): Project {
     id: createId('prj'),
     name: 'Untitled project',
     location: '',
-    buildingType: 'restaurant',
+    buildingType: 'commercial',
     subtype: '',
     units: 'IP',
     details: '',
@@ -121,6 +124,16 @@ export function createBlankProject(): Project {
     createdAt: timestamp,
     updatedAt: timestamp,
   };
+}
+
+/** A name no other project has: "Untitled project", then "Untitled project 2". */
+export function freeProjectName(name: string, projects: readonly { name: string }[]): string {
+  const taken = new Set(projects.map(item => item.name.trim().toLowerCase()));
+  if (!taken.has(name.trim().toLowerCase())) return name;
+  const base = name.trim().replace(/ \d+$/, '');
+  let next = 2;
+  while (taken.has(`${base} ${next}`.toLowerCase())) next += 1;
+  return `${base} ${next}`;
 }
 
 export function cloneProject(source: Project, overrides?: Partial<Project>): Project {
@@ -223,6 +236,10 @@ export function cloneProject(source: Project, overrides?: Partial<Project>): Pro
         const equipmentId = equipmentIds.get(location.equipmentId);
         return equipmentId ? [{ ...point, id: createId('pt'), location: { ...location, equipmentId } }] : [];
       }
+      if (location.kind === 'duct') {
+        const systemId = systemIds.get(location.systemId);
+        return systemId ? [{ ...point, id: createId('pt'), location: { ...location, systemId } }] : [];
+      }
       const roomId = roomIds.get(location.roomId);
       if (!roomId) return [];
       return [{ ...point, id: createId('pt'), location: { ...location, roomId, equipmentId: location.equipmentId ? (equipmentIds.get(location.equipmentId) ?? null) : null } }];
@@ -247,7 +264,12 @@ export function cloneProject(source: Project, overrides?: Partial<Project>): Pro
   };
 }
 
-export function buildDrawnRoom(origin: { xM: number; yM: number; lengthM: number; widthM: number }, index: number): Room {
+/** How high a new space is: 10 ft, or 3 m. */
+export function newSpaceHeightM(units: Project['units']): number {
+  return units === 'IP' ? 3.048 : 3;
+}
+
+export function buildDrawnRoom(origin: { xM: number; yM: number; lengthM: number; widthM: number }, index: number, units: Project['units']): Room {
   return {
     id: createId('room'),
     name: `Space ${index + 1}`,
@@ -257,15 +279,15 @@ export function buildDrawnRoom(origin: { xM: number; yM: number; lengthM: number
     zM: 0,
     lengthM: origin.lengthM,
     widthM: origin.widthM,
-    heightM: 3.05,
+    heightM: newSpaceHeightM(units),
     surfaces: blankSurfaces(),
     openings: [],
     assumption: false,
   };
 }
 
-export function buildOutlineRoom(points: { x: number; y: number }[], index: number): Room | null {
-  const outline = points.map(point => ({ x: Number(point.x.toFixed(3)), y: Number(point.y.toFixed(3)) }));
+export function buildOutlineRoom(points: { x: number; y: number }[], index: number, units: Project['units']): Room | null {
+  const outline = points.map(point => ({ x: Number(point.x.toFixed(4)), y: Number(point.y.toFixed(4)) }));
   if (!outlineRoomOk(outline)) return null;
   const xs = outline.map(point => point.x);
   const ys = outline.map(point => point.y);
@@ -273,85 +295,167 @@ export function buildOutlineRoom(points: { x: number; y: number }[], index: numb
   const yM = Math.min(...ys);
   return {
     ...buildDrawnRoom(
-      { xM, yM, lengthM: Number((Math.max(...xs) - xM).toFixed(3)), widthM: Number((Math.max(...ys) - yM).toFixed(3)) },
+      { xM, yM, lengthM: Number((Math.max(...xs) - xM).toFixed(4)), widthM: Number((Math.max(...ys) - yM).toFixed(4)) },
       index,
+      units,
     ),
     outline,
   };
 }
 
-export function buildDimensionedRoom(count: number): Room {
+export function buildDimensionedRoom(count: number, units: Project['units']): Room {
   const column = count;
-  return buildDrawnRoom({ xM: column * 4.5, yM: 0, lengthM: 4, widthM: 3 }, count);
+  return buildDrawnRoom({ xM: column * 4.5, yM: 0, lengthM: 4, widthM: 3 }, count, units);
 }
 
-export function addOpening(room: Room, kind: OpeningKind, face?: WallFace, offsetM?: number): Room {
-  const assembly = kind === 'window' ? builtinAssembly('asm-window-dining') : kind === 'door' ? builtinAssembly('asm-door-restaurant') : undefined;
-  const host = face ?? (kind === 'window' ? 'ny' : 'px');
-  const opening: Opening =
-    kind === 'window'
-      ? { id: createId('open'), kind, face: host, offsetM: offsetM ?? 0.4, widthM: 1.2, heightM: 1.2, sillM: 0.9, constructionId: assembly?.id ?? null, layers: assembly ? cloneLayers(assembly.layers) : [] }
-      : {
-          id: createId('open'),
-          kind,
-          face: host,
-          offsetM: offsetM ?? 0.3,
-          widthM: kind === 'door' ? 0.9 : 1,
-          heightM: 2.13,
-          sillM: 0,
-          constructionId: assembly?.id ?? null,
-          layers: assembly ? cloneLayers(assembly.layers) : [],
-        };
+/** The construction the app gives a door or window when none is picked. */
+function openingAssembly(kind: OpeningKind, assemblyId?: string): ConstructionAssembly | undefined {
+  const picked = assemblyId ? getAssembly(assemblyId) : undefined;
+  if (picked) return picked;
+  return kind === 'window' ? builtinAssembly('asm-window-dining') : kind === 'door' ? builtinAssembly('asm-door-restaurant') : undefined;
+}
+
+function addOpening(room: Room, kind: OpeningKind, wall: WallRef, offsetM: number, units: Project['units'], assemblyId?: string, hinge?: Opening['hinge'], swing?: Opening['swing']): Room {
+  const assembly = openingAssembly(kind, assemblyId);
+  const size = openingSize(kind, units);
+  const opening: Opening = {
+    id: createId('open'),
+    kind,
+    ...wallFields(room, wall),
+    offsetM,
+    ...size,
+    ...(hinge ? { hinge } : {}),
+    ...(swing ? { swing } : {}),
+    constructionId: assembly?.id ?? null,
+    layers: assembly ? cloneLayers(assembly.layers) : [],
+  };
   return { ...room, openings: [...room.openings, opening] };
 }
 
-const TOUCH_M = 0.08;
-
-function partnerFace(room: Room, face: WallFace, other: Room): WallFace | null {
-  const plane = face === 'px' ? room.xM + room.lengthM : face === 'nx' ? room.xM : face === 'py' ? room.yM + room.widthM : room.yM;
-  if (face === 'px' || face === 'nx') {
-    const right = Math.abs(other.xM + other.lengthM - plane);
-    const left = Math.abs(other.xM - plane);
-    if (right > TOUCH_M && left > TOUCH_M) return null;
-    return right <= left ? 'px' : 'nx';
-  }
-  const top = Math.abs(other.yM + other.widthM - plane);
-  const bottom = Math.abs(other.yM - plane);
-  if (top > TOUCH_M && bottom > TOUCH_M) return null;
-  return top <= bottom ? 'py' : 'ny';
+function openingOverlaps(start: number, width: number, openings: readonly { offsetM: number; widthM: number }[]): boolean {
+  return openings.some(opening => start < opening.offsetM + opening.widthM - 0.02 && start + width > opening.offsetM + 0.02);
 }
 
-function openingOverlaps(start: number, width: number, openings: { offsetM: number; widthM: number; face?: WallFace }[], face?: WallFace): boolean {
-  return openings.some(opening => (face === undefined || opening.face === face) && start < opening.offsetM + opening.widthM - 0.02 && start + width > opening.offsetM + 0.02);
-}
-
-export function placeOpeningOnRoom(project: Project, roomId: string, kind: 'door' | 'window', face: WallFace, offsetM: number): Project {
+/**
+ * A door or window on a wall of a space, and on the other side of it where another space shares the wall. It goes to
+ * the free place nearest `preferredM`, or the middle; with none left, the project comes back as it was.
+ */
+export function placeOpeningOnRoom(project: Project, roomId: string, kind: 'door' | 'window', wall: WallRef, preferredM?: number, assemblyId?: string): Project {
   const room = project.rooms.find(item => item.id === roomId);
-  if (!room) return project;
-  const width = openingWidth(kind);
-  const span = face === 'px' || face === 'nx' ? room.widthM : room.lengthM;
-  if (offsetM < -0.02 || offsetM + width > span + 0.02) return project;
-  if (openingOverlaps(offsetM, width, room.openings, face)) return project;
-  let rooms = project.rooms.map(item => (item.id === roomId ? addOpening(item, kind, face, offsetM) : item));
-  const hostStart = (face === 'px' || face === 'nx' ? room.yM : room.xM) + offsetM;
-  for (const other of touchingRooms(room, face, project.rooms)) {
-    const shared = partnerFace(room, face, other);
-    if (!shared) continue;
-    const origin = shared === 'px' || shared === 'nx' ? other.yM : other.xM;
-    const otherSpan = shared === 'px' || shared === 'nx' ? other.widthM : other.lengthM;
-    const partnerOffset = Number((hostStart - origin).toFixed(3));
-    if (partnerOffset < -0.05 || partnerOffset + width > otherSpan + 0.05) continue;
-    if (openingOverlaps(partnerOffset, width, other.openings, shared)) continue;
-    rooms = rooms.map(item => (item.id === other.id ? addOpening(item, kind, shared, partnerOffset) : item));
+  const line = room && wallLineOf(room, wall);
+  const offsetM = freeSpotOnWall(project, roomId, kind, wall, preferredM);
+  if (!room || !line || offsetM == null) return project;
+  const width = openingWidth(kind, project.units);
+  let rooms = project.rooms.map(item => (item.id === roomId ? addOpening(item, kind, wall, offsetM, project.units, assemblyId) : item));
+  for (const behind of wallsBehind(project.rooms, room, wall, offsetM, width)) {
+    if (openingOverlaps(behind.offsetM, width, openingsOn(behind.room, behind.wall))) continue;
+    const there = wallLineOf(behind.room, behind.wall)!;
+    const same = there.dx * line.dx + there.dy * line.dy >= 0;
+    // One door: hung on the same post, and opening the same way.
+    const [hinge, swing] = kind === 'door' ? [same ? undefined : ('end' as const), 'out' as const] : [undefined, undefined];
+    rooms = rooms.map(item => (item.id === behind.room.id ? addOpening(item, kind, behind.wall, behind.offsetM, project.units, assemblyId, hinge, swing) : item));
   }
   return { ...project, rooms };
 }
 
+/** Where a door or window fits on a wall, as near as can be to a place along it: clear of the others, on both sides. */
+export function freeSpotOnWall(project: Project, roomId: string, kind: 'door' | 'window', wall: WallRef, preferredM?: number): number | null {
+  const room = project.rooms.find(item => item.id === roomId);
+  const line = room && wallLineOf(room, wall);
+  if (!room || !line) return null;
+  const width = openingWidth(kind, project.units);
+  const taken: SpanItem[] = [...openingsOn(room, wall)];
+  for (const other of project.rooms)
+    if (other.id !== room.id)
+      for (const opening of other.openings) {
+        const there = offsetOnWall(openingLine(other, opening), opening.offsetM, opening.widthM, line);
+        if (there != null && other.zM < room.zM + room.heightM && room.zM < other.zM + other.heightM) taken.push({ id: opening.id, offsetM: there, widthM: opening.widthM });
+      }
+  return placeBeside(preferredM ?? (line.length - width) / 2, width, line.length, taken);
+}
+
+/** Change an opening, and its other side when two spaces share the wall, so they stay one opening. */
+export function updateOpening(project: Project, roomId: string, openingId: string, patch: Partial<Opening>): Project {
+  const room = project.rooms.find(item => item.id === roomId);
+  const opening = room?.openings.find(item => item.id === openingId);
+  if (!room || !opening) return project;
+  const next = { ...opening, ...patch };
+  const own = openingLine(room, next);
+  const changes = new Map<string, Partial<Opening> | null>();
+  for (const copy of openingCopies(project.rooms, room, opening)) {
+    if (copy.opening.id === openingId) continue;
+    const there = patch.offsetM != null || patch.widthM != null ? offsetOnWall(own, next.offsetM, next.widthM, openingLine(copy.room, copy.opening)) : copy.opening.offsetM;
+    const { id: _id, face: _face, edge: _edge, hinge: _hinge, swing: _swing, ...shared } = patch;
+    changes.set(copy.opening.id, there == null ? null : { ...shared, offsetM: there });
+  }
+  return {
+    ...project,
+    rooms: project.rooms.map(item => ({
+      ...item,
+      // Its other side no longer meets it: it goes, as it would be a door to nowhere.
+      openings: item.openings.flatMap(candidate => {
+        if (candidate.id === openingId) return [next];
+        if (!changes.has(candidate.id)) return [candidate];
+        const change = changes.get(candidate.id);
+        return change ? [{ ...candidate, ...change }] : [];
+      }),
+    })),
+  };
+}
+
+/** Move an opening to another wall of its space. Null when it does not fit there. */
+export function moveOpeningToWall(project: Project, roomId: string, openingId: string, wall: WallRef): Project | null {
+  const room = project.rooms.find(item => item.id === roomId);
+  const opening = room?.openings.find(item => item.id === openingId);
+  const line = room && wallLineOf(room, wall);
+  if (!room || !opening || !line) return null;
+  const offsetM = placeBeside(opening.offsetM, opening.widthM, line.length, openingsOn(room, wall).filter(item => item.id !== openingId));
+  if (offsetM == null) return null;
+  const others = new Set(openingCopies(project.rooms, room, opening).map(copy => copy.opening.id).filter(id => id !== openingId));
+  const moved = { ...opening, ...wallFields(room, wall), offsetM };
+  const cleared = project.rooms.map(item => ({ ...item, openings: item.openings.flatMap(candidate => (candidate.id === openingId ? [moved] : others.has(candidate.id) ? [] : [candidate])) }));
+  const rooms = cleared.map(item => {
+    const behind = wallsBehind(cleared, room, wall, offsetM, opening.widthM).find(entry => entry.room.id === item.id);
+    if (!behind || openingOverlaps(behind.offsetM, opening.widthM, openingsOn(item, behind.wall))) return item;
+    const there = wallLineOf(item, behind.wall)!;
+    const same = there.dx * line.dx + there.dy * line.dy >= 0;
+    const hinge = (opening.hinge === 'end') === same ? ('end' as const) : undefined;
+    const copy: Opening = { ...moved, id: createId('open'), ...wallFields(item, behind.wall), offsetM: behind.offsetM, hinge, swing: opening.swing === 'out' ? undefined : 'out', layers: moved.layers ? cloneLayers(moved.layers) : undefined };
+    return { ...item, openings: [...item.openings, copy] };
+  });
+  return { ...project, rooms };
+}
+
+/** Remove an opening from both sides of its wall. */
+export function removeOpening(project: Project, roomId: string, openingId: string): Project {
+  const room = project.rooms.find(item => item.id === roomId);
+  const opening = room?.openings.find(item => item.id === openingId);
+  if (!room || !opening) return project;
+  const gone = new Set([openingId, ...openingCopies(project.rooms, room, opening).map(copy => copy.opening.id)]);
+  return { ...project, rooms: project.rooms.map(item => (item.openings.some(candidate => gone.has(candidate.id)) ? { ...item, openings: item.openings.filter(candidate => !gone.has(candidate.id)) } : item)) };
+}
+
+/** Another construction for a door or window, on both sides of a shared wall. Its size stays. */
+export function setOpeningAssembly(project: Project, roomId: string, openingId: string, assembly: ConstructionAssembly): Project {
+  const opening = project.rooms.find(item => item.id === roomId)?.openings.find(item => item.id === openingId);
+  if (!opening || opening.kind !== assembly.category) return project;
+  return updateOpening(project, roomId, openingId, { constructionId: assembly.id, layers: cloneLayers(assembly.layers) });
+}
+
+/** A floor, ceiling or roof construction on a space: a roof goes where the ceiling is. */
+export function setFaceAssembly(project: Project, roomId: string, assembly: ConstructionAssembly): Project {
+  const room = project.rooms.find(item => item.id === roomId);
+  const face = assembly.category === 'floor' ? 'floor' : assembly.category === 'ceiling' || assembly.category === 'roof' ? 'ceiling' : null;
+  if (!room || !face) return project;
+  const next: SurfaceAssignment = { materialKey: null, constructionId: assembly.id, layers: cloneLayers(assembly.layers), note: `${assembly.name}. ${assembly.notes}` };
+  return updateRoom(project, roomId, { assumption: false, surfaces: { ...room.surfaces, [face]: next } });
+}
+
 export function addWallRun(project: Project, line: { x0: number; y0: number; x1: number; y1: number }): Project {
-  const x0 = Number(line.x0.toFixed(3));
-  const y0 = Number(line.y0.toFixed(3));
-  const x1 = Number(line.x1.toFixed(3));
-  const y1 = Number(line.y1.toFixed(3));
+  const x0 = Number(line.x0.toFixed(4));
+  const y0 = Number(line.y0.toFixed(4));
+  const x1 = Number(line.x1.toFixed(4));
+  const y1 = Number(line.y1.toFixed(4));
   if (Math.hypot(x1 - x0, y1 - y0) < 0.4) return project;
   const run: WallRun = { id: createId('wall'), x0, y0, x1, y1, openings: [] };
   return { ...project, wallRuns: [...(project.wallRuns ?? []), run] };
@@ -360,7 +464,7 @@ export function addWallRun(project: Project, line: { x0: number; y0: number; x1:
 export function addWallRunOpening(project: Project, wallId: string, kind: 'door' | 'window', offsetM: number): Project {
   const run = (project.wallRuns ?? []).find(item => item.id === wallId);
   if (!run) return project;
-  const width = openingWidth(kind);
+  const width = openingWidth(kind, project.units);
   const length = Math.hypot(run.x1 - run.x0, run.y1 - run.y0);
   if (offsetM < -0.02 || offsetM + width > length + 0.02) return project;
   if (openingOverlaps(offsetM, width, run.openings)) return project;
@@ -376,9 +480,7 @@ export function addWallRunOpening(project: Project, wallId: string, kind: 'door'
                 id: createId('open'),
                 kind,
                 offsetM,
-                widthM: width,
-                heightM: kind === 'door' ? 2.13 : 1.2,
-                sillM: kind === 'door' ? 0 : 0.9,
+                ...openingSize(kind, project.units),
               },
             ],
           }
@@ -399,11 +501,11 @@ export function removeWallRunOpening(project: Project, wallId: string, id: strin
 }
 
 export function translateRoom(room: Room, dx: number, dy: number): Room {
-  const outline = room.outline?.map(point => ({ x: Number((point.x + dx).toFixed(3)), y: Number((point.y + dy).toFixed(3)) }));
+  const outline = room.outline?.map(point => ({ x: Number((point.x + dx).toFixed(4)), y: Number((point.y + dy).toFixed(4)) }));
   return {
     ...room,
-    xM: Number((room.xM + dx).toFixed(3)),
-    yM: Number((room.yM + dy).toFixed(3)),
+    xM: Number((room.xM + dx).toFixed(4)),
+    yM: Number((room.yM + dy).toFixed(4)),
     ...(outline ? { outline } : {}),
     assumption: false,
   };
@@ -426,6 +528,24 @@ export function removeRoom(project: Project, roomId: string): Project {
   };
 }
 
+/** What went with the spaces an edit removed, for the note that offers Undo. Null when nothing did. */
+export function removedSpacesNote(before: Project, after: Project): string | null {
+  const here = new Set(after.rooms.map(room => room.id));
+  const gone = before.rooms.filter(room => !here.has(room.id));
+  if (gone.length === 0) return null;
+  const ids = new Set(gone.map(room => room.id));
+  const count = (n: number, one: string, many = `${one}s`) => (n === 0 ? [] : [`${n} ${n === 1 ? one : many}`]);
+  const loads = (before.loads ?? []).filter(item => item.roomId && ids.has(item.roomId));
+  const fixtures = loads.filter(item => isFixtureLoad(item.loadId)).length;
+  const points = (before.controlPoints ?? []).length - (after.controlPoints ?? []).length;
+  const lost = [...count(loads.length - fixtures, 'load'), ...count(fixtures, 'fixture'), ...count(Math.max(0, points), 'control point')];
+  const homeless = after.equipment.filter(item => item.roomId === null && before.equipment.some(was => was.id === item.id && was.roomId && ids.has(was.roomId))).length;
+  if (lost.length === 0 && homeless === 0) return null;
+  const with_ = lost.length === 0 ? '' : `, with ${lost.length === 1 ? lost[0] : `${lost.slice(0, -1).join(', ')} and ${lost[lost.length - 1]}`}`;
+  const left = homeless === 0 ? '' : homeless === 1 ? ' 1 piece of equipment stays, in no space.' : ` ${homeless} pieces of equipment stay, in no space.`;
+  return `${gone.length === 1 ? gone[0].name : `${gone.length} spaces`} deleted${with_}.${left}`;
+}
+
 export function duplicateRoom(project: Project, roomId: string): Project {
   const room = project.rooms.find(item => item.id === roomId);
   if (!room) return project;
@@ -446,7 +566,7 @@ export function duplicateRoom(project: Project, roomId: string): Project {
       ceiling: cloneSurface(room.surfaces.ceiling),
     },
     openings: room.openings.map(opening => ({ ...opening, id: createId('open'), layers: opening.layers ? cloneLayers(opening.layers) : undefined })),
-    outline: room.outline?.map(point => ({ x: Number((point.x + 0.5).toFixed(3)), y: Number((point.y + 0.5).toFixed(3)) })),
+    outline: room.outline?.map(point => ({ x: Number((point.x + 0.5).toFixed(4)), y: Number((point.y + 0.5).toFixed(4)) })),
     edgeWalls: room.edgeWalls?.map(item => cloneWallAssignment(item)),
   };
   return { ...project, rooms: [...project.rooms, copy] };
@@ -549,6 +669,7 @@ export function removeEquipment(project: Project, id: string): Project {
     plantLoops: (project.plantLoops ?? []).map(loop => (loop.plantEquipmentId === id ? { ...loop, plantEquipmentId: null } : loop)),
     controlPoints: (project.controlPoints ?? []).flatMap(point => {
       if (point.location.kind === 'station') return point.location.equipmentId === id ? [] : [point];
+      if (point.location.kind === 'duct') return [point];
       return [point.location.equipmentId === id ? { ...point, location: { ...point.location, equipmentId: null } } : point];
     }),
   };
@@ -585,7 +706,7 @@ function pointAlong(points: readonly { x: number; y: number }[], distance: numbe
     const length = Math.hypot(b.x - a.x, b.y - a.y);
     if (left <= length || i === points.length - 1) {
       const t = length > 0 ? Math.min(1, Math.max(0, left / length)) : 0;
-      return { x: Number((a.x + (b.x - a.x) * t).toFixed(3)), y: Number((a.y + (b.y - a.y) * t).toFixed(3)), segment: i - 1 };
+      return { x: Number((a.x + (b.x - a.x) * t).toFixed(4)), y: Number((a.y + (b.y - a.y) * t).toFixed(4)), segment: i - 1 };
     }
     left -= length;
   }
@@ -659,7 +780,7 @@ export function hopUnder(project: Project, runId: string, otherId: string, at: {
     next = made.project;
     pieceId = made.tail;
   }
-  const zM = Number((other.zM - ductDepthM(other) / 2 - HOP_GAP_M - ductDepthM(run) / 2).toFixed(3));
+  const zM = Number((other.zM - ductDepthM(other) / 2 - HOP_GAP_M - ductDepthM(run) / 2).toFixed(4));
   return { project: { ...next, ducts: (next.ducts ?? []).map(item => (item.id === pieceId ? { ...item, zM } : item)) }, runId: pieceId };
 }
 
@@ -691,7 +812,7 @@ function attachEnd(
         const ducts = (project.ducts ?? []).map(item => (item.id === hit.run.id ? { ...item, [which]: { equipmentId: null, portId: null, nodeId: created.id } } : item));
         return { project: { ...project, ducts, ductNodes: [...(project.ductNodes ?? []), created] }, end: { equipmentId: null, portId: null, nodeId: created.id }, x: tip.x, y: tip.y };
       }
-      const created: DuctNode = { id: createId('node'), systemId, service, x: Number(hit.x.toFixed(3)), y: Number(hit.y.toFixed(3)) };
+      const created: DuctNode = { id: createId('node'), systemId, service, x: Number(hit.x.toFixed(4)), y: Number(hit.y.toFixed(4)) };
       const withNode = { ...project, ductNodes: [...(project.ductNodes ?? []), created] };
       return { project: splitRun(withNode, hit.run, { ...hit, x: created.x, y: created.y }, created.id), end: { equipmentId: null, portId: null, nodeId: created.id }, x: created.x, y: created.y };
     }
@@ -751,7 +872,7 @@ export function addDuct(
       widthM: input.widthM,
       heightM: input.shape === 'round' ? null : input.heightM && input.heightM > 0.05 ? input.heightM : input.widthM * 0.67,
       zM: ductElevation(next, ends.start, ends.end, points, input.shape === 'round' ? input.widthM : input.heightM && input.heightM > 0.05 ? input.heightM : input.widthM * 0.67),
-      points: points.map(point => ({ x: Number(point.x.toFixed(3)), y: Number(point.y.toFixed(3)) })),
+      points: points.map(point => ({ x: Number(point.x.toFixed(4)), y: Number(point.y.toFixed(4)) })),
       ...ends,
       penetrations: [],
       view,
@@ -836,8 +957,8 @@ export function syncDuctPorts(project: Project): Project {
     const node = (end: DuctEnd) => (end.nodeId ? (project.ductNodes ?? []).find(item => item.id === end.nodeId) : undefined);
     const start = linkedPort(project, run.start, view) ?? node(run.start);
     const end = linkedPort(project, run.end, view) ?? node(run.end);
-    if (start) points[0] = { x: Number(start.x.toFixed(3)), y: Number(start.y.toFixed(3)) };
-    if (end) points[points.length - 1] = { x: Number(end.x.toFixed(3)), y: Number(end.y.toFixed(3)) };
+    if (start) points[0] = { x: Number(start.x.toFixed(4)), y: Number(start.y.toFixed(4)) };
+    if (end) points[points.length - 1] = { x: Number(end.x.toFixed(4)), y: Number(end.y.toFixed(4)) };
     return sealDuct({ ...run, points }, project);
   });
   return { ...project, ducts };
@@ -862,15 +983,8 @@ export function removeSystem(project: Project, id: string): Project {
     equipment: project.equipment.map(item => (item.systemId === id ? { ...item, systemId: null } : item)),
     ducts: (project.ducts ?? []).filter(run => run.systemId !== id),
     ductNodes: (project.ductNodes ?? []).filter(node => node.systemId !== id),
+    controlPoints: (project.controlPoints ?? []).filter(point => !(point.location.kind === 'duct' && point.location.systemId === id)),
   };
-}
-
-/** Move a junction and pull the runs that end on it. */
-export function moveDuctNode(project: Project, id: string, x: number, y: number): Project {
-  return syncDuctPorts({
-    ...project,
-    ductNodes: (project.ductNodes ?? []).map(node => (node.id === id ? { ...node, x: Number(x.toFixed(3)), y: Number(y.toFixed(3)) } : node)),
-  });
 }
 
 export function footprintOutsideRoom(item: PlacedEquipment, room: Room | undefined): boolean {
@@ -901,11 +1015,11 @@ function clampPointInRoom(room: Room, xM: number, yM: number, hx: number, hy: nu
   const minY = room.yM + hy;
   const maxY = room.yM + room.widthM - hy;
   if (minX > maxX || minY > maxY) {
-    return { xM: Number((room.xM + room.lengthM / 2).toFixed(3)), yM: Number((room.yM + room.widthM / 2).toFixed(3)) };
+    return { xM: Number((room.xM + room.lengthM / 2).toFixed(4)), yM: Number((room.yM + room.widthM / 2).toFixed(4)) };
   }
   return {
-    xM: Number(Math.min(Math.max(xM, minX), maxX).toFixed(3)),
-    yM: Number(Math.min(Math.max(yM, minY), maxY).toFixed(3)),
+    xM: Number(Math.min(Math.max(xM, minX), maxX).toFixed(4)),
+    yM: Number(Math.min(Math.max(yM, minY), maxY).toFixed(4)),
   };
 }
 
@@ -940,7 +1054,7 @@ export function constrainComponentPosition(
   if (fits.length > 0) {
     const preferred = preferRoomId ? fits.find(room => room.id === preferRoomId) : undefined;
     const room = preferred ?? roomAtPoint(fits, xM, yM) ?? fits[0];
-    return { xM: Number(xM.toFixed(3)), yM: Number(yM.toFixed(3)), room };
+    return { xM: Number(xM.toFixed(4)), yM: Number(yM.toFixed(4)), room };
   }
   const host =
     (preferRoomId ? rooms.find(room => room.id === preferRoomId) : undefined) ??
@@ -952,7 +1066,7 @@ export function constrainComponentPosition(
     return { ...clamped, room: host };
   }
   if (!rooms.some(room => aabbHitsRoom(room, xM, yM, hx, hy))) {
-    return { xM: Number(xM.toFixed(3)), yM: Number(yM.toFixed(3)), room: null };
+    return { xM: Number(xM.toFixed(4)), yM: Number(yM.toFixed(4)), room: null };
   }
   const hit = rooms.find(room => aabbHitsRoom(room, xM, yM, hx, hy))!;
   return { ...clampPointInRoom(hit, xM, yM, hx, hy), room: hit };

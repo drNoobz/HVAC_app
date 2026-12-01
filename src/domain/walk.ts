@@ -5,6 +5,7 @@
  */
 import { FLOOR_TOP_M, walkWalls, type WalkWall } from './buildingScene';
 import { equipmentSizeM, getProduct } from './catalog';
+import { isPassable } from './loadCatalog';
 import { loadPlanSize } from './loads';
 import { outdoorCorners } from './outdoor';
 import { outdoorWalls } from './outdoorScene';
@@ -180,7 +181,7 @@ export function walkStart(project: Project, world: WalkWorld, roomId: string | n
     ...pieces.flatMap(piece =>
       piece.shape === 'model' && piece.category === 'loads' ? (piece.copies ?? []).filter(copy => copy.at[2] > z - 0.1 && copy.at[2] < z + 1).map(copy => ({ x: copy.at[0], y: copy.at[1], r: 0.5 })) : [],
     ),
-    ...(project.loads ?? []).map(item => {
+    ...(project.loads ?? []).filter(item => !isPassable(item.loadId)).map(item => {
       const size = loadPlanSize(item);
       return { x: item.xM, y: item.yM, r: size ? Math.hypot(size.lengthM, size.widthM) / 2 : 0.5 };
     }),

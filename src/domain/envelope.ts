@@ -9,7 +9,9 @@ import {
   type ConstructionMaterial,
 } from './constructionLibrary';
 import { roomAreaM2, roomLoads, sumLoads } from './loads';
+import { anchorWall, openingsOn } from './openingWalls';
 import type { Project, Room, Selection, SiteClimate, StackLayer, WallFace } from './types';
+import { buildingAir } from './ventilation';
 import { northDegrees, interfaceTargets } from './walls';
 
 // TODO(next): replace fixed air changes with the ASHRAE Fundamentals Ch. 16 wind and stack model
@@ -50,18 +52,6 @@ export type CoolPart = (typeof COOL_PARTS)[number];
 export const HEAT_PARTS = ['walls', 'roof', 'windows', 'doors', 'floor', 'infiltration'] as const;
 export type HeatPart = (typeof HEAT_PARTS)[number];
 
-export const PART_LABEL: Record<CoolPart | HeatPart, string> = {
-  walls: 'Walls',
-  roof: 'Roof',
-  windowConduction: 'Window conduction',
-  windowSolar: 'Window solar',
-  windows: 'Windows',
-  doors: 'Doors',
-  floor: 'Slab edge',
-  infiltration: 'Infiltration',
-  internal: 'Internal loads',
-};
-
 export interface RoomDesignLoad {
   roomId: string;
   surfaces: ExteriorSurface[];
@@ -76,10 +66,20 @@ export interface RoomDesignLoad {
   missing: string[];
 }
 
+export interface VentilationLoad {
+  outdoorM3s: number;
+  /** Null without the design temperatures it needs. */
+  coolingSensibleW: number | null;
+  coolingLatentW: number | null;
+  heatingW: number | null;
+}
+
 export interface DesignLoadReport {
   rooms: RoomDesignLoad[];
   block: { hour: number; sensibleW: number; latentW: number } | null;
   heatingW: number | null;
+  /** The units' outdoor air, brought to the indoor targets. Not part of the spaces' loads. */
+  ventilation: VentilationLoad;
   gaps: string[];
 }
 
@@ -180,9 +180,9 @@ export function exteriorSurfaces(
     const normal = edgeNormal(room, side.anchor);
     if (!normal) continue;
     const az = azimuth(normal, north);
-    const face = side.anchor.startsWith('f:') ? (side.anchor.slice(2) as WallFace) : null;
-    const openings = face
-      ? room.openings.filter(item => item.face === face && item.offsetM + item.widthM / 2 >= side.startM - 0.02 && item.offsetM + item.widthM / 2 <= side.endM + 0.02)
+    const wall = anchorWall(side.anchor);
+    const openings = wall
+      ? openingsOn(room, wall).filter(item => item.offsetM + item.widthM / 2 >= side.startM - 0.02 && item.offsetM + item.widthM / 2 <= side.endM + 0.02)
       : [];
     let openArea = 0;
     for (const opening of openings) {
@@ -255,6 +255,22 @@ export function siteGaps(site: SiteClimate): string[] {
   if (site.longitudeDeg == null || site.timeZoneH == null) gaps.push('Solar time equals clock time until longitude and time zone are set.');
   if (site.infiltrationAch == null) gaps.push('Infiltration is left out of spaces without their own air-change rate until a default is set.');
   return gaps;
+}
+
+/** Cooling, drying and heating outdoor air from the design day to the indoor targets, before any heat recovery. */
+export function ventilationLoad(project: Project, outdoorM3s: number, heatBelowK = 0): VentilationLoad {
+  const site = siteOf(project);
+  const pressureRatio = pressureKpa(site.elevationM) / 101.325;
+  const flowLs = outdoorM3s * 1000;
+  const p = pressureKpa(site.elevationM);
+  const wIn = humidityRatioRh(site.indoorCoolC, site.indoorCoolRh, p);
+  const wOut = site.coolingDbC != null && site.coolingWbC != null ? humidityRatioWb(site.coolingDbC, site.coolingWbC, p) : null;
+  return {
+    outdoorM3s,
+    coolingSensibleW: site.coolingDbC == null ? null : 1.23 * flowLs * Math.max(0, site.coolingDbC - site.indoorCoolC) * pressureRatio,
+    coolingLatentW: wOut == null ? null : 3010 * flowLs * Math.max(0, wOut - wIn) * pressureRatio,
+    heatingW: site.heatingDbC == null ? null : 1.23 * flowLs * Math.max(0, site.indoorHeatC - heatBelowK - site.heatingDbC) * pressureRatio,
+  };
 }
 
 const zeroParts = <K extends string>(keys: readonly K[]) => Object.fromEntries(keys.map(key => [key, 0])) as Record<K, number>;
@@ -348,7 +364,7 @@ export function designLoads(project: Project, assemblies: ConstructionAssembly[]
     block = { hour: peakIndex + 1, sensibleW: sums[peakIndex], latentW: rooms.reduce((sum, room) => sum + (room.cooling?.latentW ?? 0), 0) };
   }
   const heatingW = site.heatingDbC != null ? rooms.reduce((sum, room) => sum + (room.heating?.totalW ?? 0), 0) : null;
-  return { rooms, block, heatingW, gaps: siteGaps(site) };
+  return { rooms, block, heatingW, ventilation: ventilationLoad(project, buildingAir(project).outdoorM3s), gaps: siteGaps(site) };
 }
 
 export function hourLabel(hour: number): string {

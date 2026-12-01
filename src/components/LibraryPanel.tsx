@@ -1,10 +1,10 @@
 'use client';
 
-import { Fragment, useMemo, useRef, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { createId } from '@/domain/ids';
-import { downloadText } from '@/domain/download';
 import {
-  CATALOG,
+  shelfOf,
+  listProducts,
   CATEGORY_LABEL,
   FAMILY_CATEGORIES,
   type CatalogProduct,
@@ -12,15 +12,14 @@ import {
   type EquipmentFamily,
 } from '@/domain/catalog';
 import {
+  allAssemblies,
+  allMaterials,
   ASSEMBLY_CATEGORIES,
+  ASSEMBLY_FAMILIES,
   CONSTRUCTION_CATEGORIES,
   constructionCategoryLabel,
-  importAssemblies,
-  ASSEMBLY_FAMILIES,
-  importMaterials,
-  libraryDocument,
-  mergeAssemblies,
-  mergeLibrary,
+  databaseAssembly,
+  databaseMaterial,
   parseAssembly,
   parseMaterial,
   formatR,
@@ -28,7 +27,6 @@ import {
   formatThickness,
   formatU,
   type AssemblyCategory,
-  type ConstructionAssembly,
   type ConstructionCategory,
   type ConstructionMaterial,
 } from '@/domain/constructionLibrary';
@@ -36,9 +34,15 @@ import { DUCT_CATALOG, roughnessLabel, sizeSummary, streamLabels, type DuctProdu
 import { PACKAGE_GROUPS, packageSummary } from '@/domain/systemPackages';
 import { deleteUserPackage } from '@/domain/systemTemplates';
 import { useSystemPackages } from './useSystemPackages';
-import { SYSTEM_KINDS } from '@/domain/types';
+import { removeConstruction, saveAssembly, saveMaterial } from '@/domain/itemStore';
+import { SYSTEM_KINDS, type Project } from '@/domain/types';
 import { DuctPictures, PackagePictures, ProductPictures } from './ItemPictures';
+import { ImportPanel } from './ImportPanel';
+import { LookDialog } from './LookDialog';
+import { builtinModelUrl } from './modelFile';
 import { StackEditor } from './StackEditor';
+import { MaterialPictures, StackPictures } from './StackPictures';
+import { useItemDatabases } from './useItemDatabases';
 
 const EMPTY_DRAFT = {
   name: '',
@@ -48,6 +52,7 @@ const EMPTY_DRAFT = {
   rIp: '',
   uIp: '',
   uSi: '',
+  conductivity: '',
   shgc: '',
   source: '',
   notes: '',
@@ -55,7 +60,7 @@ const EMPTY_DRAFT = {
 };
 
 type Draft = typeof EMPTY_DRAFT;
-type LibrarySection = 'construction' | EquipmentFamily | 'ducts' | 'packages';
+type LibrarySection = 'databases' | 'construction' | EquipmentFamily | 'ducts' | 'packages';
 type DuctGroup = DuctProduct['group'] | 'all';
 type ConstructionMode = 'components' | 'layers';
 
@@ -68,6 +73,7 @@ function draftFrom(material: ConstructionMaterial): Draft {
     rIp: material.rIp == null ? '' : String(material.rIp),
     uIp: material.uIp == null ? '' : String(material.uIp),
     uSi: material.uSi == null ? '' : String(material.uSi),
+    conductivity: material.conductivity == null ? '' : String(material.conductivity),
     shgc: material.shgc == null ? '' : String(material.shgc),
     source: material.source,
     notes: material.notes,
@@ -82,20 +88,27 @@ function productSpec(product: CatalogProduct): string {
 }
 
 export function LibraryPanel({
-  added,
-  onChange,
-  addedAssemblies,
-  onAssembliesChange,
+  projects,
+  onShowInCatalogue,
 }: {
-  added: ConstructionMaterial[];
-  onChange: (next: ConstructionMaterial[]) => void;
-  addedAssemblies: ConstructionAssembly[];
-  onAssembliesChange: (next: ConstructionAssembly[]) => void;
+  projects: readonly Project[];
+  /** Go to the Catalogue of the open project, at a database's items. Absent on the start screen. */
+  onShowInCatalogue?: (databaseId: string, phase: 'spaces' | 'systems') => void;
 }) {
-  const materials = useMemo(() => mergeLibrary(added), [added]);
-  const assemblies = useMemo(() => mergeAssemblies(addedAssemblies), [addedAssemblies]);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const [section, setSection] = useState<LibrarySection>('construction');
+  const [section, setSection] = useState<LibrarySection>('databases');
+  const databases = useItemDatabases();
+  // As the databases have them, whatever the open project keeps. What only a project keeps is not in the Library.
+  const materials = useMemo(
+    () => allMaterials().flatMap(item => (item.origin === 'builtin' ? item : (databaseMaterial(item.id) ?? []))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [databases],
+  );
+  const assemblies = useMemo(
+    () => allAssemblies().flatMap(item => (item.origin === 'builtin' ? item : (databaseAssembly(item.id) ?? []))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [databases],
+  );
+  const [look, setLook] = useState<{ id: string; part: 'picture' | 'model' } | null>(null);
   const packages = useSystemPackages();
   const [constructionMode, setConstructionMode] = useState<ConstructionMode>('components');
   const [category, setCategory] = useState<ConstructionCategory | 'all'>('all');
@@ -128,12 +141,12 @@ export function LibraryPanel({
 
   const visible = materials.filter(item => {
     if (category !== 'all' && item.category !== category) return false;
-    const haystack = `${item.name} ${item.typicalUse} ${item.source} ${item.potentialSupplier}`.toLowerCase();
+    const haystack = `${item.name} ${item.typicalUse} ${item.source} ${item.potentialSupplier} ${item.database?.name ?? ''}`.toLowerCase();
     return haystack.includes(query.trim().toLowerCase());
   });
   const visibleAssemblies = assemblies.filter(item => {
     if (category !== 'all' && item.category !== category) return false;
-    const haystack = `${item.name} ${item.typicalUse} ${item.notes} ${ASSEMBLY_FAMILIES.find(family => family.id === item.family)?.label ?? ''}`.toLowerCase();
+    const haystack = `${item.name} ${item.typicalUse} ${item.notes} ${ASSEMBLY_FAMILIES.find(family => family.id === item.family)?.label ?? ''} ${item.database?.name ?? ''}`.toLowerCase();
     return haystack.includes(query.trim().toLowerCase());
   });
 
@@ -142,15 +155,16 @@ export function LibraryPanel({
   const familyProducts = useMemo(() => {
     if (!equipmentFamily) return [];
     const needle = query.trim().toLowerCase();
-    return CATALOG.filter(product => {
+    return listProducts(true).filter(product => {
       if (!FAMILY_CATEGORIES[equipmentFamily].includes(product.category)) return false;
-      if (equipmentCategory !== 'all' && product.category !== equipmentCategory) return false;
+      if (equipmentCategory !== 'all' && shelfOf(product) !== equipmentCategory) return false;
       if (!needle) return true;
-      return `${product.name} ${product.manufacturer} ${product.model} ${product.supplier} ${CATEGORY_LABEL[product.category]}`
+      return `${product.name} ${product.manufacturer} ${product.model} ${product.supplier} ${CATEGORY_LABEL[shelfOf(product)]} ${product.database?.name ?? ''}`
         .toLowerCase()
         .includes(needle);
     });
-  }, [equipmentFamily, equipmentCategory, query]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [equipmentFamily, equipmentCategory, query, databases]);
 
   const constructionCounts = useMemo(() => {
     const source = constructionMode === 'components' ? assemblies : materials;
@@ -161,11 +175,12 @@ export function LibraryPanel({
 
   const equipmentCounts = useMemo(() => {
     if (!equipmentFamily) return { all: 0 } as Record<string, number>;
-    const inFamily = CATALOG.filter(product => FAMILY_CATEGORIES[equipmentFamily].includes(product.category));
+    const inFamily = listProducts(true).filter(product => FAMILY_CATEGORIES[equipmentFamily].includes(product.category));
     const counts: Record<string, number> = { all: inFamily.length };
-    for (const item of familyCategories) counts[item] = inFamily.filter(product => product.category === item).length;
+    for (const item of familyCategories) counts[item] = inFamily.filter(product => shelfOf(product) === item).length;
     return counts;
-  }, [equipmentFamily, familyCategories]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [equipmentFamily, familyCategories, databases]);
 
   const openAdd = () => {
     setEditingId(null);
@@ -181,6 +196,8 @@ export function LibraryPanel({
     setFormOpen(true);
   };
 
+  const failed = () => setMessage('The browser refused to store that: its storage may be full.');
+
   const saveDraft = () => {
     const parsed = parseMaterial(
       {
@@ -190,10 +207,11 @@ export function LibraryPanel({
         rIp: draft.rIp.trim() === '' ? null : Number(draft.rIp),
         uIp: draft.uIp.trim() === '' ? null : Number(draft.uIp),
         uSi: draft.uSi.trim() === '' ? null : Number(draft.uSi),
+        conductivity: draft.conductivity.trim() === '' ? null : Number(draft.conductivity),
         shgc: draft.shgc.trim() === '' ? null : Number(draft.shgc),
         deriveComplement: true,
       },
-      editingId ? (added.find(item => item.id === editingId)?.origin ?? 'manual') : 'manual'
+      editingId ? (databaseMaterial(editingId)?.origin ?? 'manual') : 'manual'
     );
     if (!parsed.ok) {
       setFormError(parsed.error);
@@ -203,12 +221,16 @@ export function LibraryPanel({
       setFormError('That id is already in the library.');
       return;
     }
-    const next = editingId
-      ? added.map(item => (item.id === editingId ? parsed.material : item))
-      : [...added, parsed.material];
-    onChange(next);
-    setFormOpen(false);
-    setMessage(editingId ? `Updated ${parsed.material.name}.` : `Added ${parsed.material.name}.`);
+    const was = editingId ? databaseMaterial(editingId) : undefined;
+    // A window or door imported as a whole unit goes on being one: its component takes the new name.
+    const unit = was && allAssemblies().find(item => item.unitOf === was.id);
+    const { material } = parsed;
+    saveMaterial(material)
+      .then(() => (unit ? saveAssembly({ ...unit, name: material.name }) : undefined))
+      .then(() => {
+        setFormOpen(false);
+        setMessage(editingId ? `Updated ${material.name}.` : `Added ${material.name} to My items.`);
+      }, failed);
   };
 
   const saveComponent = () => {
@@ -227,7 +249,7 @@ export function LibraryPanel({
         series: componentCategory !== 'ceiling',
         layers: [{ materialId: first.id, thicknessMm: null, place: 'Layer 1' }],
         source: 'Added in this browser.',
-        notes: 'Custom restaurant component.',
+        notes: 'Planning values.',
       },
       'manual'
     );
@@ -235,35 +257,15 @@ export function LibraryPanel({
       setComponentError(parsed.error);
       return;
     }
-    onAssembliesChange([...addedAssemblies, parsed.assembly]);
-    setComponentOpen(false);
-    setComponentName('');
-    setComponentUse('');
-    setComponentError(null);
-    setMessage(`Added ${parsed.assembly.name}. Swap its layers below, or pick it on a room.`);
-  };
-
-  const onFile = (file: File | undefined) => {
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const text = typeof reader.result === 'string' ? reader.result : '';
-      const materialResult = importMaterials(text, added);
-      const assemblyResult = importAssemblies(text, addedAssemblies);
-      const parts: string[] = [];
-      const materialFailed = materialResult.message.startsWith('That file') || materialResult.message.startsWith('The file must');
-      if (!materialFailed) {
-        onChange(materialResult.additions);
-        parts.push(materialResult.message);
-      }
-      if (!('error' in assemblyResult)) {
-        onAssembliesChange(assemblyResult.additions);
-        parts.push(`Components added ${assemblyResult.added}. Skipped ${assemblyResult.skipped}.`);
-        if (assemblyResult.errors.length > 0) parts.push(assemblyResult.errors.slice(0, 2).join(' '));
-      }
-      setMessage(parts.length > 0 ? parts.join(' ') : materialResult.message);
-    };
-    reader.readAsText(file);
+    const { assembly } = parsed;
+    saveAssembly(assembly).then(() => {
+      setComponentOpen(false);
+      setComponentName('');
+      setComponentUse('');
+      setComponentError(null);
+      setSelectedAssemblyId(assembly.id);
+      setMessage(`Added ${assembly.name} to My items. Swap its layers below, or drop it on a space from the Catalogue.`);
+    }, failed);
   };
 
   const ductGroups = ['Round metal', 'Rectangular', 'Flexible', 'Phenolic', 'Fabric', 'Grease'] as const;
@@ -291,6 +293,9 @@ export function LibraryPanel({
   return (
     <div className="library">
       <nav className="library-sections" aria-label="Library sections">
+        <button type="button" className={section === 'databases' ? 'active' : ''} onClick={() => switchSection('databases')}>
+          Your databases
+        </button>
         <button type="button" className={section === 'construction' ? 'active' : ''} onClick={() => switchSection('construction')}>
           Construction
         </button>
@@ -308,6 +313,10 @@ export function LibraryPanel({
           </button>
         </nav>
 
+      {section === 'databases' && <ImportPanel projects={projects} onShowInCatalogue={onShowInCatalogue} onLook={(id, part) => setLook({ id, part })} />}
+      {look && <LookDialog key={`${look.id}|${look.part}`} productId={look.id} start={look.part} onClose={() => setLook(null)} />}
+      {section !== 'databases' && (
+      <>
       <div className="library-toolbar">
         <label className="library-search">
           <span className="sr-only">Search</span>
@@ -356,27 +365,9 @@ export function LibraryPanel({
                     Add component
                   </button>
                 )}
-                <button type="button" className="btn" onClick={() => fileRef.current?.click()}>
-                  Load database
+                <button type="button" className="btn" title="Import a CSV or JSON list of materials or stackups" onClick={() => switchSection('databases')}>
+                  Import
                 </button>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => downloadText('construction-materials.json', JSON.stringify(libraryDocument(materials), null, 2), 'application/json')}
-                >
-                  Download JSON
-                </button>
-                <input
-                  ref={fileRef}
-                  type="file"
-                  accept="application/json,.json"
-                  hidden
-                  onChange={event => {
-                    const file = event.target.files?.[0];
-                    event.target.value = '';
-                    onFile(file);
-                  }}
-                />
               </>
             )}
           </div>
@@ -513,6 +504,10 @@ export function LibraryPanel({
                   <input value={draft.uSi} inputMode="decimal" onChange={event => setDraft({ ...draft, uSi: event.target.value })} />
                 </label>
                 <label className="field">
+                  <span>Conductivity (W/(m·K))</span>
+                  <input value={draft.conductivity} inputMode="decimal" onChange={event => setDraft({ ...draft, conductivity: event.target.value })} />
+                </label>
+                <label className="field">
                   <span>SHGC</span>
                   <input value={draft.shgc} inputMode="decimal" onChange={event => setDraft({ ...draft, shgc: event.target.value })} />
                 </label>
@@ -546,6 +541,7 @@ export function LibraryPanel({
               <table className="data-table">
                 <thead>
                   <tr>
+                    <th>2D · 3D</th>
                     <th>Component</th>
                     <th>Category</th>
                     <th>Typical use</th>
@@ -562,8 +558,11 @@ export function LibraryPanel({
                         onClick={() => setSelectedAssemblyId(current => (current === assembly.id ? null : assembly.id))}
                       >
                         <td>
+                          <StackPictures item={assembly} />
+                        </td>
+                        <td>
                           <strong>{assembly.name}</strong>
-                          <div className="cell-sub">{assembly.origin === 'builtin' ? 'Built-in' : 'Added'}</div>
+                          <div className="cell-sub">{assembly.database?.name ?? 'Built-in'}</div>
                         </td>
                         <td>
                           {constructionCategoryLabel[assembly.category]}
@@ -579,9 +578,10 @@ export function LibraryPanel({
                               className="btn danger"
                               onClick={event => {
                                 event.stopPropagation();
-                                onAssembliesChange(addedAssemblies.filter(item => item.id !== assembly.id));
-                                if (selectedAssemblyId === assembly.id) setSelectedAssemblyId(null);
-                                setMessage(`Removed ${assembly.name}. Rooms that already copied this stack keep their layers.`);
+                                removeConstruction(assembly.id).then(() => {
+                                  if (selectedAssemblyId === assembly.id) setSelectedAssemblyId(null);
+                                  setMessage(`Removed ${assembly.name}. Projects that use it keep their copy.`);
+                                }, failed);
                               }}
                             >
                               Remove
@@ -591,16 +591,14 @@ export function LibraryPanel({
                       </tr>
                       {selectedAssembly?.id === assembly.id && (
                         <tr className="library-detail">
-                          <td colSpan={6}>
+                          <td colSpan={7}>
                             <StackEditor
                               layers={assembly.layers}
                               materials={materials}
                               series={assembly.series}
                               units="IP"
                               readOnly={assembly.origin === 'builtin'}
-                              onChange={layers =>
-                                onAssembliesChange(addedAssemblies.map(item => (item.id === assembly.id ? { ...item, layers } : item)))
-                              }
+                              onChange={layers => void saveAssembly({ ...assembly, layers }).catch(failed)}
                             />
                           </td>
                         </tr>
@@ -609,7 +607,7 @@ export function LibraryPanel({
                   ))}
                   {visibleAssemblies.length === 0 && (
                     <tr>
-                      <td colSpan={6}>No components match.</td>
+                      <td colSpan={7}>No components match.</td>
                     </tr>
                   )}
                 </tbody>
@@ -622,6 +620,7 @@ export function LibraryPanel({
               <table className="data-table">
                 <thead>
                   <tr>
+                    <th>2D · 3D</th>
                     <th>Material</th>
                     <th>Category</th>
                     <th>Thickness</th>
@@ -636,6 +635,9 @@ export function LibraryPanel({
                 <tbody>
                   {visible.map(item => (
                     <tr key={item.id}>
+                      <td>
+                        <MaterialPictures item={item} />
+                      </td>
                       <td>
                         <strong>{item.name}</strong>
                         <div className="cell-sub">{item.typicalUse || 'Use not stated'}</div>
@@ -658,7 +660,7 @@ export function LibraryPanel({
                       <td>
                         {item.source || 'Not stated'}
                         <div className="cell-sub">
-                          {item.origin === 'builtin' ? 'Built-in' : item.origin === 'import' ? 'Imported' : 'Added'}
+                          {item.database?.name ?? 'Built-in'}
                         </div>
                       </td>
                       <td>{item.potentialSupplier}</td>
@@ -674,8 +676,7 @@ export function LibraryPanel({
                               type="button"
                               className="btn danger"
                               onClick={() => {
-                                onChange(added.filter(entry => entry.id !== item.id));
-                                setMessage(`Removed ${item.name}. Projects that already use this id keep the id.`);
+                                removeConstruction(item.id).then(() => setMessage(`Removed ${item.name}. Projects that use it keep their copy.`), failed);
                               }}
                             >
                               Remove
@@ -687,7 +688,7 @@ export function LibraryPanel({
                   ))}
                   {visible.length === 0 && (
                     <tr>
-                      <td colSpan={9}>No materials match.</td>
+                      <td colSpan={10}>No materials match.</td>
                     </tr>
                   )}
                 </tbody>
@@ -773,6 +774,11 @@ export function LibraryPanel({
                         <strong>{item.name}</strong>
                         <div className="cell-sub">{item.manufacturer} · {item.model}</div>
                         <div className="cell-sub">{item.material}</div>
+                        <div className="cell-sub">
+                          <a href={builtinModelUrl(item.id)} download={`${item.id}.stp`}>
+                            Download STP
+                          </a>
+                        </div>
                       </td>
                       <td>{item.supplier}</td>
                       <td>{item.shape === 'round' ? 'Round' : 'Rectangular'}</td>
@@ -820,10 +826,11 @@ export function LibraryPanel({
                   {familyProducts.map(product => (
                     <tr key={product.id}>
                       <td>
-                        <ProductPictures product={product} size="row" />
+                        <ProductPictures product={product} onPick={part => setLook({ id: product.id, part })} />
                       </td>
                       <td>
                         <strong>{product.name}</strong>
+                        {product.database && <div className="cell-sub">{product.database.name}</div>}
                         {product.documentUrl && (
                           <div className="cell-sub">
                             <a href={product.documentUrl} target="_blank" rel="noreferrer">
@@ -832,7 +839,7 @@ export function LibraryPanel({
                           </div>
                         )}
                       </td>
-                      <td>{CATEGORY_LABEL[product.category]}</td>
+                      <td>{CATEGORY_LABEL[shelfOf(product)]}</td>
                       <td>{product.manufacturer}</td>
                       <td>{product.model}</td>
                       <td>{productSpec(product) || 'Not stated'}</td>
@@ -850,6 +857,8 @@ export function LibraryPanel({
           )}
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 }

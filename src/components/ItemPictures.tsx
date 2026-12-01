@@ -3,13 +3,17 @@
 /** What an item looks like on the plan and in the 3D view, side by side: in the inspector and the Library. */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getProduct, type CatalogProduct } from '@/domain/catalog';
+import type { ControlProduct } from '@/domain/controlCatalog';
 import type { DuctProduct } from '@/domain/ductCatalog';
-import { ductLook, equipmentLook, loadLook, outdoorLook, type ItemLook } from '@/domain/itemLooks';
+import type { ModelFile } from '@/domain/itemFiles';
+import { controlLook, ductLook, equipmentLook, loadLook, modelFileLook, outdoorLook, type ItemLook } from '@/domain/itemLooks';
 import type { SystemPackage } from '@/domain/systemPackages';
 import { useTheme } from '@/domain/theme';
 import type { LoadItem, OutdoorItem, PlacedEquipment } from '@/domain/types';
+import { ControlPicture } from './ControlPictures';
 import { DuctPicture, LoadItemPicture, OutdoorPicture, PackagePicture } from './itemSymbols';
 import { ProductSymbol } from './unitSymbols';
+import { useItemFiles } from './useItemFiles';
 
 type PictureSize = 'card' | 'row';
 
@@ -50,14 +54,16 @@ function ModelPicture({ look, name }: { look: ItemLook; name: string }) {
   return <span ref={ref} className="item-picture-model">{image && <img src={image} alt={`${name} in 3D`} draggable={false} />}</span>;
 }
 
-function Pictures({ plan, look, name, size }: { plan: ReactNode; look: ItemLook | null; name: string; size: PictureSize }) {
+function Pictures({ plan, look, name, size }: { plan: ReactNode | null; look: ItemLook | null; name: string; size: PictureSize }) {
   const row = size === 'row';
   return (
     <div className={`item-pictures is-${size}`}>
-      <figure title={`${name} on the plan`}>
-        {plan}
-        {!row && <figcaption>2D</figcaption>}
-      </figure>
+      {plan && (
+        <figure title={`${name} on the plan`}>
+          {plan}
+          {!row && <figcaption>2D</figcaption>}
+        </figure>
+      )}
       {look && (
         <figure title={`${name} in 3D`}>
           <ModelPicture look={look} name={name} />
@@ -68,16 +74,35 @@ function Pictures({ plan, look, name, size }: { plan: ReactNode; look: ItemLook 
   );
 }
 
-/** A placed unit shows its own sections; a product shows its usual ones. */
-export function EquipmentPictures({ item, size = 'card' }: { item: Pick<PlacedEquipment, 'catalogId' | 'sections'>; size?: PictureSize }) {
+/** A placed unit shows its own sections; a product shows its usual ones. `plain` leaves out what the user picked for it. */
+export function EquipmentPictures({ item, size = 'card', only, plain = false }: { item: Pick<PlacedEquipment, 'catalogId' | 'sections'>; size?: PictureSize; only?: 'picture' | 'model'; plain?: boolean }) {
   const product = getProduct(item.catalogId);
-  const look = useMemo(() => equipmentLook({ catalogId: item.catalogId, sections: item.sections }), [item.catalogId, item.sections]);
+  const files = useItemFiles();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- files: what the item is drawn with.
+  const look = useMemo(() => equipmentLook({ catalogId: item.catalogId, sections: item.sections }, plain), [item.catalogId, item.sections, files, plain]);
   if (!product) return null;
-  return <Pictures plan={<ProductSymbol product={product} item={item} {...PLAN_SIZE[size]} />} look={look} name={product.name} size={size} />;
+  return <Pictures plan={only === 'model' ? null : <ProductSymbol product={product} item={item} plain={plain} {...PLAN_SIZE[size]} />} look={only === 'picture' ? null : look} name={product.name} size={size} />;
 }
 
-export function ProductPictures({ product, size }: { product: CatalogProduct; size?: PictureSize }) {
-  return <EquipmentPictures item={{ catalogId: product.id }} size={size} />;
+/** In the Library: a press on either picture opens what the item can be drawn with. */
+export function ProductPictures({ product, size = 'row', onPick }: { product: CatalogProduct; size?: PictureSize; onPick: (part: 'picture' | 'model') => void }) {
+  return (
+    <div className="pick-pictures">
+      {(['picture', 'model'] as const).map(part => (
+        <button key={part} type="button" aria-label={`Change the ${part === 'picture' ? '2D picture' : '3D model'} of ${product.name}`} title={part === 'picture' ? 'Change the 2D picture' : 'Change the 3D model'} onClick={() => onPick(part)}>
+          <EquipmentPictures item={{ catalogId: product.id }} size={size} only={part} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A user's own STEP model on its own. */
+export function ModelFilePicture({ file }: { file: ModelFile }) {
+  const files = useItemFiles();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- files: the model may still be read.
+  const look = useMemo(() => modelFileLook(file), [file, files]);
+  return <Pictures plan={null} look={look} name={file.name} size="row" />;
 }
 
 export function LoadPictures({ item, name }: { item: LoadItem; name: string }) {
@@ -90,6 +115,10 @@ export function OutdoorPictures({ item, name }: { item: OutdoorItem; name: strin
 
 export function DuctPictures({ product, size = 'card' }: { product: DuctProduct; size?: PictureSize }) {
   return <Pictures plan={<DuctPicture product={product} {...PLAN_SIZE[size]} />} look={ductLook(product)} name={product.name} size={size} />;
+}
+
+export function ControlPictures({ product }: { product: ControlProduct }) {
+  return <Pictures plan={<ControlPicture product={product} {...PLAN_SIZE.card} />} look={controlLook(product)} name={product.name} size="card" />;
 }
 
 /** A template's layout on the plan. */

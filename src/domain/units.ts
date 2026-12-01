@@ -3,8 +3,6 @@ import type { UnitSystem } from './types';
 export const METERS_PER_FOOT = 0.3048;
 /** 1 ft³/min in m³/s. */
 export const M3S_PER_CFM = 0.028316846592 / 60;
-/** 1 refrigeration ton in watts. */
-export const WATTS_PER_TON = 3516.85;
 /** 1 Btu/h in watts. */
 export const WATTS_PER_BTU_H = 0.29307107;
 
@@ -34,25 +32,78 @@ export function formatNumber(value: number, digits = 3): string {
   return String(Math.round(value * factor) / factor);
 }
 
-export function formatLength(meters: number, system: UnitSystem, digits = 3): string {
-  return `${formatNumber(mToLength(meters, system), digits)} ${lengthUnit(system)}`;
+/** To read, not to edit: 58,168. A field shows `formatNumber`, so that what is in it can be typed over. */
+export function showNumber(value: number, digits = 0): string {
+  if (!Number.isFinite(value)) return '';
+  return (Math.round(value * 10 ** digits) / 10 ** digits || 0).toLocaleString('en-US', { maximumFractionDigits: digits });
+}
+
+/** What was typed in a field, with or without thousands commas. NaN when it is no number. */
+export function readNumber(text: string): number {
+  const bare = text.trim().replace(/,(?=\d{3}(\D|$))/g, '');
+  return bare === '' ? Number.NaN : Number(bare);
+}
+
+/** "1 space", "3 spaces". */
+export function plural(count: number, one: string, many = `${one}s`): string {
+  return `${showNumber(count)} ${count === 1 ? one : many}`;
+}
+
+/** Decimals that mean something: a hundredth of a foot, a millimetre. */
+export function lengthDigits(system: UnitSystem): number {
+  return system === 'IP' ? 2 : 3;
+}
+
+export function formatLength(meters: number, system: UnitSystem, digits = lengthDigits(system)): string {
+  return `${showNumber(mToLength(meters, system), digits)} ${lengthUnit(system)}`;
 }
 
 export function formatArea(squareMeters: number, system: UnitSystem): string {
-  if (system === 'IP') return `${formatNumber(squareMeters * 10.7639104167, 0)} ft²`;
-  return `${formatNumber(squareMeters, 1)} m²`;
+  if (system === 'IP') return `${showNumber(squareMeters * 10.7639104167)} ft²`;
+  return `${showNumber(squareMeters, 1)} m²`;
 }
 
 export function formatFlow(m3s: number, system: UnitSystem): string {
-  if (system === 'IP') return `${formatNumber(m3s / M3S_PER_CFM, 0)} CFM`;
-  return `${formatNumber(m3s * 1000, 1)} L/s`;
+  if (system === 'IP') return `${showNumber(m3s / M3S_PER_CFM)} CFM`;
+  return `${showNumber(m3s * 1000, 1)} L/s`;
 }
 
 export function formatPower(watts: number, system: UnitSystem): string {
-  if (system === 'IP') return `${formatNumber(watts / WATTS_PER_BTU_H, 0)} Btu/h`;
-  return `${formatNumber(watts / 1000, 2)} kW`;
+  if (system === 'IP') return `${showNumber(watts / WATTS_PER_BTU_H)} Btu/h`;
+  return `${showNumber(watts / 1000, 2)} kW`;
 }
 
-export function lengthStep(system: UnitSystem): number {
-  return system === 'IP' ? 0.25 : 0.1;
+/** Water vapour. */
+export function formatMoisture(gramsPerHour: number, system: UnitSystem): string {
+  return system === 'IP' ? `${showNumber(gramsPerHour / 453.59237, 2)} lb/h` : `${showNumber(gramsPerHour / 1000, 2)} kg/h`;
+}
+
+/** A small flow of a gas, such as the CO₂ of people. */
+export function formatGas(litresPerSecond: number, system: UnitSystem): string {
+  return system === 'IP' ? `${showNumber(litresPerSecond * CFM_PER_LS, 2)} CFM` : `${showNumber(litresPerSecond, 3)} L/s`;
+}
+
+/** 1 L/s in CFM. */
+export const CFM_PER_LS = 0.001 / M3S_PER_CFM;
+
+export function tempUnit(system: UnitSystem): string {
+  return system === 'IP' ? '°F' : '°C';
+}
+
+export function cToTemp(celsius: number, system: UnitSystem): number {
+  return system === 'IP' ? celsius * 1.8 + 32 : celsius;
+}
+
+export function tempToC(value: number, system: UnitSystem): number {
+  return system === 'IP' ? (value - 32) / 1.8 : value;
+}
+
+/** What the mouse snaps to: 3 in, or 5 cm. */
+export function snapStepM(system: UnitSystem): number {
+  return system === 'IP' ? METERS_PER_FOOT / 4 : 0.05;
+}
+
+/** To the nearest step, counted from `from`: what is drawn or moved from a place off the grid still gets a round length. */
+export function snapTo(value: number, stepM: number, from = 0): number {
+  return from + Math.round((value - from) / stepM) * stepM;
 }

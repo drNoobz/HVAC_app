@@ -371,7 +371,7 @@ export function importWeatherFile(fileName: string, text: string, current: SiteC
   if (filled.length === 0) return { patch: {}, filled: [], message: ['No climate values were found in that file.', ...notes].join(' ') };
   if (!patch.station) delete patch.station;
   patch.fileName = fileName;
-  return { patch, filled, message: [`Filled ${filled.length} values from ${fileName}.`, ...notes].join(' ') };
+  return { patch, filled, message: [`Filled ${filled.length} ${filled.length === 1 ? 'value' : 'values'} from ${fileName}.`, ...notes].join(' ') };
 }
 
 export const CLIMATE_METHOD_NOTES = [

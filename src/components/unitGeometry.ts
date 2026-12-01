@@ -9,7 +9,8 @@ import { separateFaces } from '@/domain/coplanar';
 import type { UnitMaterial, UnitModel, UnitPart } from '@/domain/unitModels';
 
 export interface UnitGeometry {
-  meshes: { material: UnitMaterial; geometry: THREE.BufferGeometry }[];
+  /** `tint` is a user's model's own colour. */
+  meshes: { material: UnitMaterial; tint?: string; geometry: THREE.BufferGeometry }[];
   edges: THREE.BufferGeometry | null;
 }
 
@@ -145,6 +146,12 @@ function solid(part: UnitPart): THREE.BufferGeometry {
       return leaves(part);
     case 'prism':
       return prism(part);
+    case 'mesh': {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(part.position, 3));
+      geometry.setAttribute('normal', new THREE.BufferAttribute(part.normal, 3));
+      return geometry;
+    }
   }
 }
 
@@ -155,9 +162,13 @@ function plain(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
   return flat;
 }
 
+/** A model with more triangles than this shows no outlines: they would cost more than they say. */
+const MOST_EDGED = 12_000;
+
 function edgesOf(part: UnitPart): THREE.BufferGeometry | null {
   if (part.k === 'box' && part.edge) return new THREE.EdgesGeometry(place(new THREE.BoxGeometry(part.s[0], part.s[1], part.s[2]), part));
   if (part.k === 'prism' && part.edge) return new THREE.EdgesGeometry(prism(part), 10);
+  if (part.k === 'mesh' && part.position.length / 9 < MOST_EDGED) return new THREE.EdgesGeometry(solid(part), 35);
   return null;
 }
 
@@ -166,16 +177,18 @@ const cache = new Map<string, UnitGeometry>();
 export function unitGeometry(model: UnitModel): UnitGeometry {
   const hit = cache.get(model.key);
   if (hit) return hit;
-  const byMaterial = new Map<UnitMaterial, THREE.BufferGeometry[]>();
+  const byMaterial = new Map<string, { material: UnitMaterial; tint?: string; list: THREE.BufferGeometry[] }>();
   const lines: THREE.BufferGeometry[] = [];
   for (const part of separateFaces(model.parts)) {
-    if (!byMaterial.has(part.m)) byMaterial.set(part.m, []);
-    byMaterial.get(part.m)!.push(part.k === 'tube' || part.k === 'leaves' ? solid(part) : plain(solid(part)));
+    const tint = part.k === 'mesh' ? part.tint : undefined;
+    const skin = `${part.m}|${tint ?? ''}`;
+    if (!byMaterial.has(skin)) byMaterial.set(skin, { material: part.m, tint, list: [] });
+    byMaterial.get(skin)!.list.push(part.k === 'tube' || part.k === 'leaves' ? solid(part) : plain(solid(part)));
     const edges = edgesOf(part);
     if (edges) lines.push(edges);
   }
   const result: UnitGeometry = {
-    meshes: [...byMaterial].map(([material, list]) => ({ material, geometry: mergeGeometries(list) })),
+    meshes: [...byMaterial.values()].map(({ material, tint, list }) => ({ material, tint, geometry: mergeGeometries(list) })),
     edges: lines.length > 0 ? mergeGeometries(lines) : null,
   };
   cache.set(model.key, result);

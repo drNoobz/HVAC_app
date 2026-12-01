@@ -1,12 +1,16 @@
 import { getProduct } from './catalog';
-import type { Project, Room, Selection } from './types';
+import type { Opening, Project, Room, Selection } from './types';
+import { anchorWall, offsetOnWall, openingLine, openingWall, uniqueOpenings, wallLineOf, wallsOf, type WallLine } from './openingWalls';
+import { isCookingUse } from './spaceUses';
 import { outlinesOverlap, roomLoop } from './wallDraw';
-import { WALL_FACE_IDS, interfaceTargets, wallNameInText, type InterfaceTarget, type WallRef } from './walls';
+import { WALL_FACE_IDS, interfaceTargets, wallNameInText, type InterfaceTarget } from './walls';
 
 export interface PlanningIssue {
   id: string;
   message: string;
   selection: Selection;
+  /** Missing: planning. */
+  severity?: 'warning';
 }
 
 const TOUCH_M = 0.08;
@@ -22,21 +26,31 @@ function hasStack(constructionId: string | null | undefined, layers: { materialI
   return Boolean(constructionId) || Boolean(layers && layers.length > 0);
 }
 
-/** The wall an interface side sits on: "f:px" is a face of a box room, "e:3" an edge of a drawn room. */
-function anchorWall(anchor: string): WallRef | null {
-  if (anchor.startsWith('f:')) {
-    const face = anchor.slice(2);
-    if (face === 'px' || face === 'nx' || face === 'py' || face === 'ny') return { face };
-  }
-  if (anchor.startsWith('e:')) {
-    const edge = Number(anchor.slice(2));
-    if (Number.isInteger(edge) && edge >= 0) return { edge };
-  }
-  return null;
-}
-
 function covers(targets: readonly InterfaceTarget[], roomId: string, anchor: string): boolean {
   return targets.some(target => target.sides.some(side => side.roomId === roomId && side.anchor === anchor));
+}
+
+interface Place {
+  room: Room;
+  opening: Opening;
+  line: WallLine;
+}
+
+const meetsHeight = (a: Room, b: Room) => Math.min(a.zM + a.heightM, b.zM + b.heightM) - Math.max(a.zM, b.zM) > TOUCH_M;
+
+function samePlace(one: Place, two: Place): boolean {
+  const z = (place: Place) => [place.room.zM + place.opening.sillM, place.room.zM + place.opening.sillM + place.opening.heightM];
+  const [low1, high1] = z(one);
+  const [low2, high2] = z(two);
+  if (Math.min(high1, high2) - Math.max(low1, low2) <= TOUCH_M) return false;
+  const a = one.line;
+  const b = two.line;
+  if (Math.abs(a.dx * b.dy - a.dy * b.dx) > 0.02 || Math.abs((b.x0 - a.x0) * -a.dy + (b.y0 - a.y0) * a.dx) > TOUCH_M) return false;
+  const along = (line: WallLine, at: number) => (line.x0 + line.dx * at - a.x0) * a.dx + (line.y0 + line.dy * at - a.y0) * a.dy;
+  const span = ({ line, opening }: Place) => [along(line, opening.offsetM), along(line, opening.offsetM + opening.widthM)].sort((p, q) => p - q);
+  const [s1, e1] = span(one);
+  const [s2, e2] = span(two);
+  return Math.min(e1, e2) - Math.max(s1, s2) > 0.05;
 }
 
 /** Plain-language planning checks. These are not a code review and they do not size equipment. */
@@ -50,13 +64,42 @@ export function planningIssues(project: Project): PlanningIssue[] {
       if (shaped ? z <= TOUCH_M || !outlinesOverlap(roomLoop(rooms[i]), roomLoop(rooms[j])) : !footprintsOverlap(rooms[i], rooms[j])) continue;
       issues.push({
         id: `overlap-${rooms[i].id}-${rooms[j].id}`,
+        severity: 'warning',
         message: `${rooms[i].name} overlaps ${rooms[j].name}.`,
         selection: { kind: 'room', id: rooms[i].id },
       });
     }
   }
+  const targets = interfaceTargets(rooms);
+  const ways = uniqueOpenings(rooms).map(({ room, opening }): Place => ({ room, opening, line: openingLine(room, opening) }));
+  for (const [index, one] of ways.entries())
+    for (const two of ways.slice(index + 1)) {
+      if (!samePlace(one, two)) continue;
+      issues.push({
+        id: `twice-${one.opening.id}-${two.opening.id}`,
+        severity: 'warning',
+        message: `${one.opening.kind === two.opening.kind ? `Two ${one.opening.kind}s` : `A ${one.opening.kind} and a ${two.opening.kind}`} are in one place on the ${wallNameInText(one.room, openingWall(one.opening), rooms, project.northDeg)} of ${one.room.name}.`,
+        selection: { kind: 'opening', roomId: two.room.id, id: two.opening.id },
+      });
+    }
+  const named = new Map<string, Room[]>();
   for (const room of rooms) {
-    const access = room.openings.some(opening => opening.kind === 'door' || opening.kind === 'opening');
+    const key = room.name.trim().toLowerCase();
+    if (key) named.set(key, [...(named.get(key) ?? []), room]);
+  }
+  for (const same of named.values())
+    if (same.length > 1)
+      issues.push({
+        id: `name-${same[0].id}`,
+        message: `${same.length} spaces are called ${same[0].name}. Give each its own name.`,
+        selection: { kind: 'room', id: same[1].id },
+      });
+  for (const room of rooms) {
+    // A door placed before this space was drawn beside it is kept by the other side only.
+    const access = ways.some(way => way.opening.kind !== 'window' && (way.room.id === room.id || (meetsHeight(way.room, room) && wallsOf(room).some(wall => {
+      const line = wallLineOf(room, wall);
+      return line != null && offsetOnWall(way.line, way.opening.offsetM, way.opening.widthM, line) != null;
+    }))));
     if (!access) {
       issues.push({
         id: `access-${room.id}`,
@@ -64,7 +107,7 @@ export function planningIssues(project: Project): PlanningIssue[] {
         selection: { kind: 'room', id: room.id },
       });
     }
-    if (room.use === 'Kitchen' || room.use === 'Hot line') {
+    if (isCookingUse(room.use)) {
       const hood = project.equipment.some(item => item.roomId === room.id && getProduct(item.catalogId)?.category === 'kitchen-hood');
       if (!hood) {
         issues.push({
@@ -74,7 +117,6 @@ export function planningIssues(project: Project): PlanningIssue[] {
         });
       }
     }
-    const targets = interfaceTargets(rooms);
     for (const target of targets) {
       const host = target.sides[0];
       if (!host || host.roomId !== room.id) continue;
@@ -119,15 +161,16 @@ export function planningIssues(project: Project): PlanningIssue[] {
       if (opening.kind !== 'opening' && !hasStack(opening.constructionId, opening.layers)) {
         issues.push({
           id: `opening-stack-${opening.id}`,
-          message: `${room.name} ${opening.kind} on the ${wallNameInText(room, { face: opening.face }, rooms, project.northDeg)} has no construction.`,
+          message: `${room.name} ${opening.kind} on the ${wallNameInText(room, openingWall(opening), rooms, project.northDeg)} has no construction.`,
           selection: { kind: 'opening', roomId: room.id, id: opening.id },
         });
       }
-      const span = opening.face === 'px' || opening.face === 'nx' ? room.widthM : room.lengthM;
+      const span = openingLine(room, opening).length;
       if (opening.offsetM < -TOUCH_M || opening.offsetM + opening.widthM > span + TOUCH_M) {
-        const side = wallNameInText(room, { face: opening.face }, rooms, project.northDeg);
+        const side = wallNameInText(room, openingWall(opening), rooms, project.northDeg);
         issues.push({
           id: `past-${opening.id}`,
+          severity: 'warning',
           message: `${room.name} ${opening.kind} extends past the ${side}.`,
           selection: { kind: 'opening', roomId: room.id, id: opening.id },
         });

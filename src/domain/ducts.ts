@@ -1,8 +1,8 @@
 import { equipmentSizeM, getProduct, isSchematicOnly } from './catalog';
 import { designFlow, placedPorts, portFlow } from './airUnits';
 import { streamFor } from './ductCatalog';
-import type { DuctEnd, DuctNode, DuctPenetration, DuctRun, DuctService, DuctView, PlacedEquipment, Project, Room, StreamDesign, SystemKind, WallFace, WallRun } from './types';
-import { formatFlow, formatNumber } from './units';
+import type { DuctEnd, DuctNode, DuctPenetration, DuctRun, DuctService, DuctView, PlacedEquipment, Project, Room, StreamDesign, WallFace, WallRun } from './types';
+import { cToTemp, formatFlow, formatNumber, tempUnit } from './units';
 import { pointInOutline, roomLoop, type DrawPoint } from './wallDraw';
 
 export function ductViewOf(run: Pick<DuctRun, 'view'> | undefined | null): DuctView {
@@ -26,18 +26,6 @@ export const DUCT_SERVICE_LABEL: Record<DuctService, string> = {
   relief: 'Relief',
   mixed: 'Mixed air',
 };
-
-const SERVICES = new Set<string>(DUCT_SERVICES.map(item => item.id));
-
-export function serviceForSystem(kind: SystemKind | undefined): DuctService {
-  if (kind === 'kitchen-exhaust' || kind === 'restroom-exhaust') return 'exhaust';
-  if (kind === 'makeup-air') return 'outdoor';
-  return 'supply';
-}
-
-export function isDuctService(value: string): value is DuctService {
-  return SERVICES.has(value);
-}
 
 export interface DuctDraftPoint {
   x: number;
@@ -64,12 +52,6 @@ export interface DuctPortHit {
 export interface DuctCrossing extends DuctPenetration {
   x: number;
   y: number;
-}
-
-export function ductEnd(point: DuctDraftPoint): DuctEnd {
-  if (point.equipmentId && point.portId) return { equipmentId: point.equipmentId, portId: point.portId };
-  if (point.nodeId) return { equipmentId: null, portId: null, nodeId: point.nodeId };
-  return { equipmentId: null, portId: null };
 }
 
 export function isOpenEnd(end: DuctEnd): boolean {
@@ -130,18 +112,6 @@ export function nearestRun(project: Project, x: number, y: number, maxM: number,
     bestD = hit.distance;
   }
   return best;
-}
-
-/** Plan position of a run end: its port, its junction, or its own last point. */
-export function endPosition(project: Project, run: DuctRun, which: 'start' | 'end'): { x: number; y: number } {
-  const end = which === 'start' ? run.start : run.end;
-  const linked = linkedPort(project, end, ductViewOf(run));
-  if (linked) return linked;
-  if (end.nodeId) {
-    const node = (project.ductNodes ?? []).find(item => item.id === end.nodeId);
-    if (node) return node;
-  }
-  return which === 'start' ? run.points[0] : run.points[run.points.length - 1];
 }
 
 /** Airway cross-section, m². */
@@ -364,8 +334,8 @@ export function streamDesignLabel(design: StreamDesign | undefined | null, units
   if (!design) return null;
   const bits: string[] = [];
   if (design.flowM3s != null) bits.push(formatFlow(design.flowM3s, units));
-  if (design.dbC != null) bits.push(`${formatNumber(design.dbC, 1)}°C DB`);
-  if (design.wbC != null) bits.push(`${formatNumber(design.wbC, 1)}°C WB`);
+  if (design.dbC != null) bits.push(`${formatNumber(cToTemp(design.dbC, units), 1)} ${tempUnit(units)} DB`);
+  if (design.wbC != null) bits.push(`${formatNumber(cToTemp(design.wbC, units), 1)} ${tempUnit(units)} WB`);
   if (design.rh != null) bits.push(`${formatNumber(design.rh * 100, 0)}% RH`);
   return bits.length > 0 ? bits.join(' · ') : null;
 }
@@ -431,9 +401,9 @@ function ceilingOver(rooms: readonly Room[], x: number, y: number): number | nul
 export function ductElevation(project: Project, start: DuctEnd, end: DuctEnd, points: readonly DrawPoint[] = [], depthM = 0): number {
   const samples = points.flatMap((point, index) => (index === 0 ? [point] : [{ x: (points[index - 1].x + point.x) / 2, y: (points[index - 1].y + point.y) / 2 }, point]));
   const ceilings = samples.map(point => ceilingOver(project.rooms, point.x, point.y)).filter((value): value is number => value != null);
-  if (ceilings.length > 0) return Number((Math.min(...ceilings) - depthM / 2 - DUCT_CEILING_GAP_M).toFixed(3));
+  if (ceilings.length > 0) return Number((Math.min(...ceilings) - depthM / 2 - DUCT_CEILING_GAP_M).toFixed(4));
   const linked = linkedPort(project, start) ?? linkedPort(project, end);
-  return Number((linked?.z ?? 2.7).toFixed(3));
+  return Number((linked?.z ?? 2.7).toFixed(4));
 }
 
 /**
@@ -483,7 +453,7 @@ export function ductCrossings(points: readonly DrawPoint[], rooms: readonly Room
       const hit = segmentHit(a, b, { x: run.x0, y: run.y0 }, { x: run.x1, y: run.y1 });
       if (!hit) continue;
       const length = Math.hypot(run.x1 - run.x0, run.y1 - run.y0);
-      hits.push({ x: hit.x, y: hit.y, wallRunId: run.id, offsetM: Number((hit.u * length).toFixed(3)) });
+      hits.push({ x: hit.x, y: hit.y, wallRunId: run.id, offsetM: Number((hit.u * length).toFixed(4)) });
     }
     for (const room of rooms) {
       const loop = roomLoop(room);
@@ -500,7 +470,7 @@ export function ductCrossings(points: readonly DrawPoint[], rooms: readonly Room
           roomId: room.id,
           edge,
           face: boxed ? BOX_FACES[edge] : undefined,
-          offsetM: Number((hit.u * length).toFixed(3)),
+          offsetM: Number((hit.u * length).toFixed(4)),
         });
       }
     }
@@ -518,8 +488,4 @@ export function sealDuct(run: DuctRun, project: Project): DuctRun {
     view: run.view ?? 'plan',
     penetrations: crossings.map(({ x: _x, y: _y, ...penetration }) => penetration),
   };
-}
-
-export function samePort(point: DuctDraftPoint, hit: DuctPortHit | null): boolean {
-  return !!hit && point.equipmentId === hit.equipmentId && point.portId === hit.portId;
 }

@@ -1,11 +1,16 @@
 'use client';
 
-import { equipmentTag } from '@/domain/tags';
+import { equipmentTag, tagKind, terminalService } from '@/domain/tags';
+import { byTag, connections, itemFlow, terminalFlow } from '@/domain/systemTree';
 import { Fragment, useState } from 'react';
 import { ink } from '@/domain/theme';
-import { CATEGORY_LABEL, getProduct, type CatalogProduct } from '@/domain/catalog';
+import { shelfOf, CATEGORY_LABEL, getProduct, type CatalogProduct } from '@/domain/catalog';
 import {
-  addOpening,
+  freeSpotOnWall,
+  moveOpeningToWall,
+  placeOpeningOnRoom,
+  removeOpening,
+  updateOpening,
   assignEquipmentRoom,
   duplicateEquipment,
   duplicateRoom,
@@ -29,6 +34,7 @@ import {
 import { getDuctProduct, roughnessLabel, servicesFor, streamFor, systemsForProduct } from '@/domain/ductCatalog';
 import { ductAreaM2, ductCrossings, ductFlows, ductSizeLabel, ductViewOf, DUCT_SERVICES, DUCT_SERVICE_LABEL, endRise, linkedPort, nodeRuns, polylineLength } from '@/domain/ducts';
 import {
+  isUnit,
   COIL_MEDIUM_LABEL,
   COOLING_MEDIA,
   HEATING_MEDIA,
@@ -39,19 +45,22 @@ import {
   SECTION_KINDS,
   SECTION_LABEL,
   SECTION_TAG,
+  capacityOf,
   unitSections,
 } from '@/domain/airUnits';
-import { fluidsFor, isLiquidLoop, isPiped, LOOP_FLUID_LABEL, newControlPoint, newPlantLoop, SENSOR_LABEL, SENSOR_SYMBOL, VALVE_LABEL } from '@/domain/controls';
+import { getControlProduct, pointName } from '@/domain/controlCatalog';
+import { nextControlTag, pointUnit, removeControlPoint } from '@/domain/controlDrops';
+import { DUCT_SENSORS, fluidsFor, IO_LABEL, isLiquidLoop, isPiped, LOOP_FLUID_LABEL, newControlPoint, newPlantLoop, pointsList, ROOM_SENSORS, SENSOR_IO, SENSOR_LABEL, SENSOR_SYMBOL, VALVE_LABEL } from '@/domain/controls';
 import { createId } from '@/domain/ids';
 import { packageFromSystem } from '@/domain/systemPackages';
 import { saveUserPackage } from '@/domain/systemTemplates';
+import { anchorWall, openingLine, openingWall, openingsOn, sameWall, wallAnchor, wallLineOf, wallSelection, wallsOf } from '@/domain/openingWalls';
 import { doorDirection, hingeEnds, setDoorDirection, type DoorHinge } from '@/domain/doorSwing';
 import { placeBeside, resizeSpan, slideOpeningOffset } from '@/domain/spanFit';
 import {
   BUILDING_TYPES,
   SURFACE_FACES,
   SYSTEM_KINDS,
-  WALL_FACES,
   type DuctService,
   type LoadOverride,
   type OpeningKind,
@@ -81,15 +90,17 @@ import {
   type UnitSection,
   type UnitSectionKind,
 } from '@/domain/types';
-import { formatArea, formatFlow, formatLength, formatNumber, formatPower, lengthToM, lengthUnit, mToLength, M3S_PER_CFM } from '@/domain/units';
+import { CFM_PER_LS, cToTemp, formatArea, formatFlow, formatGas, formatLength, formatMoisture, formatNumber, formatPower, plural, readNumber, showNumber, tempToC, tempUnit, lengthToM, lengthUnit, mToLength, M3S_PER_CFM } from '@/domain/units';
 import { basisLabel, getLoadProduct, LOAD_CATEGORY_LABEL, loadGroups } from '@/domain/loadCatalog';
 import { FIXTURE_LABEL, fixtureOf, layoutLoads, OUTFIT_LABEL, outfitOf, SEATING_LABEL, seatingOf } from '@/domain/loadLayout';
 import { heatLoads, blankOverride, gainUnit, hoodOver, LOAD_METHOD_NOTES, loadGains, loadLabel, removeLoad, roomAreaM2, roomLoads, sumLoads, updateLoad, type LoadTotals } from '@/domain/loads';
-import { polygonArea } from '@/domain/wallDraw';
+import { ventilationPeople } from '@/domain/ventilation';
+import { openingWidth, polygonArea } from '@/domain/wallDraw';
 import {
   assemblyCategoriesForFace,
   assemblyCategoriesForOpening,
   findAssembly,
+  isListed,
   findConstruction,
   groupAssemblies,
   formatResistance,
@@ -102,8 +113,10 @@ import {
 } from '@/domain/constructionLibrary';
 import { findSpaceUse, OTHER_USE, spaceUseGroupsFor, UNASSIGNED_USE } from '@/domain/spaceUses';
 import { acceptsFloorFinish, BUILDING_CONSTRUCTIONS, FLOOR_FINISHES, floorFinishOf, matchingFloorAssembly, projectConstruction, suggestForRoom, withFloorFinish, type Suggestion } from '@/domain/envelopeDefaults';
-import { WALL_TYPES, isOutsideInterfaceKey, wallKindFor, wallName, edgePortions, facePortions, findInterface, interfaceTargets, northDegrees, wallPlaceLabel, type InterfaceTarget, type WallPortion } from '@/domain/walls';
-import { DuctPictures, EquipmentPictures, LoadPictures, OutdoorPictures } from './ItemPictures';
+import { isSourceOn } from '@/domain/itemSources';
+import { WALL_TYPES, isOutsideInterfaceKey, wallKindFor, wallName, edgePortions, facePortions, findInterface, interfaceTargets, northDegrees, wallPlaceLabel, type InterfaceTarget, type WallPortion, type WallRef } from '@/domain/walls';
+import { ControlPictures, DuctPictures, EquipmentPictures, LoadPictures, OutdoorPictures } from './ItemPictures';
+import { CatalogItemFields } from './CatalogItemFields';
 import { StackEditor } from './StackEditor';
 import { duplicateOutdoor, getOutdoorProduct, OUTDOOR_CATALOG, outdoorName, parkingStalls, removeOutdoor, swapOutdoor, updateOutdoor } from '@/domain/outdoor';
 import { TextField, UnitField } from './Fields';
@@ -141,6 +154,7 @@ export function Inspector({
       {selection.kind === 'project' && (
         <ProjectFields project={project} onChange={onChange} onDeleteProject={onDeleteProject} nameFocus={nameFocus} />
       )}
+      {selection.kind === 'catalog' && <CatalogItemFields key={selection.token} project={project} token={selection.token} materials={materials} />}
       {selection.kind === 'site' && (
         <SiteClimateFields project={project} materials={materials} assemblies={assemblies} onChange={onChange} />
       )}
@@ -148,7 +162,7 @@ export function Inspector({
         <RoomFields project={project} roomId={selection.id} materials={materials} assemblies={assemblies} onChange={onChange} onSelect={onSelect} nameFocus={nameFocus} />
       )}
       {selection.kind === 'interface' && (
-        <InterfaceFields project={project} interfaceKey={selection.key} materials={materials} assemblies={assemblies} onChange={onChange} />
+        <InterfaceFields project={project} interfaceKey={selection.key} materials={materials} assemblies={assemblies} onChange={onChange} onSelect={onSelect} />
       )}
       {selection.kind === 'surface' && (
         <SurfaceFields
@@ -227,10 +241,10 @@ function ProjectFields({
         <h2>{project.name || 'Untitled project'}</h2>
       </header>
       <div className="stat-row">
-        <span>{project.rooms.length} spaces</span>
-        <span>{loads.length} loads</span>
-        <span>{project.equipment.length} equipment</span>
-        <span>{(project.ducts ?? []).length} ducts</span>
+        <span>{plural(project.rooms.length, 'space')}</span>
+        <span>{plural(loads.length, 'load')}</span>
+        <span>{showNumber(project.equipment.length)} equipment</span>
+        <span>{plural((project.ducts ?? []).length, 'duct')}</span>
       </div>
       <section className="prop-block">
       <p className="prop-section">General</p>
@@ -274,6 +288,10 @@ function ProjectFields({
           <option value="IP">IP (ft, CFM, Btu/h)</option>
           <option value="SI">SI (m, L/s, kW)</option>
         </select>
+      </label>
+      <label className="field check" title="An optional phase between Spaces and Loads for toilets, sinks, tables and decor. Off, they are placed in Spaces.">
+        <input type="checkbox" checked={!!project.fixturesPhase} onChange={event => onChange({ ...project, fixturesPhase: event.target.checked })} />
+        <span>Fixtures phase</span>
       </label>
       <TextField
         label="North, degrees clockwise from up"
@@ -325,6 +343,8 @@ function ComponentSelect({
       <select value={value ?? ''} onChange={event => onChange(event.target.value || null)}>
         <option value="">Unassigned</option>
         {value && !current && <option value={value}>{value}</option>}
+        {/* Chosen earlier, and its database is off or gone now. */}
+        {current && !isListed(current) && <option value={current.id}>{current.name}</option>}
         {groupAssemblies(assemblies, categories, suggested).map(group => (
           <optgroup key={group.key} label={group.label}>
             {group.items.map(item => (
@@ -363,7 +383,7 @@ function FloorFinishSelect({
         value={floorFinishOf(layers)}
         onChange={event => {
           const next = withFloorFinish(layers, event.target.value);
-          const matched = matchingFloorAssembly(next, assemblies);
+          const matched = matchingFloorAssembly(next, assemblies.filter(isListed));
           const constructionId = matched ?? floor.constructionId;
           const assembly = findAssembly(assemblies, constructionId);
           const note = matched && assembly ? `${assembly.name}. ${assembly.notes}` : floor.note;
@@ -408,7 +428,7 @@ function formatUFactor(rIp: number | null, units: Project['units']): string {
   return `${((1 / rIp) * 5.678263337).toFixed(3)} W/(m²·K)`;
 }
 
-function ConstructionSpecSummary({
+export function ConstructionSpecSummary({
   layers,
   materials,
   series,
@@ -444,7 +464,7 @@ function ConstructionSpecSummary({
   );
 }
 
-function stackThicknessMm(layers: { materialId: string; thicknessMm: number | null }[], materials: ConstructionMaterial[]): number | null {
+export function stackThicknessMm(layers: { materialId: string; thicknessMm: number | null }[], materials: ConstructionMaterial[]): number | null {
   if (layers.length === 0) return null;
   let sum = 0;
   for (const layer of layers) {
@@ -519,6 +539,7 @@ function EdgeWallFields({
   materials,
   assemblies,
   onChange,
+  onSelect,
 }: {
   project: Project;
   room: Room;
@@ -526,15 +547,22 @@ function EdgeWallFields({
   materials: ConstructionMaterial[];
   assemblies: ConstructionAssembly[];
   onChange: (project: Project) => void;
+  onSelect: (selection: Selection) => void;
 }) {
   const loop = room.outline ?? [];
   const start = loop[edge];
   const end = loop[(edge + 1) % loop.length];
   const lengthM = Math.hypot(end.x - start.x, end.y - start.y);
   const children = interfacesOn(room, `e:${edge}`, project.rooms);
-  if (children.length > 1) {
-    return <InterfaceStack project={project} children={children} materials={materials} assemblies={assemblies} onChange={onChange} />;
-  }
+  const openings = openingsOn(room, { edge });
+  const parts = wallParts(room, `e:${edge}`, project.rooms, openings);
+  const partPanel = (part: WallPart) =>
+    part.kind === 'interface' ? (
+      <InterfaceFields key={part.key} project={project} interfaceKey={part.key} materials={materials} assemblies={assemblies} onChange={onChange} onSelect={onSelect} />
+    ) : (
+      <OpeningFields key={part.id} project={project} roomId={room.id} openingId={part.id} materials={materials} assemblies={assemblies} onChange={onChange} onSelect={onSelect} />
+    );
+  if (children.length > 1) return <div className="interface-stack">{parts.map(partPanel)}</div>;
   const sole = children.length === 1 ? children[0] : null;
   const assignment = sole
     ? (project.interfaceWalls?.[sole.key] ?? { materialKey: null, constructionId: null, layers: [], note: UNASSIGNED_SURFACE })
@@ -553,7 +581,7 @@ function EdgeWallFields({
     if (sole) onChange(setInterfaceAssembly(project, sole.key, constructionId, assemblies));
     else onChange(setEdgeAssembly(project, room.id, edge, constructionId, assemblies));
   };
-  return (
+  const wallPanel = (
     <div className="stack props">
       <header className="prop-head">
         <p className="prop-kicker">{room.name}</p>
@@ -575,7 +603,7 @@ function EdgeWallFields({
             }}
           >
             {!kind && <option value="custom">Custom</option>}
-            {WALL_TYPES.map(type => (
+            {WALL_TYPES.filter(type => isSourceOn(undefined) || type.id === kind).map(type => (
               <option key={type.id} value={type.id}>
                 {type.label}
               </option>
@@ -602,7 +630,62 @@ function EdgeWallFields({
         />
         <TextField label="Note" value={assignment.note} onCommit={note => write({ ...assignment, note })} />
       </section>
+      <OpeningButtons project={project} roomId={room.id} wall={{ edge }} count={openings.length} onChange={onChange} onSelect={onSelect} />
     </div>
+  );
+  if (openings.length === 0) return wallPanel;
+  return (
+    <div className="interface-stack">
+      {wallPanel}
+      {parts.map(partPanel)}
+    </div>
+  );
+}
+
+/** Add a door or window to a wall: in the middle, or as near to it as there is room. */
+function OpeningButtons({
+  project,
+  roomId,
+  wall,
+  middleM,
+  count,
+  onChange,
+  onSelect,
+}: {
+  project: Project;
+  roomId: string;
+  wall: WallRef;
+  middleM?: number;
+  count: number;
+  onChange: (project: Project) => void;
+  onSelect: (selection: Selection) => void;
+}) {
+  const spot = (kind: 'door' | 'window') => (middleM == null ? undefined : middleM - openingWidth(kind, project.units) / 2);
+  const room = (kind: 'door' | 'window') => freeSpotOnWall(project, roomId, kind, wall, spot(kind)) != null;
+  return (
+    <section className="prop-block">
+      <p className="prop-section">Openings{count > 0 ? ` · ${count}` : ''}</p>
+      <div className="button-row">
+        {(['door', 'window'] as const).map(kind => (
+          <button
+            key={kind}
+            type="button"
+            className="btn"
+            disabled={!room(kind)}
+            title={room(kind) ? undefined : 'No room left on this wall'}
+            onClick={() => {
+              const next = placeOpeningOnRoom(project, roomId, kind, wall, spot(kind));
+              const made = next.rooms.find(item => item.id === roomId)?.openings.at(-1);
+              if (next === project || !made) return;
+              onChange(next);
+              onSelect({ kind: 'opening', roomId, id: made.id });
+            }}
+          >
+            Add {kind}
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -628,7 +711,7 @@ function WallFaceFields({
   const unit = lengthUnit(project.units);
   const alongY = face === 'px' || face === 'nx';
   const lengthM = alongY ? room.widthM : room.lengthM;
-  const openings = room.openings.filter(opening => opening.face === face);
+  const openings = openingsOn(room, { face });
   const children = interfacesOn(room, `f:${face}`, project.rooms);
   const sole = children.length === 1 ? children[0] : null;
   const stack = sole ? (project.interfaceWalls?.[sole.key] ?? { materialKey: null, constructionId: null, layers: [], note: UNASSIGNED_SURFACE }) : assignment;
@@ -644,7 +727,7 @@ function WallFaceFields({
       <div className="interface-stack">
         {parts.map(part =>
           part.kind === 'interface' ? (
-            <InterfaceFields key={part.key} project={project} interfaceKey={part.key} materials={materials} assemblies={assemblies} onChange={onChange} />
+            <InterfaceFields key={part.key} project={project} interfaceKey={part.key} materials={materials} assemblies={assemblies} onChange={onChange} onSelect={onSelect} />
           ) : (
             openingPanel(part.id)
           ),
@@ -703,7 +786,7 @@ function WallFaceFields({
             }}
           >
             {!kind && <option value="custom">Custom</option>}
-            {WALL_TYPES.map(type => (
+            {WALL_TYPES.filter(type => isSourceOn(undefined) || type.id === kind).map(type => (
               <option key={type.id} value={type.id}>
                 {type.label}
               </option>
@@ -730,17 +813,7 @@ function WallFaceFields({
       />
       <TextField label="Note" value={stack.note} onCommit={note => writeStack({ ...stack, note })} />
       </section>
-      <section className="prop-block">
-      <p className="prop-section">Openings{openings.length > 0 ? ` · ${openings.length}` : ''}</p>
-      <div className="button-row">
-        <button type="button" className="btn" onClick={() => onChange(updateRoom(project, room.id, addOpening(room, 'door', face)))}>
-          Add door
-        </button>
-        <button type="button" className="btn" onClick={() => onChange(updateRoom(project, room.id, addOpening(room, 'window', face)))}>
-          Add window
-        </button>
-      </div>
-      </section>
+      <OpeningButtons project={project} roomId={room.id} wall={{ face }} count={openings.length} onChange={onChange} onSelect={onSelect} />
     </div>
   );
   if (openings.length === 0) return wallPanel;
@@ -758,12 +831,14 @@ function InterfaceFields({
   materials,
   assemblies,
   onChange,
+  onSelect,
 }: {
   project: Project;
   interfaceKey: string;
   materials: ConstructionMaterial[];
   assemblies: ConstructionAssembly[];
   onChange: (project: Project) => void;
+  onSelect: (selection: Selection) => void;
 }) {
   const hit = findInterface(project.rooms, interfaceKey);
   if (!hit) return <p>Interface not found.</p>;
@@ -771,6 +846,8 @@ function InterfaceFields({
   const layers = resolveStack(assignment, assemblies, materials);
   const thickness = stackThicknessMm(layers, materials);
   const kind = wallKindFor(assignment.constructionId);
+  const side = hit.sides[0];
+  const wall = side && anchorWall(side.anchor);
   const write = (next: typeof assignment) => onChange(updateInterfaceAssignment(project, hit.key, next));
   return (
     <div className="stack props">
@@ -803,7 +880,7 @@ function InterfaceFields({
             }}
           >
             {!kind && <option value="custom">Custom</option>}
-            {WALL_TYPES.map(type => (
+            {WALL_TYPES.filter(type => isSourceOn(undefined) || type.id === kind).map(type => (
               <option key={type.id} value={type.id}>
                 {type.label}
               </option>
@@ -830,28 +907,7 @@ function InterfaceFields({
         />
         <TextField label="Note" value={assignment.note} onCommit={note => write({ ...assignment, note })} />
       </section>
-    </div>
-  );
-}
-
-function InterfaceStack({
-  project,
-  children,
-  materials,
-  assemblies,
-  onChange,
-}: {
-  project: Project;
-  children: readonly InterfaceTarget[];
-  materials: ConstructionMaterial[];
-  assemblies: ConstructionAssembly[];
-  onChange: (project: Project) => void;
-}) {
-  return (
-    <div className="interface-stack">
-      {children.map(target => (
-        <InterfaceFields key={target.key} project={project} interfaceKey={target.key} materials={materials} assemblies={assemblies} onChange={onChange} />
-      ))}
+      {side && wall && <OpeningButtons project={project} roomId={side.roomId} wall={wall} middleM={(side.startM + side.endM) / 2} count={0} onChange={onChange} onSelect={onSelect} />}
     </div>
   );
 }
@@ -904,6 +960,7 @@ function SurfaceFields({
         materials={materials}
         assemblies={assemblies}
         onChange={onChange}
+        onSelect={onSelect}
       />
     );
   }
@@ -998,6 +1055,7 @@ function RoomFields({
   if (!room) return <p>Space not found.</p>;
   const unit = lengthUnit(project.units);
   const shaped = (room.outline?.length ?? 0) >= 3;
+  const usualPeople = ventilationPeople(project, { ...room, occupants: null });
   const setLength = (key: 'xM' | 'yM' | 'zM' | 'lengthM' | 'widthM' | 'heightM', display: number) => {
     const meters = lengthToM(display, project.units);
     if (key === 'lengthM' || key === 'widthM') {
@@ -1041,6 +1099,26 @@ function RoomFields({
           {room.use !== UNASSIGNED_USE && room.use !== OTHER_USE && !findSpaceUse(room.use) && <option>{room.use}</option>}
         </select>
       </label>
+      {(findSpaceUse(room.use)?.air?.perPerson ?? 0) > 0 && (
+        <label className="field">
+          <span>People for ventilation</span>
+          <input
+            key={`${room.id}:${room.occupants ?? ''}`}
+            inputMode="numeric"
+            defaultValue={room.occupants ?? ''}
+            placeholder={`${usualPeople.people} (${usualPeople.from === 'placed' ? 'the people placed here' : 'usual for this use'})`}
+            onBlur={event => {
+              const text = event.target.value.trim();
+              const occupants = text === '' || !(Number(text) >= 0) ? null : Math.round(Number(text));
+              if (text !== '' && occupants == null) event.target.value = String(room.occupants ?? '');
+              if (occupants !== (room.occupants ?? null) && (text === '' || occupants != null)) onChange(updateRoom(project, room.id, { occupants }));
+            }}
+            onKeyDown={event => {
+              if (event.key === 'Enter') event.currentTarget.blur();
+            }}
+          />
+        </label>
+      )}
       <section className="prop-block">
       <p className="prop-section">Size</p>
       {shaped ? (
@@ -1121,19 +1199,15 @@ function OpeningFields({
   if (!room || !opening) return <p>Opening not found.</p>;
   const unit = lengthUnit(project.units);
   const direction = opening.kind === 'door' ? doorDirection(project.rooms, room, opening) : null;
-  const hingeNames = direction ? hingeEnds(direction.face) : null;
-  const patch = (partial: Partial<typeof opening>) => {
-    onChange(
-      updateRoom(project, room.id, {
-        openings: room.openings.map(item => (item.id === opening.id ? { ...item, ...partial } : item)),
-      })
-    );
-  };
+  const hingeNames = direction ? hingeEnds(direction.wall) : null;
+  const wall = openingWall(opening);
+  const span = openingLine(room, opening).length;
+  const patch = (partial: Partial<typeof opening>) => onChange(updateOpening(project, room.id, opening.id, partial));
   const asLength = (meters: number) => mToLength(meters, project.units);
   return (
     <div className="stack props">
       <header className="prop-head">
-        <p className="prop-kicker">{room.name} · {wallName(room, { face: opening.face }, project.rooms, project.northDeg)}</p>
+        <p className="prop-kicker">{room.name} · {wallName(room, wall, project.rooms, project.northDeg)}</p>
         <h2>{opening.kind}</h2>
       </header>
       {opening.kind !== 'opening' && (
@@ -1160,7 +1234,7 @@ function OpeningFields({
       <button
         type="button"
         className="btn"
-        onClick={() => onSelect({ kind: 'surface', roomId: room.id, face: 'walls', wallFace: opening.face })}
+        onClick={() => onSelect(wallSelection(room.id, wall))}
       >
         Edit this wall
       </button>
@@ -1202,19 +1276,16 @@ function OpeningFields({
       <label className="field">
         <span>Wall</span>
         <select
-          value={opening.face}
+          value={wallAnchor(wall)}
           onChange={event => {
-            const face = event.target.value as typeof opening.face;
-            const span = face === 'px' || face === 'nx' ? room.widthM : room.lengthM;
-            const obstacles = room.openings.filter(item => item.id !== opening.id && item.face === face);
-            const offsetM = placeBeside(opening.offsetM, opening.widthM, span, obstacles);
-            if (offsetM === null) return;
-            patch({ face, offsetM });
+            const to = anchorWall(event.target.value);
+            const next = to && moveOpeningToWall(project, room.id, opening.id, to);
+            if (next) onChange(next);
           }}
         >
-          {WALL_FACES.map(face => (
-            <option key={face.id} value={face.id}>
-              {wallPlaceLabel(room, face.id, project.rooms, project.northDeg)}
+          {wallsOf(room).map(item => (
+            <option key={wallAnchor(item)} value={wallAnchor(item)} disabled={!sameWall(item, wall) && (wallLineOf(room, item)?.length ?? 0) < opening.widthM}>
+              {wallPlaceLabel(room, item, project.rooms, project.northDeg)}
             </option>
           ))}
         </select>
@@ -1231,8 +1302,7 @@ function OpeningFields({
         value={asLength(opening.widthM)}
         onCommit={value => {
           const widthM = Math.max(0, lengthToM(value, project.units));
-          const span = opening.face === 'px' || opening.face === 'nx' ? room.widthM : room.lengthM;
-          const obstacles = room.openings.filter(item => item.id !== opening.id && item.face === opening.face);
+          const obstacles = openingsOn(room, wall).filter(item => item.id !== opening.id);
           const offsetM = placeBeside(opening.offsetM, widthM, span, obstacles);
           if (offsetM === null) return;
           patch({ widthM, offsetM });
@@ -1244,7 +1314,7 @@ function OpeningFields({
         type="button"
         className="btn danger"
         onClick={() => {
-          onChange(updateRoom(project, room.id, { openings: room.openings.filter(item => item.id !== opening.id) }));
+          onChange(removeOpening(project, room.id, opening.id));
           onSelect({ kind: 'room', id: room.id });
         }}
       >
@@ -1258,6 +1328,7 @@ function OpeningFields({
 function SaveSystemTemplate({ project, systemId, defaultName }: { project: Project; systemId: string; defaultName: string }) {
   const [name, setName] = useState('');
   const [saved, setSaved] = useState<string | null>(null);
+  const [full, setFull] = useState(false);
   const empty = !project.equipment.some(item => item.systemId === systemId);
   return (
     <section className="prop-block">
@@ -1272,7 +1343,9 @@ function SaveSystemTemplate({ project, systemId, defaultName }: { project: Proje
             const label = name.trim() || defaultName;
             const pack = packageFromSystem(project, systemId, label);
             if (!pack) return;
-            saveUserPackage(pack);
+            const kept = saveUserPackage(pack);
+            setFull(!kept);
+            if (!kept) return;
             setSaved(label);
             setName('');
           }}
@@ -1281,7 +1354,9 @@ function SaveSystemTemplate({ project, systemId, defaultName }: { project: Proje
         </button>
       </div>
       <p className="muted">
-        {saved
+        {full
+          ? 'Not saved: this browser’s storage for the app is full or blocked.'
+          : saved
           ? `Saved “${saved}” under System templates › My templates. Drag it onto any project's plan.`
           : empty
             ? 'Add equipment to this system to save it as a template.'
@@ -1307,6 +1382,7 @@ function SystemFields({
   const system = project.systems.find(item => item.id === systemId);
   if (!system) return <p>System not found.</p>;
   const members = project.equipment.filter(item => item.systemId === system.id);
+  const linked = connections(project);
   let airflowM3s = 0;
   let coolingW = 0;
   let heatingW = 0;
@@ -1317,16 +1393,19 @@ function SystemFields({
     const product = getProduct(item.catalogId);
     if (!product) continue;
     // Terminals pass the unit's air on; counting them too would double the system's airflow.
-    if (product.airflow && !product.terminal) {
-      airflowM3s += product.airflow.valueM3s * item.quantity;
+    const flow = product.terminal ? null : itemFlow(item);
+    if (flow) {
+      airflowM3s += flow * item.quantity;
       hasAirflow = true;
     }
-    if (product.cooling) {
-      coolingW += product.cooling.valueW * item.quantity;
+    const cooling = capacityOf(item, 'cooling');
+    if (cooling) {
+      coolingW += cooling * item.quantity;
       hasCooling = true;
     }
-    if (product.heating) {
-      heatingW += product.heating.valueW * item.quantity;
+    const heating = capacityOf(item, 'heating');
+    if (heating) {
+      heatingW += heating * item.quantity;
       hasHeating = true;
     }
   }
@@ -1378,17 +1457,21 @@ function SystemFields({
       <PointsTable project={project} systemId={system.id} />
       <SaveSystemTemplate project={project} systemId={system.id} defaultName={system.name} />
       <ul className="plain-list">
-        {members.map(item => {
+        {[...members].sort(byTag).map(item => {
           const product = getProduct(item.catalogId);
+          const flow = terminalService(product) ? terminalFlow(item, linked) : itemFlow(item);
+          const cooling = capacityOf(item, 'cooling');
+          const heating = capacityOf(item, 'heating');
           const bits = [
-            product?.airflow?.stated,
-            product?.cooling ? `${product.cooling.stated} cool` : null,
-            product?.heating ? `${product.heating.stated} heat` : null,
+            flow ? formatFlow(flow, project.units) : null,
+            cooling ? `${formatPower(cooling, project.units)} cooling` : null,
+            heating ? `${formatPower(heating, project.units)} heating` : null,
           ].filter(Boolean);
           return (
             <li key={item.id}>
               <button type="button" className="linkish" onClick={() => onSelect({ kind: 'equipment', id: item.id })}>
-                {product ? `${product.manufacturer} ${product.model}` : item.catalogId} × {item.quantity}
+                <strong>{equipmentTag(item)}</strong> {tagKind(product).kind}
+                {item.quantity > 1 ? ` × ${item.quantity}` : ''}
                 {bits.length > 0 ? ` · ${bits.join(' · ')}` : ''}
               </button>
             </li>
@@ -1410,7 +1493,7 @@ function SystemFields({
   );
 }
 
-function productSpecRows(product: CatalogProduct, units: Project['units']): { label: string; value: string }[] {
+export function productSpecRows(product: CatalogProduct, units: Project['units']): { label: string; value: string }[] {
   const cooling = product.cooling
     ? `${product.cooling.stated} · ${formatPower(product.cooling.valueW, units)}`
     : 'Not stated';
@@ -1420,7 +1503,7 @@ function productSpecRows(product: CatalogProduct, units: Project['units']): { la
   return [
     { label: 'Manufacturer', value: product.manufacturer },
     { label: 'Model', value: product.model },
-    { label: 'Category', value: CATEGORY_LABEL[product.category] },
+    { label: 'Category', value: CATEGORY_LABEL[shelfOf(product)] },
     { label: 'Supplier', value: product.supplier },
     { label: 'Mount', value: product.mount },
     { label: 'Airflow', value: product.airflow ? `${product.airflow.stated} · ${formatFlow(product.airflow.valueM3s, units)}` : 'Not stated' },
@@ -1435,6 +1518,8 @@ function productSpecRows(product: CatalogProduct, units: Project['units']): { la
     { label: 'Electrical', value: product.electrical ?? 'Not stated' },
     { label: 'Connections', value: product.connections ?? 'Not stated' },
     { label: 'Document', value: product.documentUrl ?? 'None' },
+    ...(product.notes ? [{ label: 'Notes', value: product.notes }] : []),
+    ...(product.database ? [{ label: 'Database', value: product.database.name }] : []),
   ];
 }
 
@@ -1503,7 +1588,7 @@ function EquipmentFields({
             placeholder={product.airflow ? formatNumber(project.units === 'IP' ? product.airflow.valueM3s / M3S_PER_CFM : product.airflow.valueM3s * 1000, 0) : ''}
             onCommit={value => onChange(updateEquipment(project, item.id, { designFlowM3s: value }))}
           />
-          <p className="muted">Blank uses the catalog airflow. Duct flows add up from these values.</p>
+          <p className="muted">Blank uses the Catalogue airflow. Duct flows add up from these values.</p>
         </section>
       )}
       <PortFlows project={project} item={item} />
@@ -1611,6 +1696,7 @@ function FlowInput({
         inputMode="decimal"
         onBlur={event => {
           const raw = event.target.value.trim().replace(/,/g, '');
+          if (raw === event.target.defaultValue) return;
           if (!raw) {
             if (value != null) onCommit(null);
             return;
@@ -1725,7 +1811,8 @@ function CoilPipingFields({
             inputMode="decimal"
             onBlur={event => {
               const raw = event.target.value.trim();
-              const n = Number(raw);
+              if (raw === event.target.defaultValue) return;
+              const n = readNumber(raw);
               if (!raw) onSection({ fluidFlowM3s: null });
               else if (Number.isFinite(n) && n > 0) onSection({ fluidFlowM3s: ip ? n * GPM_M3S : n / 1000 });
             }}
@@ -1797,8 +1884,8 @@ function LoopFields({ project, loop, fluids, onChange }: { project: Project; loo
             defaultValue={loop.glycolFraction == null ? '' : formatNumber(loop.glycolFraction * 100, 0)}
             inputMode="decimal"
             onBlur={event => {
-              const n = Number(event.target.value);
-              if (Number.isFinite(n) && n >= 0 && n <= 60) setLoop({ glycolFraction: n / 100 });
+              const n = readNumber(event.target.value);
+              if (event.target.value !== event.target.defaultValue && Number.isFinite(n) && n >= 0 && n <= 60) setLoop({ glycolFraction: n / 100 });
             }}
           />
         </label>
@@ -1811,7 +1898,7 @@ function LoopFields({ project, loop, fluids, onChange }: { project: Project; loo
           inputMode="decimal"
           onBlur={event => {
             const value = readTemp(event.target.value, units);
-            if (value !== undefined) setLoop({ supplyC: value });
+            if (event.target.value !== event.target.defaultValue && value !== undefined) setLoop({ supplyC: value });
           }}
         />
       </label>
@@ -1824,7 +1911,7 @@ function LoopFields({ project, loop, fluids, onChange }: { project: Project; loo
             inputMode="decimal"
             onBlur={event => {
               const value = readTemp(event.target.value, units);
-              if (value !== undefined) setLoop({ returnC: value });
+              if (event.target.value !== event.target.defaultValue && value !== undefined) setLoop({ returnC: value });
             }}
           />
         </label>
@@ -1916,48 +2003,65 @@ function ControlPointFields({ project, pointId, onChange, onSelect }: { project:
   if (!point) return <p>Sensor not found.</p>;
   const location = point.location;
   const set = (patch: Partial<typeof point>) => onChange({ ...project, controlPoints: (project.controlPoints ?? []).map(entry => (entry.id === point.id ? { ...entry, ...patch } : entry)) });
-  const unitId = location.kind === 'station' ? location.equipmentId : location.equipmentId;
-  const unit = unitId ? project.equipment.find(entry => entry.id === unitId) : undefined;
-  const section = location.kind === 'station' && unit ? unitSections(unit).find(entry => entry.id === location.sectionId) : undefined;
-  const room = location.kind === 'room' ? project.rooms.find(entry => entry.id === location.roomId) : undefined;
+  const unit = pointUnit(project, point);
+  const row = pointsList(project).find(entry => entry.pointId === point.id);
+  const kinds = location.kind === 'room' ? ROOM_SENSORS : DUCT_SENSORS;
+  const product = getControlProduct(point.controlId);
+  const shown = { place: location.kind === 'room' ? ('room' as const) : ('duct' as const), sensor: point.sensor, name: pointName(point), display: product?.sensor === point.sensor && product.display };
+  const units = project.equipment.filter(item => isUnit(getProduct(item.catalogId)));
   return (
     <div className="stack props">
       <header className="prop-head">
-        <p className="prop-kicker">Sensor</p>
+        <p className="prop-kicker">{pointName(point)}</p>
         <h2>{point.tag}</h2>
       </header>
+      <ControlPictures product={{ id: point.id, group: '', prefix: '', note: '', ...shown }} />
       <TextField label="Tag" value={point.tag} onCommit={tag => set({ tag: tag.trim() || point.tag })} />
       <label className="field">
-        <span>Type</span>
+        <span>Reads</span>
         <select value={point.sensor} onChange={event => set({ sensor: event.target.value as SensorKind })}>
-          {(Object.keys(SENSOR_LABEL) as SensorKind[]).map(kind => (
+          {[...new Set([...kinds, point.sensor])].map(kind => (
             <option key={kind} value={kind}>{SENSOR_LABEL[kind]}</option>
           ))}
         </select>
       </label>
       {location.kind === 'room' && (
-        <label className="field">
-          <span>Space</span>
-          <select value={location.roomId} onChange={event => set({ location: { ...location, roomId: event.target.value } })}>
-            {project.rooms.map(entry => (
-              <option key={entry.id} value={entry.id}>{entry.name}</option>
-            ))}
-          </select>
-        </label>
+        <>
+          <label className="field">
+            <span>Space</span>
+            {/* Its place on the plan belongs to the space it was in. */}
+            <select value={location.roomId} onChange={event => set({ location: { kind: 'room', roomId: event.target.value, equipmentId: location.equipmentId } })}>
+              {project.rooms.map(entry => (
+                <option key={entry.id} value={entry.id}>{entry.name}</option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>For unit</span>
+            <select value={location.equipmentId ?? ''} onChange={event => set({ location: { ...location, equipmentId: event.target.value || null } })}>
+              <option value="">None</option>
+              {location.equipmentId && !units.some(item => item.id === location.equipmentId) && unit && <option value={unit.id}>{equipmentTag(unit)}</option>}
+              {units.map(item => (
+                <option key={item.id} value={item.id}>{equipmentTag(item)}</option>
+              ))}
+            </select>
+          </label>
+        </>
       )}
       <dl className="spec-list">
         <div>
-          <dt>Location</dt>
-          <dd>{location.kind === 'room' ? `In ${room?.name ?? 'space'}` : `In the airstream after the ${section ? SECTION_LABEL[section.kind].toLowerCase() : 'section'}`}</dd>
+          <dt>Where</dt>
+          <dd>{row?.location ?? 'Not placed'}</dd>
         </div>
         <div>
           <dt>Point</dt>
-          <dd>AI</dd>
+          <dd>{`${SENSOR_IO[point.sensor]} · ${IO_LABEL[SENSOR_IO[point.sensor]]}`}</dd>
         </div>
       </dl>
+      <TextField label="Notes" value={point.note ?? ''} multiline onCommit={note => set({ note })} />
       {unit && (
         <button type="button" className="btn" onClick={() => onSelect({ kind: 'equipment', id: unit.id })}>
-          Show {getProduct(unit.catalogId)?.model ?? 'unit'}
+          Show {equipmentTag(unit)}
         </button>
       )}
       <div className="button-row">
@@ -1965,7 +2069,7 @@ function ControlPointFields({ project, pointId, onChange, onSelect }: { project:
           type="button"
           className="btn danger"
           onClick={() => {
-            onChange({ ...project, controlPoints: (project.controlPoints ?? []).filter(entry => entry.id !== point.id) });
+            onChange(removeControlPoint(project, point.id));
             onSelect({ kind: 'project' });
           }}
         >
@@ -1991,8 +2095,6 @@ function updateSectionInProject(project: Project, sectionId: string, change: Par
   };
 }
 
-const SENSOR_KINDS = Object.keys(SENSOR_LABEL) as SensorKind[];
-
 /** Tagged sensors in the airstream after a section. */
 function StationSensors({ project, item, section, onChange }: { project: Project; item: PlacedEquipment; section: UnitSection; onChange: (project: Project) => void }) {
   const points = (project.controlPoints ?? []).filter(point => point.location.kind === 'station' && point.location.equipmentId === item.id && point.location.sectionId === section.id);
@@ -2012,7 +2114,7 @@ function StationSensors({ project, item, section, onChange }: { project: Project
         <div className="mini-row">
           <input className="mini-tag" aria-label="Sensor tag" placeholder="Tag" value={tag} onChange={event => setTag(event.target.value)} />
           <select aria-label="Sensor type" value={sensor} onChange={event => setSensor(event.target.value as SensorKind)}>
-            {SENSOR_KINDS.filter(kind => kind !== 'co2' || section.kind === 'ra-damper').map(kind => (
+            {DUCT_SENSORS.filter(kind => kind !== 'co2' || section.kind === 'ra-damper').map(kind => (
               <option key={kind} value={kind}>{SENSOR_LABEL[kind]}</option>
             ))}
           </select>
@@ -2020,7 +2122,7 @@ function StationSensors({ project, item, section, onChange }: { project: Project
             type="button"
             className="btn small"
             onClick={() => {
-              const label = tag.trim() || `${SENSOR_SYMBOL[sensor].replace('%', '')}-${(project.controlPoints ?? []).length + 1}`;
+              const label = tag.trim() || nextControlTag(project, SENSOR_SYMBOL[sensor].replace('%', '').replace('₂', '2'));
               const base = item.sections ? project : updateEquipment(project, item.id, { sections: unitSections(item) });
               onChange({ ...base, controlPoints: [...(base.controlPoints ?? []), newControlPoint(label, sensor, { kind: 'station', equipmentId: item.id, sectionId: section.id })] });
               setTag('');
@@ -2065,7 +2167,7 @@ function RoomSensorsEditor({ project, item, onChange }: { project: Project; item
             ))}
           </select>
           <select aria-label="Room sensor type" value={sensor} onChange={event => setSensor(event.target.value as SensorKind)}>
-            {(['temperature', 'humidity', 'co2'] as SensorKind[]).map(kind => (
+            {ROOM_SENSORS.map(kind => (
               <option key={kind} value={kind}>{SENSOR_LABEL[kind]}</option>
             ))}
           </select>
@@ -2074,7 +2176,7 @@ function RoomSensorsEditor({ project, item, onChange }: { project: Project; item
             className="btn small"
             disabled={!roomId}
             onClick={() => {
-              const label = tag.trim() || SENSOR_SYMBOL[sensor];
+              const label = tag.trim() || nextControlTag(project, SENSOR_SYMBOL[sensor].replace('%', '').replace('₂', '2'));
               onChange({ ...project, controlPoints: [...(project.controlPoints ?? []), newControlPoint(label, sensor, { kind: 'room', roomId, equipmentId: item.id })] });
               setTag('');
             }}
@@ -2147,7 +2249,7 @@ function StateFields({
               inputMode="decimal"
               onBlur={event => {
                 const value = read(event.target.value);
-                if (value !== undefined && value !== (state?.dbC ?? null)) set(season, { dbC: value });
+                if (event.target.value !== event.target.defaultValue && value !== undefined && value !== (state?.dbC ?? null)) set(season, { dbC: value });
               }}
             />
             <input
@@ -2157,7 +2259,7 @@ function StateFields({
               inputMode="decimal"
               onBlur={event => {
                 const value = read(event.target.value);
-                if (value !== undefined && value !== (state?.wbC ?? null)) set(season, { wbC: value });
+                if (event.target.value !== event.target.defaultValue && value !== undefined && value !== (state?.wbC ?? null)) set(season, { wbC: value });
               }}
             />
             <input
@@ -2169,7 +2271,7 @@ function StateFields({
                 const raw = event.target.value.trim();
                 const n = Number(raw);
                 const value = !raw ? null : Number.isFinite(n) && n >= 0 && n <= 100 ? n / 100 : undefined;
-                if (value !== undefined && value !== (state?.rh ?? null)) set(season, { rh: value });
+                if (event.target.value !== event.target.defaultValue && value !== undefined && value !== (state?.rh ?? null)) set(season, { rh: value });
               }}
             />
           </Fragment>
@@ -2213,7 +2315,7 @@ function UnitFields({
   return (
     <div className="stack props">
       <header className="prop-head">
-        <p className="prop-kicker">{CATEGORY_LABEL[product.category] ?? 'Unit'}</p>
+        <p className="prop-kicker">{CATEGORY_LABEL[shelfOf(product)] ?? 'Unit'}</p>
         <h2>{product.model}</h2>
         <p className="muted">{product.name}</p>
       </header>
@@ -2480,7 +2582,8 @@ function SectionFields({
             inputMode="decimal"
             onBlur={event => {
               const raw = event.target.value.trim();
-              const n = Number(raw);
+              if (raw === event.target.defaultValue) return;
+              const n = readNumber(raw);
               if (!raw) patch({ capacityW: null });
               else if (Number.isFinite(n) && n > 0) patch({ capacityW: project.units === 'IP' ? n * 293.07107 : n * 1000 });
             }}
@@ -2584,11 +2687,11 @@ function DuctFields({
     return `${product?.model ?? 'Equipment'} ${link.portId}${riser}`;
   };
   const setWidth = (text: string) => {
-    const meters = lengthToM(Number(text), project.units);
+    const meters = lengthToM(readNumber(text), project.units);
     if (meters > 0.05) onChange(updateDuct(project, run.id, { widthM: meters }));
   };
   const setHeight = (text: string) => {
-    const meters = lengthToM(Number(text), project.units);
+    const meters = lengthToM(readNumber(text), project.units);
     if (meters > 0.05) onChange(updateDuct(project, run.id, { heightM: meters }));
   };
   return (
@@ -2610,7 +2713,7 @@ function DuctFields({
       </div>
       <div className="stat-row">
         <span>{carried?.flowM3s != null ? `${formatFlow(carried.flowM3s, project.units)}${carried.partial ? ' + open ends' : ''}` : 'Flow not traced'}</span>
-        <span>{velocity != null ? (project.units === 'IP' ? `${formatNumber(velocity / 0.00508, 0)} fpm` : `${formatNumber(velocity, 1)} m/s`) : '—'}</span>
+        <span>{velocity != null ? (project.units === 'IP' ? `${showNumber(velocity / 0.00508)} fpm` : `${formatNumber(velocity, 1)} m/s`) : '—'}</span>
       </div>
       <section className="prop-block">
       <p className="prop-section">Routing</p>
@@ -2658,13 +2761,13 @@ function DuctFields({
       ) : (
       <label className="field">
         <span>{run.shape === 'round' ? 'Diameter' : 'Width'} ({unit})</span>
-        <input key={`w-${run.widthM}`} defaultValue={formatNumber(mToLength(run.widthM, project.units), 2)} inputMode="decimal" onBlur={event => setWidth(event.target.value)} />
+        <input key={`w-${run.widthM}`} defaultValue={formatNumber(mToLength(run.widthM, project.units), 2)} inputMode="decimal" onBlur={event => event.target.value !== event.target.defaultValue && setWidth(event.target.value)} />
       </label>
       )}
       {run.shape === 'rect' && !ductProduct?.sizes && (
         <label className="field">
           <span>Height ({unit})</span>
-          <input key={`h-${run.heightM}`} defaultValue={formatNumber(mToLength(run.heightM ?? run.widthM, project.units), 2)} inputMode="decimal" onBlur={event => setHeight(event.target.value)} />
+          <input key={`h-${run.heightM}`} defaultValue={formatNumber(mToLength(run.heightM ?? run.widthM, project.units), 2)} inputMode="decimal" onBlur={event => event.target.value !== event.target.defaultValue && setHeight(event.target.value)} />
         </label>
       )}
       <label className="field">
@@ -2674,15 +2777,15 @@ function DuctFields({
           defaultValue={formatNumber(mToLength(run.zM, project.units), 2)}
           inputMode="decimal"
           onBlur={event => {
-            const meters = lengthToM(Number(event.target.value), project.units);
-            if (Number.isFinite(meters)) onChange(updateDuct(project, run.id, { zM: meters }));
+            const meters = lengthToM(readNumber(event.target.value), project.units);
+            if (event.target.value !== event.target.defaultValue && Number.isFinite(meters)) onChange(updateDuct(project, run.id, { zM: meters }));
           }}
         />
       </label>
       </section>
       <section className="prop-block">
         <p className="prop-section">Stream design</p>
-        <p className="muted">Labels only. ThermoNode solve is not wired yet.</p>
+        <p className="muted">Labels on the plan. Nothing is worked out from them.</p>
         <label className="field">
           <span>{project.units === 'IP' ? 'Flow (CFM)' : 'Flow (L/s)'}</span>
           <input
@@ -2691,37 +2794,42 @@ function DuctFields({
             inputMode="decimal"
             onBlur={event => {
               const raw = event.target.value.trim();
+              if (raw === event.target.defaultValue) return;
               if (!raw) {
                 setDesign({ flowM3s: null });
                 return;
               }
-              const n = Number(raw);
+              const n = readNumber(raw);
               if (!Number.isFinite(n)) return;
               setDesign({ flowM3s: project.units === 'IP' ? n * M3S_PER_CFM : n / 1000 });
             }}
           />
         </label>
         <label className="field">
-          <span>Dry bulb (°C)</span>
+          <span>Dry bulb ({tempUnit(project.units)})</span>
           <input
             key={`db-${run.id}-${design.dbC}`}
-            defaultValue={design.dbC == null ? '' : formatNumber(design.dbC, 1)}
+            defaultValue={design.dbC == null ? '' : formatNumber(cToTemp(design.dbC, project.units), 1)}
             inputMode="decimal"
             onBlur={event => {
               const raw = event.target.value.trim();
-              setDesign({ dbC: raw ? Number(raw) : null });
+              if (raw === event.target.defaultValue) return;
+              const value = readNumber(raw);
+              if (!raw || Number.isFinite(value)) setDesign({ dbC: raw ? tempToC(value, project.units) : null });
             }}
           />
         </label>
         <label className="field">
-          <span>Wet bulb (°C)</span>
+          <span>Wet bulb ({tempUnit(project.units)})</span>
           <input
             key={`wb-${run.id}-${design.wbC}`}
-            defaultValue={design.wbC == null ? '' : formatNumber(design.wbC, 1)}
+            defaultValue={design.wbC == null ? '' : formatNumber(cToTemp(design.wbC, project.units), 1)}
             inputMode="decimal"
             onBlur={event => {
               const raw = event.target.value.trim();
-              setDesign({ wbC: raw ? Number(raw) : null });
+              if (raw === event.target.defaultValue) return;
+              const value = readNumber(raw);
+              if (!raw || Number.isFinite(value)) setDesign({ wbC: raw ? tempToC(value, project.units) : null });
             }}
           />
         </label>
@@ -2733,11 +2841,12 @@ function DuctFields({
             inputMode="decimal"
             onBlur={event => {
               const raw = event.target.value.trim();
+              if (raw === event.target.defaultValue) return;
               if (!raw) {
                 setDesign({ rh: null });
                 return;
               }
-              const n = Number(raw);
+              const n = readNumber(raw);
               if (!Number.isFinite(n)) return;
               setDesign({ rh: n / 100 });
             }}
@@ -2836,7 +2945,8 @@ function OutdoorFields({ project, itemId, onChange, onSelect }: { project: Proje
               inputMode="decimal"
               defaultValue={formatNumber(item.yawDeg, 1)}
               onBlur={event => {
-                const yawDeg = Number(event.target.value);
+                const yawDeg = readNumber(event.target.value);
+                if (event.target.value === event.target.defaultValue) return;
                 if (Number.isFinite(yawDeg)) set({ yawDeg });
                 else event.target.value = formatNumber(item.yawDeg, 1);
               }}
@@ -3014,29 +3124,23 @@ function OverrideField({
   );
 }
 
-function LoadTotalsList({ totals, units }: { totals: Omit<LoadTotals, 'count'>; units: Project['units'] }) {
+/** `all`: with the moisture and gases too, for one space or one load. Those that are nothing are left out. */
+function LoadTotalsList({ totals, units, all = false }: { totals: Omit<LoadTotals, 'count'>; units: Project['units']; all?: boolean }) {
+  const rows: [string, string][] = [
+    ['Sensible', formatPower(totals.sensibleW, units)],
+    ['Latent', formatPower(totals.latentW, units)],
+  ];
+  if (all && totals.moistureGh > 0) rows.push(['Moisture', formatMoisture(totals.moistureGh, units)]);
+  if (all && totals.co2Ls > 0) rows.push(['CO₂', formatGas(totals.co2Ls, units)]);
+  if (totals.coMgS) rows.push(['CO', `${showNumber(totals.coMgS, 3)} mg/s`]);
   return (
     <dl className="spec-list">
-      <div>
-        <dt>Sensible</dt>
-        <dd>{formatPower(totals.sensibleW, units)}</dd>
-      </div>
-      <div>
-        <dt>Latent</dt>
-        <dd>{formatPower(totals.latentW, units)}</dd>
-      </div>
-      <div>
-        <dt>Moisture</dt>
-        <dd>{formatNumber(totals.moistureGh / 1000, 3)} kg/h</dd>
-      </div>
-      <div>
-        <dt>CO₂</dt>
-        <dd>{formatNumber(totals.co2Ls, 4)} L/s</dd>
-      </div>
-      <div>
-        <dt>CO</dt>
-        <dd>{totals.coMgS == null ? 'Not entered' : `${formatNumber(totals.coMgS, 3)} mg/s`}</dd>
-      </div>
+      {rows.map(([label, value]) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
     </dl>
   );
 }
@@ -3050,7 +3154,7 @@ function RoomLoadsBlock({ project, roomId, onSelect }: { project: Project; roomI
         <p className="muted">No loads yet. Add people, appliances, lighting, and plug loads in the Loads step.</p>
       ) : (
         <>
-          <LoadTotalsList totals={sumLoads(project, items)} units={project.units} />
+          <LoadTotalsList totals={sumLoads(project, items)} units={project.units} all />
           <ul className="prop-links">
             {items.map(item => {
               const gains = loadGains(project, item);
@@ -3194,7 +3298,7 @@ function LoadFields({
       <div className="stack props">
         <header className="prop-head">
           <p className="prop-kicker">Load</p>
-          <h2>Missing catalog item</h2>
+          <h2>Missing Catalogue item</h2>
         </header>
         <p className="muted">{item.loadId} is no longer in the load catalog.</p>
         <div className="button-row">
@@ -3208,6 +3312,7 @@ function LoadFields({
   const units = project.units;
   const gain = gainUnit(product.basis, units);
   const show = (watts: number) => formatNumber(watts * gain.factor, 1);
+  const gas = units === 'IP' ? CFM_PER_LS : 1;
   const override = item.override;
   const patchOverride = (patch: Partial<LoadOverride>) =>
     onChange(updateLoad(project, item.id, { override: { ...(override ?? blankOverride('manual')), ...patch } }));
@@ -3218,7 +3323,7 @@ function LoadFields({
   const hood = product.category === 'cooking' && product.hooded ? hoodOver(project, item) : null;
   const hoodProduct = hood ? getProduct(hood.catalogId) : undefined;
   const defaultCo2 = gains.multiplier > 0 && override?.co2Ls == null ? gains.co2Ls / gains.multiplier : null;
-  const per = basisLabel(product.basis);
+  const per = basisLabel(product.basis, units);
   const furnishing = product.category === 'fixtures';
   return (
     <div className="stack props">
@@ -3363,7 +3468,7 @@ function LoadFields({
             <div className="field-grid">
               <OverrideField label="Sensible" unit={gain.label} value={override.sensibleW == null ? null : override.sensibleW * gain.factor} fallback={show(product.sensibleW)} onCommit={value => patchOverride({ sensibleW: value == null ? null : value / gain.factor })} />
               <OverrideField label="Latent" unit={gain.label} value={override.latentW == null ? null : override.latentW * gain.factor} fallback={show(product.latentW)} onCommit={value => patchOverride({ latentW: value == null ? null : value / gain.factor })} />
-              <OverrideField label="CO₂" unit="L/s" value={override.co2Ls} fallback={defaultCo2 == null ? '' : formatNumber(defaultCo2, 4)} onCommit={value => patchOverride({ co2Ls: value })} />
+              <OverrideField label="CO₂" unit={units === 'IP' ? 'CFM' : 'L/s'} value={override.co2Ls == null ? null : override.co2Ls * gas} fallback={defaultCo2 == null ? '' : formatNumber(defaultCo2 * gas, 4)} onCommit={value => patchOverride({ co2Ls: value == null ? null : value / gas })} />
               <OverrideField label="CO" unit="mg/s" value={override.coMgS} fallback="none" onCommit={value => patchOverride({ coMgS: value })} />
             </div>
             <TextField
@@ -3440,11 +3545,11 @@ function LoadFields({
           <dl className="spec-list">
             <div>
               <dt>CO₂</dt>
-              <dd>{formatNumber(gains.combustion.co2Ls, 4)} L/s</dd>
+              <dd>{formatGas(gains.combustion.co2Ls, units)}</dd>
             </div>
             <div>
               <dt>Water vapor</dt>
-              <dd>{formatNumber(gains.combustion.waterGh / 1000, 3)} kg/h</dd>
+              <dd>{formatMoisture(gains.combustion.waterGh, units)}</dd>
             </div>
             <div>
               <dt>Goes to</dt>
@@ -3456,7 +3561,7 @@ function LoadFields({
       {!furnishing && (
       <section className="prop-block">
         <p className="prop-section">Total for this item</p>
-        <LoadTotalsList totals={gains} units={units} />
+        <LoadTotalsList totals={gains} units={units} all />
         <details className="prop-details">
           <summary>Method</summary>
           <ul>

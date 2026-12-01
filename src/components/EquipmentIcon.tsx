@@ -59,10 +59,6 @@ export function categoryIcon(category: string): EquipmentIconName {
   }
 }
 
-export function equipmentGlyph(name: EquipmentIconName): string {
-  return GLYPH[name];
-}
-
 export function EquipmentIcon({ name }: { name: EquipmentIconName }) {
   return (
     <svg className="equip-icon" data-icon={name} viewBox="0 -960 960 960" aria-hidden="true">

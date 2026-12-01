@@ -7,15 +7,32 @@
  * - occupied: people are expected, so Check asks for occupants;
  * - wet: tile floor and a washable ceiling are suggested;
  * - cold: insulated panels are suggested.
- * Ventilation rates per category come with the space types in docs/proposals/user-built-spaces-loads-systems.md.
+ * - cooking: Check asks for a hood;
+ * - air: the outdoor air and exhaust Check and the Schedule compare with what is placed (src/domain/ventilation.ts).
  */
 import type { BuildingType } from './types';
+
+/** CFM, as the tables give them: ASHRAE 62.1 Table 6-1 outdoor air, and Table 6-2 / IMC Table 403.3.1.1 exhaust. */
+export interface SpaceAir {
+  perPerson?: number;
+  perFt2?: number;
+  /** People per 1,000 ft², for a space whose number is not known. */
+  per1000?: number;
+  exhaustPerFt2?: number;
+  exhaustPerToilet?: number;
+}
+
+const air = (perPerson: number, perFt2: number, per1000: number, exhaust: Pick<SpaceAir, 'exhaustPerFt2' | 'exhaustPerToilet'> = {}): SpaceAir => ({ perPerson, perFt2, per1000, ...exhaust });
 
 export interface SpaceUse {
   name: string;
   occupied?: boolean;
   wet?: boolean;
   cold?: boolean;
+  /** Cooking happens here, so Check asks for a hood. */
+  cooking?: boolean;
+  /** Ventilation it asks for (planning values). Missing: none of its own. */
+  air?: SpaceAir;
   /** Plan fill. Missing uses the group's. */
   fill?: string;
 }
@@ -34,11 +51,11 @@ export const SPACE_USE_GROUPS: SpaceUseGroup[] = [
     label: 'Office',
     fill: '#d9e7dc',
     uses: [
-      { name: 'Office', occupied: true },
-      { name: 'Conference room', occupied: true },
-      { name: 'Reception', occupied: true },
-      { name: 'Break room', occupied: true },
-      { name: 'Copy and print', occupied: true },
+      { name: 'Office', occupied: true, air: air(5, 0.06, 5) },
+      { name: 'Conference room', occupied: true, air: air(5, 0.06, 50) },
+      { name: 'Reception', occupied: true, air: air(5, 0.06, 30) },
+      { name: 'Break room', occupied: true, air: air(5, 0.12, 50) },
+      { name: 'Copy and print', occupied: true, air: air(5, 0.06, 4, { exhaustPerFt2: 0.5 }) },
       { name: 'Server room', fill: '#dfe5ea' },
     ],
   },
@@ -47,11 +64,11 @@ export const SPACE_USE_GROUPS: SpaceUseGroup[] = [
     label: 'Retail',
     fill: '#f2dde3',
     uses: [
-      { name: 'Sales floor', occupied: true },
-      { name: 'Checkout', occupied: true },
-      { name: 'Fitting rooms', occupied: true },
-      { name: 'Mall common area', occupied: true },
-      { name: 'Stockroom', fill: '#e5e3d4' },
+      { name: 'Sales floor', occupied: true, air: air(7.5, 0.12, 15) },
+      { name: 'Checkout', occupied: true, air: air(7.5, 0.12, 15) },
+      { name: 'Fitting rooms', occupied: true, air: air(7.5, 0.12, 15) },
+      { name: 'Mall common area', occupied: true, air: air(7.5, 0.06, 40) },
+      { name: 'Stockroom', fill: '#e5e3d4', air: air(0, 0.12, 0) },
     ],
   },
   {
@@ -59,15 +76,15 @@ export const SPACE_USE_GROUPS: SpaceUseGroup[] = [
     label: 'Food and beverage',
     fill: '#f3e4c4',
     uses: [
-      { name: 'Dining', occupied: true, fill: '#f3e4c4' },
-      { name: 'Bar', occupied: true, fill: '#ead7b4' },
-      { name: 'Cafeteria', occupied: true, fill: '#f3e4c4' },
-      { name: 'Kitchen', occupied: true, wet: true, fill: '#f3cfc2' },
-      { name: 'Hot line', occupied: true, wet: true, fill: '#f0c0ae' },
-      { name: 'Prep', occupied: true, wet: true, fill: '#f6ddd2' },
-      { name: 'Dish', occupied: true, wet: true, fill: '#d5e4ea' },
+      { name: 'Dining', occupied: true, fill: '#f3e4c4', air: air(7.5, 0.18, 70) },
+      { name: 'Bar', occupied: true, fill: '#ead7b4', air: air(7.5, 0.18, 100) },
+      { name: 'Cafeteria', occupied: true, fill: '#f3e4c4', air: air(7.5, 0.18, 100) },
+      { name: 'Kitchen', cooking: true, occupied: true, wet: true, fill: '#f3cfc2', air: air(7.5, 0.12, 20, { exhaustPerFt2: 0.7 }) },
+      { name: 'Hot line', cooking: true, occupied: true, wet: true, fill: '#f0c0ae', air: air(7.5, 0.12, 20, { exhaustPerFt2: 0.7 }) },
+      { name: 'Prep', occupied: true, wet: true, fill: '#f6ddd2', air: air(7.5, 0.12, 20) },
+      { name: 'Dish', occupied: true, wet: true, fill: '#d5e4ea', air: air(7.5, 0.12, 20) },
       { name: 'Walk-in', cold: true, fill: '#d2e2f2' },
-      { name: 'Dry storage', fill: '#e5e3d4' },
+      { name: 'Dry storage', fill: '#e5e3d4', air: air(0, 0.12, 0) },
     ],
   },
   {
@@ -75,11 +92,11 @@ export const SPACE_USE_GROUPS: SpaceUseGroup[] = [
     label: 'Education',
     fill: '#dbe3f4',
     uses: [
-      { name: 'Classroom', occupied: true },
-      { name: 'Lecture hall', occupied: true },
-      { name: 'Science lab', occupied: true, wet: true },
-      { name: 'Library', occupied: true },
-      { name: 'Daycare', occupied: true },
+      { name: 'Classroom', occupied: true, air: air(10, 0.12, 35) },
+      { name: 'Lecture hall', occupied: true, air: air(7.5, 0.06, 150) },
+      { name: 'Science lab', occupied: true, wet: true, air: air(10, 0.18, 25, { exhaustPerFt2: 1 }) },
+      { name: 'Library', occupied: true, air: air(5, 0.12, 10) },
+      { name: 'Daycare', occupied: true, air: air(10, 0.18, 25) },
     ],
   },
   {
@@ -87,13 +104,13 @@ export const SPACE_USE_GROUPS: SpaceUseGroup[] = [
     label: 'Assembly and recreation',
     fill: '#e9dcf0',
     uses: [
-      { name: 'Auditorium', occupied: true },
-      { name: 'Cinema', occupied: true },
-      { name: 'Lobby', occupied: true },
-      { name: 'Gym', occupied: true },
-      { name: 'Spectator seating', occupied: true },
-      { name: 'Place of worship', occupied: true },
-      { name: 'Museum or gallery', occupied: true },
+      { name: 'Auditorium', occupied: true, air: air(5, 0.06, 150) },
+      { name: 'Cinema', occupied: true, air: air(5, 0.06, 150) },
+      { name: 'Lobby', occupied: true, air: air(5, 0.06, 150) },
+      { name: 'Gym', occupied: true, air: air(20, 0.18, 7) },
+      { name: 'Spectator seating', occupied: true, air: air(7.5, 0.06, 150) },
+      { name: 'Place of worship', occupied: true, air: air(5, 0.06, 120) },
+      { name: 'Museum or gallery', occupied: true, air: air(7.5, 0.06, 40) },
     ],
   },
   {
@@ -101,10 +118,10 @@ export const SPACE_USE_GROUPS: SpaceUseGroup[] = [
     label: 'Lodging and healthcare',
     fill: '#d8ecec',
     uses: [
-      { name: 'Hotel room', occupied: true },
-      { name: 'Dormitory', occupied: true },
-      { name: 'Exam room', occupied: true },
-      { name: 'Waiting room', occupied: true },
+      { name: 'Hotel room', occupied: true, air: air(5, 0.06, 10) },
+      { name: 'Dormitory', occupied: true, air: air(5, 0.06, 20) },
+      { name: 'Exam room', occupied: true, air: air(7.5, 0.12, 20) },
+      { name: 'Waiting room', occupied: true, air: air(5, 0.06, 30) },
     ],
   },
   {
@@ -112,10 +129,10 @@ export const SPACE_USE_GROUPS: SpaceUseGroup[] = [
     label: 'Industrial and storage',
     fill: '#e3e1d2',
     uses: [
-      { name: 'Manufacturing', occupied: true },
-      { name: 'Workshop', occupied: true },
-      { name: 'Warehouse' },
-      { name: 'Loading dock' },
+      { name: 'Manufacturing', occupied: true, air: air(10, 0.18, 7) },
+      { name: 'Workshop', occupied: true, air: air(10, 0.18, 20, { exhaustPerFt2: 0.5 }) },
+      { name: 'Warehouse', air: air(10, 0.06, 0) },
+      { name: 'Loading dock', air: air(10, 0.12, 2) },
       { name: 'Cold storage', cold: true, fill: '#d2e2f2' },
     ],
   },
@@ -124,12 +141,12 @@ export const SPACE_USE_GROUPS: SpaceUseGroup[] = [
     label: 'Shared and support',
     fill: '#e6eaec',
     uses: [
-      { name: 'Corridor', fill: '#e6eaec' },
+      { name: 'Corridor', fill: '#e6eaec', air: air(0, 0.06, 0) },
       { name: 'Vestibule', fill: '#e6eaec' },
-      { name: 'Restroom', wet: true, fill: '#e2dff2' },
-      { name: 'Locker and shower', wet: true, fill: '#e2dff2' },
-      { name: 'Janitor closet', wet: true },
-      { name: 'Storage', fill: '#e5e3d4' },
+      { name: 'Restroom', wet: true, fill: '#e2dff2', air: air(0, 0, 0, { exhaustPerToilet: 50 }) },
+      { name: 'Locker and shower', wet: true, fill: '#e2dff2', air: air(0, 0, 0, { exhaustPerFt2: 0.5 }) },
+      { name: 'Janitor closet', wet: true, air: air(0, 0, 0, { exhaustPerFt2: 1 }) },
+      { name: 'Storage', fill: '#e5e3d4', air: air(0, 0.12, 0) },
       { name: 'Service', fill: '#e6eaec' },
       { name: 'Mechanical room', fill: '#e1e4e8' },
       { name: 'Electrical room', fill: '#e1e4e8' },
@@ -173,4 +190,8 @@ export function spaceUseGroupsFor(buildingType: BuildingType): SpaceUseGroup[] {
   const first = GROUP_FIRST[buildingType];
   if (!first) return SPACE_USE_GROUPS;
   return [...SPACE_USE_GROUPS.filter(group => group.id === first), ...SPACE_USE_GROUPS.filter(group => group.id !== first)];
+}
+
+export function isCookingUse(name: string): boolean {
+  return Boolean(findSpaceUse(name)?.cooking);
 }

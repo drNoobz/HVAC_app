@@ -1,24 +1,66 @@
 'use client';
 
-import { Fragment, useEffect, useState, type ReactNode } from 'react';
-import { TUTORIALS } from '@/tutorials';
-import type { Tutorial, TutorialBlock } from '@/tutorials/types';
+/** Settings: how the app behaves in this browser, opened from the bottom left of every screen. Guides are in Help. */
+import { useState } from 'react';
+import { version } from '../../package.json';
+import { usePreferences } from '@/domain/preferences';
 import { useThemePreference, type ThemePreference } from '@/domain/theme';
+import { useEscape } from './useEscape';
 
-/**
- * Settings, opened from the bottom-left corner of every screen. Sections are listed on the left of the dialog;
- * add new ones to SECTIONS.
- */
-interface SettingsSection {
-  id: string;
-  label: string;
-  render: () => ReactNode;
+const PAGES = [
+  { id: 'general', label: 'General' },
+  { id: 'appearance', label: 'Appearance' },
+  { id: 'about', label: 'About' },
+] as const;
+
+function General() {
+  const [preferences, setPreferences] = usePreferences();
+  return (
+    <div>
+      <h1>General</h1>
+      <h2 className="settings-subhead">New projects</h2>
+      <div className="settings-rows">
+        <label>
+          <span>
+            <strong>Units</strong>
+            <small>Saved templates keep their own.</small>
+          </span>
+          <select value={preferences.units} onChange={event => setPreferences({ units: event.target.value === 'SI' ? 'SI' : 'IP' })}>
+            <option value="IP">IP (ft, CFM, Btu/h)</option>
+            <option value="SI">SI (m, L/s, kW)</option>
+          </select>
+        </label>
+        <label>
+          <span>
+            <strong>Fixtures phase</strong>
+            <small>Start blank projects with the phase for toilets, furniture and decor.</small>
+          </span>
+          <input type="checkbox" checked={preferences.fixturesPhase} onChange={event => setPreferences({ fixturesPhase: event.target.checked })} />
+        </label>
+      </div>
+      <p className="settings-note">To change a project you have, open it and use ⋯ → Project settings.</p>
+    </div>
+  );
 }
 
-const SECTIONS: SettingsSection[] = [
-  { id: 'appearance', label: 'Appearance', render: () => <Appearance /> },
-  { id: 'how-to', label: 'How to use', render: () => <HowToUse /> },
-];
+function About() {
+  return (
+    <div>
+      <h1>About</h1>
+      <div className="settings-rows">
+        <div>
+          <strong>HVAC Project Planner</strong>
+          <span>Version {version}</span>
+        </div>
+        <div>
+          <strong>Where your work is kept</strong>
+          <span>In this browser, on this computer</span>
+        </div>
+      </div>
+      <p className="settings-note">Every number in the app is a planning assumption. Confirm equipment and code requirements with a mechanical engineer before construction.</p>
+    </div>
+  );
+}
 
 const THEME_CHOICES: { id: ThemePreference; label: string; note: string }[] = [
   { id: 'system', label: 'Match system', note: 'Follows your computer’s light or dark setting.' },
@@ -31,7 +73,6 @@ function Appearance() {
   return (
     <div className="appearance">
       <h1>Appearance</h1>
-      <p className="howto-lead">Choose how the app looks. Your choice is saved in this browser.</p>
       <h2 className="settings-subhead">Theme</h2>
       <div className="theme-choices" role="radiogroup" aria-label="Theme">
         {THEME_CHOICES.map(choice => (
@@ -91,13 +132,7 @@ export function SettingsButton({ floating = false }: { floating?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button
-        type="button"
-        className={`settings-button${floating ? ' floating' : ''}`}
-        onClick={() => setOpen(true)}
-        aria-haspopup="dialog"
-        title="Settings and tutorials"
-      >
+      <button type="button" className={`settings-button${floating ? ' floating' : ''}`} onClick={() => setOpen(true)} aria-haspopup="dialog" title="Settings">
         <GearIcon />
         <span>Settings</span>
       </button>
@@ -107,188 +142,28 @@ export function SettingsButton({ floating = false }: { floating?: boolean }) {
 }
 
 function SettingsDialog({ onClose }: { onClose: () => void }) {
-  const [sectionId, setSectionId] = useState(SECTIONS[0].id);
-  const section = SECTIONS.find(item => item.id === sectionId) ?? SECTIONS[0];
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.stopPropagation();
-      onClose();
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [onClose]);
+  const [page, setPage] = useState<(typeof PAGES)[number]['id']>('general');
+  useEscape(onClose);
   return (
-    <div className="settings-backdrop" onMouseDown={event => event.target === event.currentTarget && onClose()}>
-      <div className="settings-dialog" role="dialog" aria-modal="true" aria-label="Settings">
-        <nav className="settings-nav">
+    <div className="win-backdrop" onMouseDown={event => event.target === event.currentTarget && onClose()}>
+      <div className="win is-settings" role="dialog" aria-modal="true" aria-label="Settings">
+        <nav className="win-nav" aria-label="Settings pages">
           <h2>Settings</h2>
-          {SECTIONS.map(item => (
-            <button key={item.id} type="button" className={item.id === section.id ? 'active' : ''} onClick={() => setSectionId(item.id)}>
+          {PAGES.map(item => (
+            <button key={item.id} type="button" className={item.id === page ? 'active' : ''} aria-current={item.id === page ? 'page' : undefined} onClick={() => setPage(item.id)}>
               {item.label}
             </button>
           ))}
         </nav>
-        <section className="settings-content">
-          <button type="button" className="settings-close" onClick={onClose} aria-label="Close settings">
+        <section className="win-content">
+          <button type="button" className="win-close" onClick={onClose} aria-label="Close settings">
             ×
           </button>
-          {section.render()}
+          {page === 'general' ? <General /> : page === 'appearance' ? <Appearance /> : <About />}
         </section>
       </div>
     </div>
   );
-}
-
-function HowToUse() {
-  const [tutorialId, setTutorialId] = useState<string | null>(null);
-  const tutorial = TUTORIALS.find(item => item.id === tutorialId);
-  if (tutorial) return <TutorialView tutorial={tutorial} onBack={() => setTutorialId(null)} />;
-  return (
-    <div className="howto">
-      <h1>How to use</h1>
-      <p className="howto-lead">Step-by-step guides with pictures from the app. Each picture has numbered markers that match the steps under it.</p>
-      <div className="howto-cards">
-        {TUTORIALS.map(item => (
-          <button key={item.id} type="button" className="howto-card" onClick={() => setTutorialId(item.id)}>
-            {item.steps[0]?.image && <img src={`${item.imageDir}/${coverOf(item)}`} alt="" />}
-            <strong>{item.title}</strong>
-            <span>{item.summary}</span>
-            <small>
-              {item.steps.length} steps · about {item.minutes} min
-            </small>
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/** The picture that best shows what a tutorial ends with. */
-function coverOf(tutorial: Tutorial): string {
-  const withImages = tutorial.steps.filter(step => step.image);
-  return (withImages.find(step => step.id === 'system') ?? withImages[0]).image!;
-}
-
-function TutorialView({ tutorial, onBack }: { tutorial: Tutorial; onBack: () => void }) {
-  return (
-    <article className="tutorial">
-      <button type="button" className="tutorial-back" onClick={onBack}>
-        ‹ All guides
-      </button>
-      <h1>{tutorial.title}</h1>
-      <p className="tutorial-meta">
-        {tutorial.steps.length} steps · about {tutorial.minutes} min
-      </p>
-      <Blocks blocks={tutorial.intro} />
-      <ol className="tutorial-toc">
-        {tutorial.steps.map(step => (
-          <li key={step.id}>
-            <a
-              href={`#tut-${tutorial.id}-${step.id}`}
-              onClick={event => {
-                // Scroll inside the dialog; leave the app's URL alone.
-                event.preventDefault();
-                document.getElementById(`tut-${tutorial.id}-${step.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-              }}
-            >
-              {step.title}
-            </a>
-          </li>
-        ))}
-      </ol>
-      {tutorial.steps.map((step, index) => (
-        <section key={step.id} id={`tut-${tutorial.id}-${step.id}`} className="tutorial-step">
-          <h2>
-            <span className="tutorial-step-number">{index + 1}</span>
-            {step.title}
-          </h2>
-          {step.intro && <p>{rich(step.intro)}</p>}
-          {step.image && (
-            <a className="tutorial-shot" href={`${tutorial.imageDir}/${step.image}`} target="_blank" rel="noreferrer" title="Open full size">
-              <img src={`${tutorial.imageDir}/${step.image}`} alt={step.alt ?? step.title} loading="lazy" />
-            </a>
-          )}
-          {step.callouts && step.callouts.length > 0 && (
-            <ol className="tutorial-callouts">
-              {step.callouts.map((text, n) => (
-                <li key={n}>
-                  <span className="tutorial-marker" aria-hidden="true">
-                    {n + 1}
-                  </span>
-                  <span>{rich(text)}</span>
-                </li>
-              ))}
-            </ol>
-          )}
-          {step.after && <Blocks blocks={step.after} />}
-        </section>
-      ))}
-      {tutorial.outro?.map(part => (
-        <section key={part.title} className="tutorial-step">
-          <h2>{part.title}</h2>
-          <Blocks blocks={part.blocks} />
-        </section>
-      ))}
-    </article>
-  );
-}
-
-function Blocks({ blocks }: { blocks: TutorialBlock[] }) {
-  return (
-    <>
-      {blocks.map((block, index) => {
-        switch (block.kind) {
-          case 'p':
-            return <p key={index}>{rich(block.text)}</p>;
-          case 'note':
-            return (
-              <p key={index} className="tutorial-note">
-                {rich(block.text)}
-              </p>
-            );
-          case 'list':
-            return (
-              <ul key={index}>
-                {block.items.map((item, n) => (
-                  <li key={n}>{rich(item)}</li>
-                ))}
-              </ul>
-            );
-          case 'table':
-            return (
-              <table key={index} className="tutorial-table">
-                <thead>
-                  <tr>
-                    {block.head.map(cell => (
-                      <th key={cell}>{rich(cell)}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {block.rows.map((row, r) => (
-                    <tr key={r}>
-                      {row.map((cell, c) => (
-                        <td key={c}>{rich(cell)}</td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            );
-        }
-      })}
-    </>
-  );
-}
-
-/** **bold** and `code` inside tutorial text. */
-function rich(text: string): ReactNode {
-  return text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, index) => {
-    if (part.startsWith('**') && part.endsWith('**')) return <strong key={index}>{part.slice(2, -2)}</strong>;
-    if (part.startsWith('`') && part.endsWith('`')) return <code key={index}>{part.slice(1, -1)}</code>;
-    return <Fragment key={index}>{part}</Fragment>;
-  });
 }
 
 function GearIcon() {

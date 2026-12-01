@@ -17,8 +17,6 @@ export const UNIT_STREAM_LABEL: Record<UnitStream, string> = {
   supply: 'Supply air',
   exhaust: 'Exhaust / relief air',
 };
-
-export const PORT_ROLE_TAG: Record<UnitPortRole, string> = { oa: 'OA', ra: 'RA', sa: 'SA', ea: 'EA' };
 export const PORT_ROLE_LABEL: Record<UnitPortRole, string> = { oa: 'Outdoor air', ra: 'Return air', sa: 'Supply air', ea: 'Exhaust air' };
 
 export type UnitNode =

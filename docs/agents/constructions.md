@@ -52,6 +52,24 @@ no colour or kind code. Only add a case when a component must look different fro
 - **Keep the tutorials current.** Component names appear in the simple office tutorial and its pictures
   (see [tutorials.md](tutorials.md)).
 
+## Doors and windows
+
+- An opening sits on a wall: a box's face (`Opening.face`) or an edge of a drawn space (`Opening.edge`). Every piece of
+  code goes through `src/domain/openingWalls.ts` (`openingLine`, `openingEnds`, `openingMid`), so it works on slanted
+  walls. Never work out a position from `face` alone. Old drawn spaces are given edges in `normalizeProject`.
+- Between two spaces the opening is stored **in both rooms**. Place, move, resize, re-hinge and remove it with the
+  functions in `projectOps.ts`, `spanFit.ts` and `doorSwing.ts`, which keep both. To go through all of them once, use
+  `uniqueOpenings(rooms)`. Match the two by position with a tolerance, never by a rounded key: the sides differ by
+  rounding on slanted walls.
+- A new opening goes where it was asked for or into the nearest gap (`freeSpotOnWall`). With no room left, the menu entry is
+  greyed out and says so.
+
+## Users' own
+
+Materials and stackups from users' databases are in the same pickers and in the Spaces Catalogue. Use `allMaterials()`,
+`allAssemblies()`, `getAssembly()` and `isListed()`, never the JSON files, and key on `family` and `category`, never on a
+built-in id ([library-items.md](library-items.md)).
+
 ## Adding a component
 
 1. Add any new material to `construction-materials.json`, with its source.

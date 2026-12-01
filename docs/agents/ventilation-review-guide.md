@@ -13,15 +13,29 @@ Write results as planning checks and say which code edition they assume.
 | Input | Where it lives |
 |---|---|
 | Rooms: size, use, doors | `fullServiceRooms()` in `src/domain/templates.ts`. Area = `lengthM × widthM`; multiply by 10.764 for ft². |
-| People per room | `load('people-…', room, x, y, count)` in `createFullServiceProject()`. This is the template's design occupancy. |
+| People per room | `Room.occupants` (**People for ventilation** in the inspector) when set: the template sets it to its seats, because it draws only a few of the diners. Otherwise the people loads placed; with none, the default density of the use. |
 | Systems, terminals, airflows | The `drop(...)` calls in `createFullServiceProject()` → packages in `src/domain/systemPackages.ts` (`members[].designCfm`, unit `sections[].flowM3s`). Some packages are local to `templates.ts` (for example `DINING_BAR_RTU`, `OFFICE_SPLIT`). |
 | Unit outdoor air | Mixed-air units: outdoor air = supply − return. In the template that is the RTU: 3,750 supply, 3,000 return, so 750 CFM. 100% outdoor-air units (MAU, ERV): their `oa-damper` `flowM3s`. |
 | Equipment ratings | `src/domain/catalog.ts` (`airflow`, `source`, `gaps`). Cooking appliance sizes: `src/domain/loadCatalog.ts`, the `box(...)` calls. |
-| What the app already checks | `airIssues()` in `src/domain/checks.ts`: open duct ends, terminal sum against unit airflow, duct velocity, grease velocity ≥ 500 fpm, building outdoor air against exhaust. It does **not** check per-space outdoor air yet. |
+| What the app already checks | `airIssues()` in `src/domain/checks.ts`: open duct ends, terminal sum against unit airflow, duct velocity, grease velocity ≥ 500 fpm, building outdoor air against exhaust. Outdoor air and exhaust per space: `ventilation()` in `src/domain/ventilation.ts` (next section). |
 
 You can also read the built project from the running app. Create the template in the browser (see
 [browser-testing.md](browser-testing.md)), then read `JSON.parse(localStorage['hvac-planner-state-v1'])`. Restore
 storage afterwards.
+
+### What the app works out itself
+
+`src/domain/ventilation.ts` does sections 2 to 4 for every space; Check (`ventilationIssues`), Schedule → **Ventilation**
+and Check's **Air balance** read it, so none of them has rates of its own.
+- The rates belong to the space's **use** (`air` in `src/domain/spaceUses.ts`), not to its name. Cooking is the `cooking` flag.
+- Ez is 0.8 everywhere: warm air from the ceiling, the worst usual case. Systems with several spaces use Appendix A.
+- A space with no outlets passes when a neighbour feeds it through a transfer grille or an open doorway, or when its
+  exhaust draws enough ("Air from the spaces around it").
+- Restrooms are checked at 50 CFM for each toilet and urinal placed (one when none is): the continuous rate for a private
+  toilet. Public toilets need 70.
+- `src/domain/capacity.ts` compares coils with the spaces' design loads plus outdoor air, and speaks up only when more
+  than 10 % short. Make-up air counts as tempered to 10 °F below the space (IMC 508.1.1), not to room temperature.
+- Every message says "planning check". Nothing is derated and nothing is solved.
 
 ## 2. Rates (ASHRAE 62.1 Tables 6-1 and 6-4; IMC Table 403.3.1.1 is close)
 
@@ -105,8 +119,8 @@ Excess outdoor air leaves through RTU relief. Say where it goes.
 
 ## Pitfalls seen so far
 
-- A template's people loads double as ventilation occupancy. Low counts silently make the RTU's outdoor air look
-  adequate.
+- People loads double as ventilation occupancy when `Room.occupants` is not set. Low counts silently make the RTU's
+  outdoor air look adequate: set the occupants to the seats.
 - Rooms with no terminals at all (storage, prep) are easy to miss. List every room, not every system.
 - Package defaults are sized for the package's own demo room, not the template room they land in. The office ERV
   kept its 800 CFM catalogue planning point.
@@ -129,5 +143,5 @@ Excess outdoor air leaves through RTU relief. Say where it goes.
 - Select members by exact key, never by prefix. `key.startsWith('r')` silently dropped the `rtu` member along with
   the return grilles. The template still built, with no unit, and the Check phase showed it only as "units bring in
   too little outdoor air".
-- After a change, build a fresh template in the browser and open Check. A correct template shows only the
-  building-balance planning note. Then look for open duct ends and terminal-sum warnings.
+- After a change, build a fresh template in the browser and open Check. A correct template shows **No issues found**, and
+  **Air balance** shows the building a little positive.

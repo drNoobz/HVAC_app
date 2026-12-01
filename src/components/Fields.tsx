@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { formatNumber } from '@/domain/units';
+import { formatNumber, readNumber } from '@/domain/units';
 
 export function UnitField({
   label,
@@ -14,8 +14,10 @@ export function UnitField({
   value: number;
   onCommit: (value: number) => void;
 }) {
-  const [text, setText] = useState(formatNumber(value));
-  useEffect(() => setText(formatNumber(value)), [value]);
+  // A hundredth of a foot, a millimetre. What is stored keeps all its decimals until something else is typed.
+  const shown = formatNumber(value, unit === 'ft' ? 2 : 3);
+  const [text, setText] = useState(shown);
+  useEffect(() => setText(shown), [shown]);
   return (
     <label className="field">
       <span>{label}</span>
@@ -25,9 +27,9 @@ export function UnitField({
           value={text}
           onChange={event => setText(event.target.value)}
           onBlur={event => {
-            const next = Number(event.currentTarget.value);
-            if (Number.isFinite(next)) onCommit(next);
-            else setText(formatNumber(value));
+            const next = readNumber(event.currentTarget.value);
+            if (event.currentTarget.value !== shown && Number.isFinite(next)) onCommit(next);
+            else setText(shown);
           }}
           onKeyDown={event => {
             if (event.key === 'Enter') (event.currentTarget as HTMLInputElement).blur();

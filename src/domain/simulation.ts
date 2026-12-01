@@ -3,13 +3,14 @@
  * (`ductFlows`), from outside through the ducts and the rooms and out again. It is a picture of the plan, not a
  * calculation: there is no CFD, and nothing here is read by a load, a check or a clash.
  */
+import { keepLocal } from './keepLocal';
 import { designFlow } from './airUnits';
 import { outdoorOpening, OUTSIDE_IN_COLOR } from './airColors';
 import { equipmentSizeM, getProduct } from './catalog';
-import { openingEnds } from './doorSwing';
 import { SERVICE_COLOR } from './ductCatalog';
 import { ductAreaM2, ductFlows, ductViewOf } from './ducts';
 import { walkWalls, type WalkWall } from './buildingScene';
+import { openingLine, openingMid } from './openingWalls';
 import type { Scene3D, ScenePiece, Vec3 } from './scene3d';
 import { terminalService } from './tags';
 import type { Project, Room } from './types';
@@ -48,7 +49,7 @@ export function loadSimulation(): SimulationSettings {
 }
 
 export function saveSimulation(settings: SimulationSettings): void {
-  if (typeof window !== 'undefined') window.localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+  if (typeof window !== 'undefined') keepLocal(STORAGE_KEY, JSON.stringify(settings));
 }
 
 /** A line that air moves along, evenly filled with marks. */
@@ -233,16 +234,15 @@ function waysBetween(project: Project, rooms: ReadonlyMap<string, RoomAir>): Map
   for (const room of project.rooms) {
     for (const opening of room.openings) {
       if (opening.kind === 'window' || opening.sillM > 1) continue;
-      const ends = openingEnds(room, opening);
-      const at = { x: (ends.x0 + ends.x1) / 2, y: (ends.y0 + ends.y1) / 2 };
-      const alongY = Math.abs(ends.x1 - ends.x0) < 1e-6;
-      const a = roomAt(at.x - (alongY ? 0.4 : 0), at.y - (alongY ? 0 : 0.4), room.zM);
-      const b = roomAt(at.x + (alongY ? 0.4 : 0), at.y + (alongY ? 0 : 0.4), room.zM);
+      const at = openingMid(room, opening);
+      const wall = openingLine(room, opening);
+      const a = roomAt(at.x - wall.ox * 0.4, at.y - wall.oy * 0.4, room.zM);
+      const b = roomAt(at.x + wall.ox * 0.4, at.y + wall.oy * 0.4, room.zM);
       if (!a || !b || a === b) continue;
       const push = (from: string, to: string, sign: number) => {
         if (!ways.has(from)) ways.set(from, []);
         if (ways.get(from)!.some(way => way.to === to && Math.hypot(way.at.x - at.x, way.at.y - at.y) < 0.2)) return;
-        ways.get(from)!.push({ to, at, dx: alongY ? sign : 0, dy: alongY ? 0 : sign });
+        ways.get(from)!.push({ to, at, dx: wall.ox * sign, dy: wall.oy * sign });
       };
       push(a, b, 1);
       push(b, a, -1);

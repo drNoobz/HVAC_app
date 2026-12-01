@@ -1,34 +1,14 @@
-import type { Opening, Project, Room, WallFace } from './types';
+import { openingCopies, openingLine, openingMid, type WallLine } from './openingWalls';
+import type { Opening, Project, Room } from './types';
+import { polygonArea, pointInOutline, roomLoop } from './wallDraw';
+
+export { openingEnds } from './openingWalls';
 
 export type DoorHinge = 'start' | 'end';
 export type DoorSwingSide = 'in' | 'out';
 
-export function openingEnds(room: Room, opening: Pick<Opening, 'face' | 'offsetM' | 'widthM'>): { x0: number; y0: number; x1: number; y1: number } {
-  if (opening.face === 'px' || opening.face === 'nx') {
-    const x = opening.face === 'px' ? room.xM + room.lengthM : room.xM;
-    return { x0: x, y0: room.yM + opening.offsetM, x1: x, y1: room.yM + opening.offsetM + opening.widthM };
-  }
-  const y = opening.face === 'py' ? room.yM + room.widthM : room.yM;
-  return { x0: room.xM + opening.offsetM, y0: y, x1: room.xM + opening.offsetM + opening.widthM, y1: y };
-}
-
-export function doorwayKey(room: Room, opening: Pick<Opening, 'face' | 'offsetM' | 'widthM'>): string {
-  const ends = openingEnds(room, opening);
-  const q = (value: number) => Math.round(value / 0.02);
-  const x0 = Math.min(q(ends.x0), q(ends.x1));
-  const y0 = Math.min(q(ends.y0), q(ends.y1));
-  const x1 = Math.max(q(ends.x0), q(ends.x1));
-  const y1 = Math.max(q(ends.y0), q(ends.y1));
-  return `${x0}:${y0}:${x1}:${y1}`;
-}
-
 export function doorCopies(rooms: readonly Room[], room: Room, opening: Opening): { room: Room; opening: Opening }[] {
-  if (opening.kind !== 'door') return [{ room, opening }];
-  const key = doorwayKey(room, opening);
-  const copies = rooms.flatMap(other =>
-    other.openings.filter(item => item.kind === 'door' && doorwayKey(other, item) === key).map(item => ({ room: other, opening: item }))
-  );
-  return copies.length ? copies : [{ room, opening }];
+  return opening.kind === 'door' ? openingCopies(rooms, room, opening) : [{ room, opening }];
 }
 
 export function doorHinge(opening: Opening): DoorHinge {
@@ -39,21 +19,18 @@ export function doorSwingSide(opening: Opening): DoorSwingSide {
   return opening.swing === 'out' ? 'out' : 'in';
 }
 
-export function hingeEnds(face: WallFace): { start: string; end: string } {
-  if (face === 'px' || face === 'nx') return { start: 'Lower end', end: 'Upper end' };
-  return { start: 'Left end', end: 'Right end' };
+/** What to call the two ends of a wall on the plan. */
+export function hingeEnds(wall: Pick<WallLine, 'dx' | 'dy'>): { start: string; end: string } {
+  const [low, high, forward] = Math.abs(wall.dx) < Math.abs(wall.dy) ? ['Lower end', 'Upper end', wall.dy > 0] : ['Left end', 'Right end', wall.dx > 0];
+  return forward ? { start: low, end: high } : { start: high, end: low };
 }
 
 /** Quarter-circle from the closed leaf to the open leaf. nx/ny is the open direction. */
-export function doorArc(face: WallFace, hinge: DoorHinge, side: DoorSwingSide): { nx: number; ny: number; from: number; to: number } {
-  const intoX = face === 'px' ? -1 : face === 'nx' ? 1 : 0;
-  const intoY = face === 'py' ? -1 : face === 'ny' ? 1 : 0;
-  const nx = side === 'out' ? -intoX : intoX;
-  const ny = side === 'out' ? -intoY : intoY;
-  const alongX = face === 'px' || face === 'nx' ? 0 : 1;
-  const alongY = face === 'px' || face === 'nx' ? 1 : 0;
-  const closedX = hinge === 'end' ? -alongX : alongX;
-  const closedY = hinge === 'end' ? -alongY : alongY;
+export function doorArc(wall: Pick<WallLine, 'dx' | 'dy' | 'ox' | 'oy'>, hinge: DoorHinge, side: DoorSwingSide): { nx: number; ny: number; from: number; to: number } {
+  const nx = side === 'out' ? wall.ox : -wall.ox;
+  const ny = side === 'out' ? wall.oy : -wall.oy;
+  const closedX = hinge === 'end' ? -wall.dx : wall.dx;
+  const closedY = hinge === 'end' ? -wall.dy : wall.dy;
   const from = Math.atan2(closedY, closedX);
   let delta = Math.atan2(ny, nx) - from;
   while (delta > Math.PI) delta -= Math.PI * 2;
@@ -62,21 +39,19 @@ export function doorArc(face: WallFace, hinge: DoorHinge, side: DoorSwingSide): 
 }
 
 function roomBeyond(rooms: readonly Room[], room: Room, opening: Opening): Room | null {
-  const ends = openingEnds(room, opening);
-  const arc = doorArc(opening.face, 'start', 'out');
-  const x = (ends.x0 + ends.x1) / 2 + arc.nx * 0.2;
-  const y = (ends.y0 + ends.y1) / 2 + arc.ny * 0.2;
-  const hits = rooms.filter(
-    other => other.id !== room.id && x >= other.xM && x <= other.xM + other.lengthM && y >= other.yM && y <= other.yM + other.widthM
-  );
-  hits.sort((a, b) => a.lengthM * a.widthM - b.lengthM * b.widthM);
+  const mid = openingMid(room, opening);
+  const wall = openingLine(room, opening);
+  const x = mid.x + wall.ox * 0.2;
+  const y = mid.y + wall.oy * 0.2;
+  const hits = rooms.filter(other => other.id !== room.id && pointInOutline(roomLoop(other), x, y));
+  hits.sort((a, b) => polygonArea(roomLoop(a)) - polygonArea(roomLoop(b)));
   return hits[0] ?? null;
 }
 
 export function doorDirection(rooms: readonly Room[], room: Room, opening: Opening): {
   into: string;
   hinge: DoorHinge;
-  face: WallFace;
+  wall: WallLine;
   choices: { id: string; label: string }[];
 } {
   const drawn = doorCopies(rooms, room, opening)[0];
@@ -86,22 +61,31 @@ export function doorDirection(rooms: readonly Room[], room: Room, opening: Openi
     { id: drawn.room.id, label: drawn.room.name },
     far && far.id !== drawn.room.id ? { id: far.id, label: far.name } : { id: 'outside', label: 'Outside' },
   ];
-  return { into, hinge: doorHinge(drawn.opening), face: drawn.opening.face, choices };
+  return { into, hinge: doorHinge(drawn.opening), wall: openingLine(drawn.room, drawn.opening), choices };
 }
 
+/** `hinge` is an end of the wall `doorDirection` gives; a copy on a wall drawn the other way keeps the same post. */
 export function setDoorDirection(project: Project, roomId: string, openingId: string, next: { into: string; hinge: DoorHinge }): Project {
   const room = project.rooms.find(item => item.id === roomId);
   const opening = room?.openings.find(item => item.id === openingId);
   if (!room || !opening || opening.kind !== 'door') return project;
   const copies = doorCopies(project.rooms, room, opening);
-  const swingFor = new Map(copies.map(copy => [`${copy.room.id}:${copy.opening.id}`, next.into === copy.room.id ? 'in' : 'out'] as const));
+  const first = openingLine(copies[0].room, copies[0].opening);
+  const other: DoorHinge = next.hinge === 'start' ? 'end' : 'start';
+  const changes = new Map(
+    copies.map(copy => {
+      const wall = openingLine(copy.room, copy.opening);
+      const same = wall.dx * first.dx + wall.dy * first.dy >= 0;
+      return [`${copy.room.id}:${copy.opening.id}`, { swing: next.into === copy.room.id ? ('in' as const) : ('out' as const), hinge: same ? next.hinge : other }];
+    }),
+  );
   return {
     ...project,
     rooms: project.rooms.map(item => ({
       ...item,
       openings: item.openings.map(candidate => {
-        const swing = swingFor.get(`${item.id}:${candidate.id}`);
-        return swing ? { ...candidate, hinge: next.hinge, swing } : candidate;
+        const change = changes.get(`${item.id}:${candidate.id}`);
+        return change ? { ...candidate, ...change } : candidate;
       }),
     })),
   };

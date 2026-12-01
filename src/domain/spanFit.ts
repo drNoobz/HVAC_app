@@ -1,3 +1,4 @@
+import { openingLine, openingsOn, openingWall, wallLineOf } from './openingWalls';
 import type { Room, WallFace } from './types';
 
 /** A run that must stay on one wall. Openings use this. Later wall-mounted items can too. */
@@ -10,8 +11,8 @@ export interface SpanItem {
 const MIN_ROOM_M = 0.4;
 const EPS = 1e-4;
 
-function round3(value: number): number {
-  return Number(value.toFixed(3));
+function round4(value: number): number {
+  return Number(value.toFixed(4));
 }
 
 export function requiredSpan(items: readonly SpanItem[]): number {
@@ -38,7 +39,7 @@ export function placeOnSpan(items: readonly SpanItem[], spanM: number): SpanItem
       end = placed[index].offsetM;
     }
   }
-  return placed.map(item => ({ ...item, offsetM: round3(Math.max(0, item.offsetM)) }));
+  return placed.map(item => ({ ...item, offsetM: round4(Math.max(0, item.offsetM)) }));
 }
 
 /** Nearest offset for one item that stays on the span and clear of the others. */
@@ -66,7 +67,7 @@ export function placeBeside(preferredM: number, widthM: number, spanM: number, o
       bestDist = dist;
     }
   }
-  return best === null ? null : round3(best);
+  return best === null ? null : round4(best);
 }
 
 function axisOf(face: WallFace): 'x' | 'y' {
@@ -80,20 +81,21 @@ function facesOn(axis: 'x' | 'y'): readonly WallFace[] {
 export function openingsRequiredSpan(room: Room, axis: 'x' | 'y'): number {
   let min = MIN_ROOM_M;
   for (const face of facesOn(axis)) {
-    min = Math.max(min, requiredSpan(room.openings.filter(opening => opening.face === face)));
+    min = Math.max(min, requiredSpan(room.openings.filter(opening => opening.edge == null && opening.face === face)));
   }
   return min;
 }
 
 function fitAxis(room: Room, axis: 'x' | 'y', originDelta: number): Room {
   const span = axis === 'x' ? room.lengthM : room.widthM;
+  // Edges of a drawn room never change length.
   let openings = room.openings.map(opening => {
-    const along = facesOn(axis).includes(opening.face);
+    const along = opening.edge == null && facesOn(axis).includes(opening.face);
     return along ? { ...opening, offsetM: opening.offsetM - originDelta } : opening;
   });
   for (const face of facesOn(axis)) {
     const placed = placeOnSpan(
-      openings.filter(opening => opening.face === face),
+      openings.filter(opening => opening.edge == null && opening.face === face),
       span,
     );
     if (!placed) continue;
@@ -111,16 +113,16 @@ function fitAxis(room: Room, axis: 'x' | 'y', originDelta: number): Room {
 export function moveRoomEdge(room: Room, face: WallFace, edge: number): Room {
   const axis = axisOf(face);
   const minSpan = openingsRequiredSpan(room, axis);
-  if (face === 'px') return fitAxis({ ...room, lengthM: round3(Math.max(minSpan, edge - room.xM)) }, 'x', 0);
+  if (face === 'px') return fitAxis({ ...room, lengthM: round4(Math.max(minSpan, edge - room.xM)) }, 'x', 0);
   if (face === 'nx') {
     const right = room.xM + room.lengthM;
-    const xM = round3(Math.min(edge, right - minSpan));
-    return fitAxis({ ...room, xM, lengthM: round3(right - xM) }, 'x', xM - room.xM);
+    const xM = round4(Math.min(edge, right - minSpan));
+    return fitAxis({ ...room, xM, lengthM: round4(right - xM) }, 'x', xM - room.xM);
   }
-  if (face === 'py') return fitAxis({ ...room, widthM: round3(Math.max(minSpan, edge - room.yM)) }, 'y', 0);
+  if (face === 'py') return fitAxis({ ...room, widthM: round4(Math.max(minSpan, edge - room.yM)) }, 'y', 0);
   const top = room.yM + room.widthM;
-  const yM = round3(Math.min(edge, top - minSpan));
-  return fitAxis({ ...room, yM, widthM: round3(top - yM) }, 'y', yM - room.yM);
+  const yM = round4(Math.min(edge, top - minSpan));
+  return fitAxis({ ...room, yM, widthM: round4(top - yM) }, 'y', yM - room.yM);
 }
 
 /** Keep a shared edge where every room can still hold its doors and windows. */
@@ -147,43 +149,53 @@ export function clampSharedEdge(entries: readonly { room: Room; face: WallFace }
 
 /** Change a room's length or width from the inspector. The minimum corner stays put. */
 export function resizeSpan(room: Room, axis: 'x' | 'y', spanM: number): Room {
-  const span = round3(Math.max(openingsRequiredSpan(room, axis), spanM));
+  const span = round4(Math.max(openingsRequiredSpan(room, axis), spanM));
   return fitAxis(axis === 'x' ? { ...room, lengthM: span } : { ...room, widthM: span }, axis, 0);
 }
 
 export function slideOpeningOffset(room: Room, openingId: string, offsetM: number): number {
   const opening = room.openings.find(item => item.id === openingId);
   if (!opening) return offsetM;
-  const span = opening.face === 'px' || opening.face === 'nx' ? room.widthM : room.lengthM;
-  const obstacles = room.openings.filter(item => item.id !== openingId && item.face === opening.face);
+  const wall = openingWall(opening);
+  const span = wallLineOf(room, wall)?.length ?? 0;
+  const obstacles = openingsOn(room, wall).filter(item => item.id !== openingId);
   return placeBeside(offsetM, opening.widthM, span, obstacles) ?? opening.offsetM;
 }
 
-/** Move one opening, or a shared pair, to the same world position if both walls can hold it. */
-export function slideOpeningsTogether(
-  rooms: readonly Room[],
-  moves: readonly { roomId: string; openingId: string }[],
-  worldStart: number,
-): Room[] {
+/**
+ * Move one opening, or a shared pair, to the same place if both walls can hold it. `offsetM` is along the first one's
+ * wall; the others may be measured from another corner, or the other way.
+ */
+export function slideOpeningsTogether(rooms: readonly Room[], moves: readonly { roomId: string; openingId: string }[], offsetM: number): Room[] {
   const located = moves.flatMap(move => {
     const room = rooms.find(item => item.id === move.roomId);
     const opening = room?.openings.find(item => item.id === move.openingId);
-    if (!room || !opening) return [];
-    const origin = opening.face === 'px' || opening.face === 'nx' ? room.yM : room.xM;
-    return [{ room, opening, origin }];
+    return room && opening ? [{ room, opening, wall: openingLine(room, opening) }] : [];
   });
   if (located.length === 0) return [...rooms];
-  let chosen = worldStart;
+  const first = located[0];
+  const maps = located.map(item => {
+    const same = item.wall.dx * first.wall.dx + item.wall.dy * first.wall.dy >= 0;
+    // Where the first wall's start falls along this one.
+    const start = (first.wall.x0 - item.wall.x0) * item.wall.dx + (first.wall.y0 - item.wall.y0) * item.wall.dy;
+    return same
+      ? { to: (at: number) => start + at, back: (own: number) => own - start }
+      : { to: (at: number) => start - at - item.opening.widthM, back: (own: number) => start - own - item.opening.widthM };
+  });
+  let chosen = offsetM;
   for (let pass = 0; pass < located.length + 1; pass += 1) {
-    for (const item of located) chosen = item.origin + slideOpeningOffset(item.room, item.opening.id, chosen - item.origin);
+    located.forEach((item, index) => {
+      chosen = maps[index].back(slideOpeningOffset(item.room, item.opening.id, maps[index].to(chosen)));
+    });
   }
-  const fits = located.every(item => Math.abs(slideOpeningOffset(item.room, item.opening.id, chosen - item.origin) - round3(chosen - item.origin)) < 0.002);
+  const fits = located.every((item, index) => Math.abs(slideOpeningOffset(item.room, item.opening.id, maps[index].to(chosen)) - maps[index].to(chosen)) < 0.002);
   if (!fits) return [...rooms];
   return rooms.map(room => {
-    const item = located.find(entry => entry.room.id === room.id);
-    if (!item) return room;
-    const offsetM = round3(chosen - item.origin);
-    if (offsetM === item.opening.offsetM) return room;
-    return { ...room, openings: room.openings.map(opening => (opening.id === item.opening.id ? { ...opening, offsetM } : opening)) };
+    const index = located.findIndex(entry => entry.room.id === room.id);
+    if (index < 0) return room;
+    const item = located[index];
+    const next = round4(maps[index].to(chosen));
+    if (next === item.opening.offsetM) return room;
+    return { ...room, openings: room.openings.map(opening => (opening.id === item.opening.id ? { ...opening, offsetM: next } : opening)) };
   });
 }

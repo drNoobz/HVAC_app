@@ -3,6 +3,7 @@
  * surfaces can be ghosted, and layers outside the active phase recede (the Plan view's phase fade). Stored in this
  * browser, not in the project.
  */
+import { keepLocal } from './keepLocal';
 import type { BuildStep } from './checks';
 import { SCENE_CATEGORIES, SURFACE_CATEGORIES, type SceneCategory } from './scene3d';
 import { stepFade } from './viewRules';
@@ -62,7 +63,7 @@ export function loadView3D(): View3DSettings {
 
 export function saveView3D(settings: View3DSettings): void {
   if (typeof window === 'undefined') return;
-  window.localStorage.setItem(VIEW3D_STORAGE_KEY, JSON.stringify(settings));
+  keepLocal(VIEW3D_STORAGE_KEY, JSON.stringify(settings));
 }
 
 /** The Layers rows (plan layers) that a category needs switched on. */
@@ -72,6 +73,7 @@ export interface LayerSwitches {
   equipment: boolean;
   ducts: boolean;
   site: boolean;
+  controls: boolean;
 }
 
 /** How opaque a category is drawn right now; 0 means it is not drawn at all. */

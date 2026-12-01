@@ -1,8 +1,9 @@
 import assemblyFile from './construction-assemblies.json';
 import seedFile from './construction-materials.json';
+import { isSourceOn } from './itemSources';
 import type { OpeningKind, StackLayer, SurfaceFace, UnitSystem } from './types';
 
-export const CONSTRUCTION_CATEGORIES = ['floor', 'wall', 'ceiling', 'roof', 'window', 'door', 'insulation'] as const;
+export const CONSTRUCTION_CATEGORIES = ['floor', 'wall', 'ceiling', 'roof', 'window', 'door', 'insulation', 'other'] as const;
 
 export type ConstructionCategory = (typeof CONSTRUCTION_CATEGORIES)[number];
 
@@ -14,6 +15,7 @@ export const constructionCategoryLabel: Record<ConstructionCategory, string> = {
   window: 'Windows',
   door: 'Doors',
   insulation: 'Insulation',
+  other: 'Other',
 };
 
 export interface ConstructionMaterial {
@@ -29,6 +31,8 @@ export interface ConstructionMaterial {
   /** U-factor, W/(m²·K). Null when the source did not state an SI U-factor. */
   uSi: number | null;
   shgc: number | null;
+  /** Thermal conductivity, W/(m·K). Gives R with a thickness, where the source states neither R nor U. */
+  conductivity?: number | null;
   /** When false, a missing R or U stays blank instead of being filled by the reciprocal. */
   deriveComplement: boolean;
   source: string;
@@ -36,9 +40,22 @@ export interface ConstructionMaterial {
   /** Possible product supplier. Empty when none is named. */
   potentialSupplier: string;
   origin: 'builtin' | 'manual' | 'import';
+  /** The user's database it is in. Absent on built-in materials. */
+  database?: ItemOwner;
+}
+
+export interface ItemOwner {
+  id: string;
+  name: string;
+}
+
+function readOwner(value: unknown): { database?: ItemOwner } {
+  const owner = value as Partial<ItemOwner> | null | undefined;
+  return owner && typeof owner.id === 'string' && typeof owner.name === 'string' ? { database: { id: owner.id, name: owner.name } } : {};
 }
 
 const U_SI_PER_IP = 5.678263337;
+/** Where added materials were kept before databases. Only read, to move them. */
 const STORAGE_KEY = 'hvac-construction-library-v1';
 
 interface SeedFile {
@@ -48,8 +65,6 @@ interface SeedFile {
 }
 
 const seed = seedFile as SeedFile;
-
-export const CONSTRUCTION_LIBRARY_NOTE = seed.note;
 
 function trimNum(value: number): string {
   const digits = Math.abs(value) >= 10 ? 1 : Math.abs(value) >= 1 ? 2 : 3;
@@ -85,14 +100,14 @@ export function parseMaterial(
 ): { ok: true; material: ConstructionMaterial } | { ok: false; error: string } {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return { ok: false, error: 'Each material must be an object.' };
   const row = input as Record<string, unknown>;
-  const id = readText(row.id, 'Id', 80);
+  const id = readText(row.id, 'Id', 200);
   if (!id.ok) return id;
   if (!id.value) return { ok: false, error: 'Id is required.' };
   const name = readText(row.name, 'Name', 160);
   if (!name.ok) return name;
   if (!name.value) return { ok: false, error: 'Name is required.' };
   if (typeof row.category !== 'string' || !isCategory(row.category)) {
-    return { ok: false, error: 'Category must be floor, wall, ceiling, roof, window, door, or insulation.' };
+    return { ok: false, error: 'Category must be floor, wall, ceiling, roof, window, door, insulation, or other.' };
   }
   const typicalUse = readText(row.typicalUse, 'Typical use', 400);
   if (!typicalUse.ok) return typicalUse;
@@ -112,6 +127,8 @@ export function parseMaterial(
   if (!uSi.ok) return uSi;
   const shgc = readNumber(row.shgc, 'SHGC', value => value >= 0 && value <= 1);
   if (!shgc.ok) return shgc;
+  const conductivity = readNumber(row.conductivity, 'Conductivity', value => value > 0 && value < 1000);
+  if (!conductivity.ok) return conductivity;
   if (row.deriveComplement != null && typeof row.deriveComplement !== 'boolean') {
     return { ok: false, error: 'deriveComplement must be true or false.' };
   }
@@ -132,6 +149,8 @@ export function parseMaterial(
       notes: notes.value,
       potentialSupplier: potentialSupplier.value,
       origin,
+      ...(conductivity.value == null ? {} : { conductivity: conductivity.value }),
+      ...readOwner(row.database),
     },
   };
 }
@@ -154,16 +173,7 @@ export const BUILTIN_MATERIALS = loadBuiltin();
 
 const builtinIds = new Set(BUILTIN_MATERIALS.map(item => item.id));
 
-export function mergeLibrary(added: ConstructionMaterial[]): ConstructionMaterial[] {
-  const seen = new Set(builtinIds);
-  const extra = added.filter(item => {
-    if (seen.has(item.id) || item.origin === 'builtin') return false;
-    seen.add(item.id);
-    return true;
-  });
-  return [...BUILTIN_MATERIALS, ...extra];
-}
-
+/** Materials added before databases, to move into one. */
 export function loadAddedMaterials(): ConstructionMaterial[] {
   if (typeof window === 'undefined') return [];
   try {
@@ -180,79 +190,6 @@ export function loadAddedMaterials(): ConstructionMaterial[] {
   }
 }
 
-export function saveAddedMaterials(materials: ConstructionMaterial[]): void {
-  if (typeof window === 'undefined') return;
-  const added = materials.filter(item => item.origin !== 'builtin' && !builtinIds.has(item.id));
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ schemaVersion: 1, materials: added }));
-}
-
-export function libraryDocument(materials: ConstructionMaterial[]) {
-  return {
-    schemaVersion: 1 as const,
-    note: CONSTRUCTION_LIBRARY_NOTE,
-    materials: materials.map(item => ({
-      id: item.id,
-      name: item.name,
-      category: item.category,
-      typicalUse: item.typicalUse,
-      thicknessMm: item.thicknessMm,
-      rIp: item.rIp,
-      uIp: item.uIp,
-      uSi: item.uSi,
-      shgc: item.shgc,
-      deriveComplement: item.deriveComplement,
-      source: item.source,
-      notes: item.notes,
-      potentialSupplier: item.potentialSupplier,
-    })),
-  };
-}
-
-export function importMaterials(
-  text: string,
-  existing: ConstructionMaterial[]
-): { additions: ConstructionMaterial[]; message: string } {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    return { additions: existing, message: 'That file is not valid JSON.' };
-  }
-  const rows = Array.isArray(parsed)
-    ? parsed
-    : parsed && typeof parsed === 'object' && Array.isArray((parsed as { materials?: unknown }).materials)
-      ? (parsed as { materials: unknown[] }).materials
-      : null;
-  if (!rows) {
-    return { additions: existing, message: 'The file must be a JSON array, or an object with a materials array.' };
-  }
-  const seen = new Set([...builtinIds, ...existing.map(item => item.id)]);
-  const additions = [...existing];
-  let added = 0;
-  let skipped = 0;
-  const errors: string[] = [];
-  rows.forEach((row, index) => {
-    const material = parseMaterial(row, 'import');
-    if (!material.ok) {
-      errors.push(`Row ${index + 1}: ${material.error}`);
-      return;
-    }
-    if (seen.has(material.material.id)) {
-      skipped += 1;
-      return;
-    }
-    seen.add(material.material.id);
-    additions.push(material.material);
-    added += 1;
-  });
-  const parts = [`Added ${added}.`, `Skipped ${skipped} already in the library.`];
-  if (errors.length > 0) {
-    const shown = errors.slice(0, 3).join(' ');
-    parts.push(errors.length > 3 ? `${shown} And ${errors.length - 3} more.` : shown);
-  }
-  return { additions, message: parts.join(' ') };
-}
-
 export function publishedU(material: ConstructionMaterial): { uIp: number | null; uSi: number | null } {
   if (material.uIp != null && material.uSi != null) return { uIp: material.uIp, uSi: material.uSi };
   if (material.uIp != null) return { uIp: material.uIp, uSi: material.uIp * U_SI_PER_IP };
@@ -261,7 +198,13 @@ export function publishedU(material: ConstructionMaterial): { uIp: number | null
     const uIp = 1 / material.rIp;
     return { uIp, uSi: uIp * U_SI_PER_IP };
   }
-  return { uIp: null, uSi: null };
+  const rIp = resistanceOf(material.conductivity, material.thicknessMm);
+  return rIp == null ? { uIp: null, uSi: null } : { uIp: 1 / rIp, uSi: U_SI_PER_IP / rIp };
+}
+
+/** R of a thickness of something, h·ft²·°F/Btu. */
+function resistanceOf(conductivity: number | null | undefined, thicknessMm: number | null): number | null {
+  return conductivity && thicknessMm ? (thicknessMm / 1000 / conductivity) * U_SI_PER_IP : null;
 }
 
 export function publishedR(material: ConstructionMaterial): { rIp: number | null; rSi: number | null } {
@@ -300,18 +243,6 @@ export function formatShgc(material: ConstructionMaterial): string {
   return material.shgc == null ? 'Not stated' : trimNum(material.shgc);
 }
 
-export function categoriesForFace(face: SurfaceFace): ConstructionCategory[] {
-  if (face === 'floor') return ['floor', 'insulation'];
-  if (face === 'walls') return ['wall', 'insulation'];
-  return ['ceiling', 'roof', 'insulation'];
-}
-
-export function categoriesForOpening(kind: OpeningKind): ConstructionCategory[] {
-  if (kind === 'door') return ['door'];
-  if (kind === 'window') return ['window'];
-  return [];
-}
-
 export function findConstruction(materials: ConstructionMaterial[], id: string | null | undefined): ConstructionMaterial | undefined {
   if (!id) return undefined;
   return materials.find(item => item.id === id);
@@ -334,6 +265,10 @@ export interface ConstructionAssembly {
   source: string;
   notes: string;
   origin: 'builtin' | 'manual' | 'import';
+  /** The user's database it is in. Absent on built-in components. */
+  database?: ItemOwner;
+  /** Made from this window or door material, which is a whole unit by itself. */
+  unitOf?: string;
 }
 
 /**
@@ -367,9 +302,9 @@ function isAssemblyFamily(value: unknown): value is AssemblyFamilyId {
   return typeof value === 'string' && ASSEMBLY_FAMILIES.some(item => item.id === value);
 }
 
-/** The family of a built-in component, for code that only has its id (plan colours, wall kinds). */
+/** The family of a component, for code that only has its id (plan colours, wall kinds). */
 export function assemblyFamily(id: string | null | undefined): AssemblyFamilyId | undefined {
-  return id ? builtinAssembly(id)?.family : undefined;
+  return id ? getAssembly(id)?.family : undefined;
 }
 
 export interface AssemblyGroup {
@@ -387,7 +322,7 @@ export function groupAssemblies(
   categories: readonly AssemblyCategory[],
   suggested: { label: string; ids: string[] } | null = null
 ): AssemblyGroup[] {
-  const options = assemblies.filter(item => categories.includes(item.category));
+  const options = assemblies.filter(item => categories.includes(item.category) && isListed(item));
   const groups: AssemblyGroup[] = [];
   if (suggested) {
     const items = suggested.ids.flatMap(id => options.filter(item => item.id === id));
@@ -404,7 +339,7 @@ export function groupAssemblies(
   return groups;
 }
 
-const ASSEMBLY_CATEGORY_LABEL: Record<AssemblyCategory, string> = {
+export const ASSEMBLY_CATEGORY_LABEL: Record<AssemblyCategory, string> = {
   floor: 'Other floors',
   wall: 'Other walls',
   ceiling: 'Other ceilings',
@@ -423,8 +358,6 @@ interface AssemblySeed {
 
 const assemblySeed = assemblyFile as AssemblySeed;
 
-export const ASSEMBLY_LIBRARY_NOTE = assemblySeed.note;
-
 function isAssemblyCategory(value: string): value is AssemblyCategory {
   return (ASSEMBLY_CATEGORIES as readonly string[]).includes(value);
 }
@@ -432,7 +365,7 @@ function isAssemblyCategory(value: string): value is AssemblyCategory {
 export function parseStackLayer(input: unknown): { ok: true; layer: StackLayer } | { ok: false; error: string } {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return { ok: false, error: 'Each layer must be an object.' };
   const row = input as Record<string, unknown>;
-  const materialId = readText(row.materialId, 'Layer material', 80);
+  const materialId = readText(row.materialId, 'Layer material', 200);
   if (!materialId.ok) return materialId;
   if (!materialId.value) return { ok: false, error: 'Layer material is required.' };
   const place = readText(row.place, 'Layer place', 160);
@@ -448,7 +381,7 @@ export function parseAssembly(
 ): { ok: true; assembly: ConstructionAssembly } | { ok: false; error: string } {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return { ok: false, error: 'Each component must be an object.' };
   const row = input as Record<string, unknown>;
-  const id = readText(row.id, 'Id', 80);
+  const id = readText(row.id, 'Id', 200);
   if (!id.ok) return id;
   if (!id.value) return { ok: false, error: 'Id is required.' };
   const name = readText(row.name, 'Name', 160);
@@ -489,6 +422,8 @@ export function parseAssembly(
       source: source.value,
       notes: notes.value,
       origin,
+      ...readOwner(row.database),
+      ...(typeof row.unitOf === 'string' ? { unitOf: row.unitOf } : {}),
     },
   };
 }
@@ -529,16 +464,83 @@ export function cloneLayers(layers: StackLayer[]): StackLayer[] {
   return layers.map(layer => ({ ...layer }));
 }
 
-export function mergeAssemblies(added: ConstructionAssembly[]): ConstructionAssembly[] {
-  const seen = new Set(builtinAssemblyIds);
-  const extra = added.filter(item => {
-    if (seen.has(item.id) || item.origin === 'builtin') return false;
-    seen.add(item.id);
-    return true;
-  });
-  return [...BUILTIN_ASSEMBLIES, ...extra];
+/*
+ * Every material and component there is. Three places can hold a user's: the open project's own copy (so a project
+ * opens without the database and keeps its data until the user updates it), the user's databases, and, in the starter
+ * set, the app itself.
+ */
+export interface KeptConstructions {
+  materials: Record<string, ConstructionMaterial>;
+  assemblies: Record<string, ConstructionAssembly>;
 }
 
+const BUILTIN_MATERIAL_BY_ID: ReadonlyMap<string, ConstructionMaterial> = new Map(BUILTIN_MATERIALS.map(item => [item.id, item]));
+const BUILTIN_ASSEMBLY_BY_ID: ReadonlyMap<string, ConstructionAssembly> = new Map(BUILTIN_ASSEMBLIES.map(item => [item.id, item]));
+let userMaterials: ReadonlyMap<string, ConstructionMaterial> = new Map();
+let userAssemblies: ReadonlyMap<string, ConstructionAssembly> = new Map();
+let kept: KeptConstructions | undefined;
+let everyMaterial: ConstructionMaterial[] | null = null;
+let everyAssembly: ConstructionAssembly[] | null = null;
+
+export function setUserConstructions(materials: readonly ConstructionMaterial[], assemblies: readonly ConstructionAssembly[]): void {
+  userMaterials = new Map(materials.map(item => [item.id, item]));
+  userAssemblies = new Map(assemblies.map(item => [item.id, item]));
+  everyMaterial = everyAssembly = null;
+}
+
+/** The open project's copies. Safe to call on every render. */
+export function setProjectConstructions(next: KeptConstructions | undefined): void {
+  if (next === kept) return;
+  kept = next;
+  everyMaterial = everyAssembly = null;
+}
+
+export const isBuiltinMaterial = (id: string): boolean => BUILTIN_MATERIAL_BY_ID.has(id);
+export const isBuiltinAssembly = (id: string): boolean => BUILTIN_ASSEMBLY_BY_ID.has(id);
+
+export function getMaterial(id: string): ConstructionMaterial | undefined {
+  return BUILTIN_MATERIAL_BY_ID.get(id) ?? kept?.materials[id] ?? userMaterials.get(id);
+}
+
+export function getAssembly(id: string): ConstructionAssembly | undefined {
+  return BUILTIN_ASSEMBLY_BY_ID.get(id) ?? kept?.assemblies[id] ?? userAssemblies.get(id);
+}
+
+/** The database's own version, whatever the open project keeps. */
+export const databaseMaterial = (id: string): ConstructionMaterial | undefined => userMaterials.get(id);
+export const databaseAssembly = (id: string): ConstructionAssembly | undefined => userAssemblies.get(id);
+
+function every<T extends { id: string }>(builtin: readonly T[], user: ReadonlyMap<string, T>, mine: Record<string, T> | undefined): T[] {
+  const added = [...user.values()].map(item => mine?.[item.id] ?? item);
+  const orphans = Object.values(mine ?? {}).filter(item => !user.has(item.id));
+  return [...builtin, ...added, ...orphans];
+}
+
+/** Built-in, the user's and the project's own, whether listed or not: for looking things up. */
+export function allMaterials(): ConstructionMaterial[] {
+  return (everyMaterial ??= every(BUILTIN_MATERIALS, userMaterials, kept?.materials));
+}
+
+export function allAssemblies(): ConstructionAssembly[] {
+  return (everyAssembly ??= every(BUILTIN_ASSEMBLIES, userAssemblies, kept?.assemblies));
+}
+
+/** Offered in pickers and the Catalogue: in the starter set or a database, and that one is on. */
+export function isListed(item: ConstructionMaterial | ConstructionAssembly): boolean {
+  if (item.origin !== 'builtin' && !userMaterials.has(item.id) && !userAssemblies.has(item.id)) return false;
+  return isSourceOn(item.database?.id);
+}
+
+/** Two versions hold the same data. Which file it came from doesn't count. */
+export function sameConstruction<T extends ConstructionMaterial | ConstructionAssembly>(a: T, b: T): boolean {
+  const own = (item: T) => JSON.stringify(Object.entries({ ...item, source: null, origin: null, database: null }).sort(([x], [y]) => x.localeCompare(y)));
+  return own(a) === own(b);
+}
+
+export const sameLayers = (a: readonly StackLayer[], b: readonly StackLayer[]): boolean =>
+  a.length === b.length && a.every((layer, i) => layer.materialId === b[i].materialId && layer.thicknessMm === b[i].thicknessMm);
+
+/** Components added before databases, to move into one. */
 export function loadAddedAssemblies(): ConstructionAssembly[] {
   if (typeof window === 'undefined') return [];
   try {
@@ -554,12 +556,6 @@ export function loadAddedAssemblies(): ConstructionAssembly[] {
   } catch {
     return [];
   }
-}
-
-export function saveAddedAssemblies(assemblies: ConstructionAssembly[]): void {
-  if (typeof window === 'undefined') return;
-  const added = assemblies.filter(item => item.origin !== 'builtin' && !builtinAssemblyIds.has(item.id));
-  window.localStorage.setItem(ASSEMBLY_KEY, JSON.stringify({ schemaVersion: 1, assemblies: added }));
 }
 
 export function assemblyCategoriesForFace(face: SurfaceFace): AssemblyCategory[] {
@@ -593,17 +589,20 @@ export function resolveStack(
   return [];
 }
 
-export function layerResistance(layer: StackLayer, materials: ConstructionMaterial[]): { rIp: number | null; thicknessMm: number | null } {
+export function layerResistance(layer: Pick<StackLayer, 'materialId' | 'thicknessMm'>, materials: ConstructionMaterial[]): { rIp: number | null; thicknessMm: number | null } {
   const material = findConstruction(materials, layer.materialId);
   if (!material) return { rIp: null, thicknessMm: layer.thicknessMm };
   const thicknessMm = layer.thicknessMm ?? material.thicknessMm;
   if (material.rIp != null && material.thicknessMm && thicknessMm && thicknessMm !== material.thicknessMm) {
     return { rIp: material.rIp * (thicknessMm / material.thicknessMm), thicknessMm };
   }
-  return { rIp: publishedR(material).rIp, thicknessMm };
+  const own = publishedR(material).rIp;
+  // Only its conductivity is known: R follows this layer's thickness.
+  const worked = material.rIp == null && material.uIp == null && material.uSi == null ? resistanceOf(material.conductivity, thicknessMm) : null;
+  return { rIp: worked ?? own, thicknessMm };
 }
 
-export function stackResistance(layers: StackLayer[], materials: ConstructionMaterial[], series: boolean): number | null {
+export function stackResistance(layers: Pick<StackLayer, 'materialId' | 'thicknessMm'>[], materials: ConstructionMaterial[], series: boolean): number | null {
   if (!series || layers.length === 0) return null;
   let sum = 0;
   for (const layer of layers) {
@@ -618,42 +617,4 @@ export function formatResistance(rIp: number | null, units: UnitSystem): string 
   if (rIp == null) return 'Not stated';
   const number = units === 'IP' ? rIp : rIp / U_SI_PER_IP;
   return units === 'IP' ? `R-${trimNum(number)}` : `${trimNum(number)} m²·K/W`;
-}
-
-export function importAssemblies(
-  text: string,
-  existing: ConstructionAssembly[]
-): { additions: ConstructionAssembly[]; added: number; skipped: number; errors: string[] } | { error: string } {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    return { error: 'That file is not valid JSON.' };
-  }
-  const rows = Array.isArray(parsed)
-    ? null
-    : parsed && typeof parsed === 'object' && Array.isArray((parsed as { assemblies?: unknown }).assemblies)
-      ? (parsed as { assemblies: unknown[] }).assemblies
-      : null;
-  if (!rows) return { error: 'no-assemblies' };
-  const seen = new Set([...builtinAssemblyIds, ...existing.map(item => item.id)]);
-  const additions = [...existing];
-  let added = 0;
-  let skipped = 0;
-  const errors: string[] = [];
-  rows.forEach((row, index) => {
-    const assembly = parseAssembly(row, 'import');
-    if (!assembly.ok) {
-      errors.push(`Component ${index + 1}: ${assembly.error}`);
-      return;
-    }
-    if (seen.has(assembly.assembly.id)) {
-      skipped += 1;
-      return;
-    }
-    seen.add(assembly.assembly.id);
-    additions.push(assembly.assembly);
-    added += 1;
-  });
-  return { additions, added, skipped, errors };
 }

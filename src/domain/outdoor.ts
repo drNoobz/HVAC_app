@@ -5,6 +5,7 @@
  * Every size is a planning assumption.
  */
 import { createId } from './ids';
+import { faceToward, openingLine, openingMid } from './openingWalls';
 import type { OutdoorItem, Project, Room, WallFace } from './types';
 import { pointInOutline, roomLoop } from './wallDraw';
 
@@ -205,23 +206,13 @@ interface Door {
 function outsideDoors(project: Project): Door[] {
   const loops = project.rooms.map(room => roomLoop(room));
   return project.rooms
-    .filter(room => Math.abs(room.zM) < 0.6 && (room.outline?.length ?? 0) < 3)
+    .filter(room => Math.abs(room.zM) < 0.6)
     .flatMap(room =>
       room.openings
         .filter(opening => opening.kind !== 'window')
-        .map((opening): Door => {
-          const along = opening.offsetM + opening.widthM / 2;
-          const at =
-            opening.face === 'px' || opening.face === 'nx'
-              ? { x: room.xM + (opening.face === 'px' ? room.lengthM : 0), y: room.yM + along }
-              : { x: room.xM + along, y: room.yM + (opening.face === 'py' ? room.widthM : 0) };
-          return { face: opening.face, ...at, width: opening.widthM, room };
-        })
-        .filter(door => {
-          const x = door.x + OUT[door.face].x * 0.6;
-          const y = door.y + OUT[door.face].y * 0.6;
-          return !loops.some(loop => pointInOutline(loop, x, y));
-        }),
+        .map(opening => ({ opening, wall: openingLine(room, opening), mid: openingMid(room, opening) }))
+        .filter(({ wall, mid }) => !loops.some(loop => pointInOutline(loop, mid.x + wall.ox * 0.6, mid.y + wall.oy * 0.6)))
+        .map(({ opening, wall, mid }): Door => ({ face: faceToward(wall.ox, wall.oy), ...mid, width: opening.widthM, room })),
     );
 }
 

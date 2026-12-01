@@ -5,7 +5,7 @@ import { CLIMATE_METHOD_NOTES, importWeatherFile, siteMissing, siteOf } from '@/
 import type { ConstructionAssembly, ConstructionMaterial } from '@/domain/constructionLibrary';
 import { designLoads, hourLabel } from '@/domain/envelope';
 import type { Project, SiteClimate, SiteNumberKey } from '@/domain/types';
-import { formatNumber, formatPower } from '@/domain/units';
+import { cToTemp, formatFlow, formatNumber, formatPower, lengthToM, lengthUnit, mToLength, readNumber, tempToC, tempUnit } from '@/domain/units';
 import { TextField } from './Fields';
 
 const MONTHS = [
@@ -23,17 +23,8 @@ const MONTHS = [
   { id: 12, label: 'December' },
 ];
 
-function tempUnit(units: Project['units']): string {
-  return units === 'IP' ? '°F' : '°C';
-}
-
-function toDisplayTemp(c: number, units: Project['units']): number {
-  return units === 'IP' ? (c * 9) / 5 + 32 : c;
-}
-
-function fromDisplayTemp(value: number, units: Project['units']): number {
-  return units === 'IP' ? ((value - 32) * 5) / 9 : value;
-}
+/** 1 m/s in mph. */
+const MPH_PER_MS = 2.2369363;
 
 function patchSite(project: Project, patch: Partial<SiteClimate>, keys: SiteNumberKey[] = []): Project {
   const site = siteOf(project);
@@ -68,11 +59,13 @@ function NullableNumberField({
           onChange={event => setText(event.target.value)}
           onBlur={() => {
             const raw = text.trim();
+            // Only looked at: what is stored keeps its decimals.
+            if (raw === shown) return;
             if (raw === '') {
               onCommit(null);
               return;
             }
-            const next = Number(raw);
+            const next = readNumber(raw);
             if (Number.isFinite(next)) onCommit(next);
             else setText(shown);
           }}
@@ -101,8 +94,9 @@ function TempField({
     <NullableNumberField
       label={label}
       unit={tempUnit(units)}
-      value={valueC == null ? null : toDisplayTemp(valueC, units)}
-      onCommit={value => onCommitC(value == null ? null : fromDisplayTemp(value, units))}
+      value={valueC == null ? null : cToTemp(valueC, units)}
+      digits={1}
+      onCommit={value => onCommitC(value == null ? null : tempToC(value, units))}
     />
   );
 }
@@ -123,7 +117,11 @@ export function SiteClimateFields({
   const fileRef = useRef<HTMLInputElement>(null);
   const [importNote, setImportNote] = useState('');
   const report = designLoads(project, assemblies, materials);
+  const air = report.ventilation;
   const units = project.units;
+  /** Degrees in one kelvin, and the speed unit in one m/s. */
+  const degree = units === 'IP' ? 1.8 : 1;
+  const speed = units === 'IP' ? MPH_PER_MS : 1;
 
   const setNumber = (key: SiteNumberKey, value: number | null) => {
     onChange(patchSite(project, { [key]: value }, [key]));
@@ -134,7 +132,7 @@ export function SiteClimateFields({
       <header className="prop-head">
         <p className="prop-kicker">Loads · Climate</p>
         <h2>{site.station || 'Site climate'}</h2>
-        <p className="muted">Exterior design day for envelope, solar, and infiltration. Internal gains stay on the space catalogue.</p>
+        <p className="muted">Exterior design day for envelope, solar, and infiltration. People, lights and equipment are set in the spaces.</p>
       </header>
 
       <section className="prop-block">
@@ -182,7 +180,7 @@ export function SiteClimateFields({
           <NullableNumberField label="Latitude" unit="°" value={site.latitudeDeg} onCommit={value => setNumber('latitudeDeg', value)} />
           <NullableNumberField label="Longitude" unit="°" value={site.longitudeDeg} onCommit={value => setNumber('longitudeDeg', value)} />
           <NullableNumberField label="Time zone" unit="h GMT" value={site.timeZoneH} digits={1} onCommit={value => setNumber('timeZoneH', value)} />
-          <NullableNumberField label="Elevation" unit="m" value={site.elevationM} digits={0} onCommit={value => setNumber('elevationM', value)} />
+          <NullableNumberField label="Elevation" unit={lengthUnit(units)} value={site.elevationM == null ? null : mToLength(site.elevationM, units)} digits={0} onCommit={value => setNumber('elevationM', value == null ? null : lengthToM(value, units))} />
         </div>
       </section>
 
@@ -192,7 +190,7 @@ export function SiteClimateFields({
           <TempField label="Heating dry bulb (99.6%)" valueC={site.heatingDbC} units={units} onCommitC={value => setNumber('heatingDbC', value)} />
           <TempField label="Cooling dry bulb (0.4%)" valueC={site.coolingDbC} units={units} onCommitC={value => setNumber('coolingDbC', value)} />
           <TempField label="Coincident wet bulb" valueC={site.coolingWbC} units={units} onCommitC={value => setNumber('coolingWbC', value)} />
-          <NullableNumberField label="Daily range" unit="K" value={site.coolingRangeK} onCommit={value => setNumber('coolingRangeK', value)} />
+          <NullableNumberField label="Daily range" unit={tempUnit(units)} value={site.coolingRangeK == null ? null : site.coolingRangeK * degree} onCommit={value => setNumber('coolingRangeK', value == null ? null : value / degree)} />
           <label className="field">
             <span>Cooling month</span>
             <select
@@ -206,7 +204,7 @@ export function SiteClimateFields({
               ))}
             </select>
           </label>
-          <NullableNumberField label="Wind speed" unit="m/s" value={site.windMs} onCommit={value => setNumber('windMs', value)} />
+          <NullableNumberField label="Wind speed" unit={units === 'IP' ? 'mph' : 'm/s'} value={site.windMs == null ? null : site.windMs * speed} digits={1} onCommit={value => setNumber('windMs', value == null ? null : value / speed)} />
           <NullableNumberField label="Wind direction" unit="° from N" value={site.windDirDeg} digits={0} onCommit={value => setNumber('windDirDeg', value)} />
           <TempField label="Ground temperature" valueC={site.groundC} units={units} onCommitC={value => setNumber('groundC', value)} />
           <NullableNumberField label="Infiltration default" unit="ACH" value={site.infiltrationAch} digits={2} onCommit={value => setNumber('infiltrationAch', value)} />
@@ -244,12 +242,12 @@ export function SiteClimateFields({
               value={site.surfaceColor}
               onChange={event => onChange(patchSite(project, { surfaceColor: event.target.value === 'light' ? 'light' : 'dark' }))}
             >
-              <option value="dark">Dark (α/ho 0.052)</option>
-              <option value="light">Light (α/ho 0.026)</option>
+              <option value="dark">Dark</option>
+              <option value="light">Light</option>
             </select>
           </label>
         </div>
-        <p className="muted">Sky long-wave is a fixed 3.9 K roof correction in sol-air, not a typed sky temperature.</p>
+        <p className="muted">Sky long-wave is a fixed {units === 'IP' ? '7 °F' : '3.9 K'} roof correction in sol-air, not a typed sky temperature.</p>
       </section>
 
       <section className="prop-block">
@@ -304,6 +302,11 @@ export function SiteClimateFields({
           </span>
           <span>Heat {report.heatingW != null ? formatPower(report.heatingW, units) : '—'}</span>
         </div>
+        <p className="muted">
+          {air.outdoorM3s > 0
+            ? `Those are the spaces. The units' outdoor air, ${formatFlow(air.outdoorM3s, units)}, adds about ${air.coolingSensibleW != null ? `${formatPower(air.coolingSensibleW, units)} S · ${air.coolingLatentW != null ? formatPower(air.coolingLatentW, units) : '—'} L of cooling` : '— of cooling'} and ${air.heatingW != null ? formatPower(air.heatingW, units) : '—'} of heat, before any heat recovery.`
+            : 'Those are the spaces. Outdoor air for ventilation is added here once a unit brings some in.'}
+        </p>
       </section>
 
       <section className="prop-block">

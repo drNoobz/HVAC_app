@@ -1,4 +1,6 @@
 import type { Project, SurfaceAssignment, WallFace } from '@/domain/types';
+import { isDrawn } from '@/domain/openingWalls';
+import { outlinesOverlap } from '@/domain/wallDraw';
 import { interfaceTargets } from '@/domain/walls';
 import type { BuildingEnvelopeV1 } from './contract';
 import type { GeometryDocument } from './geometry';
@@ -82,6 +84,7 @@ export function projectToBuildingModel(project: Project): BuildingModelV1 {
       name: room.name,
       originM: { x: room.xM, y: room.yM, z: room.zM },
       sizeM: { length: room.lengthM, width: room.widthM, height: room.heightM },
+      ...(isDrawn(room) ? { outlineM: room.outline!.map(point => ({ x: point.x, y: point.y })) } : {}),
       surfaces: {
         floor: room.surfaces.floor.materialKey,
         ceiling: room.surfaces.ceiling.materialKey,
@@ -91,6 +94,7 @@ export function projectToBuildingModel(project: Project): BuildingModelV1 {
         id: opening.id,
         kind: opening.kind,
         face: opening.face,
+        ...(opening.edge != null ? { edge: opening.edge } : {}),
         offsetM: opening.offsetM,
         widthM: opening.widthM,
         heightM: opening.heightM,
@@ -144,12 +148,23 @@ export function toGeometryDocument(model: BuildingModelV1): { document: Geometry
   };
 }
 
-function overlapArea(a: BuildingModelV1['rooms'][number], b: BuildingModelV1['rooms'][number]): number {
+type ModelRoom = BuildingModelV1['rooms'][number];
+
+function roomsOverlap(a: ModelRoom, b: ModelRoom): boolean {
   const x = Math.min(a.originM.x + a.sizeM.length, b.originM.x + b.sizeM.length) - Math.max(a.originM.x, b.originM.x);
   const y = Math.min(a.originM.y + a.sizeM.width, b.originM.y + b.sizeM.width) - Math.max(a.originM.y, b.originM.y);
   const z = Math.min(a.originM.z + a.sizeM.height, b.originM.z + b.sizeM.height) - Math.max(a.originM.z, b.originM.z);
-  if (x <= 0.02 || y <= 0.02 || z <= 0.02) return 0;
-  return x * y;
+  // Their outer rectangles, first.
+  if (x <= 0.02 || y <= 0.02 || z <= 0.02 || x * y <= 0.05) return false;
+  if (!a.outlineM && !b.outlineM) return true;
+  return outlinesOverlap(loopOf(a), loopOf(b));
+}
+
+function loopOf(room: ModelRoom): { x: number; y: number }[] {
+  if (room.outlineM && room.outlineM.length >= 3) return room.outlineM;
+  const { x, y } = room.originM;
+  const { length, width } = room.sizeM;
+  return [{ x, y }, { x: x + length, y }, { x: x + length, y: y + width }, { x, y: y + width }];
 }
 
 export function validateModel(model: BuildingModelV1): ValidateModelResponseV1 {
@@ -206,10 +221,14 @@ export function validateModel(model: BuildingModelV1): ValidateModelResponseV1 {
         });
       }
     });
-    const wallLength = (face: BuildingModelV1['rooms'][number]['openings'][number]['face']) =>
-      face === 'px' || face === 'nx' ? room.sizeM.width : room.sizeM.length;
+    const wallLength = ({ face, edge }: BuildingModelV1['rooms'][number]['openings'][number]) => {
+      const from = edge != null ? room.outlineM?.[edge] : undefined;
+      const to = from && room.outlineM![(edge! + 1) % room.outlineM!.length];
+      if (from && to) return Math.hypot(to.x - from.x, to.y - from.y);
+      return face === 'px' || face === 'nx' ? room.sizeM.width : room.sizeM.length;
+    };
     room.openings.forEach(opening => {
-      const span = wallLength(opening.face);
+      const span = wallLength(opening);
       if (opening.widthM <= 0 || opening.heightM <= 0) {
         issues.push({
           severity: 'error',
@@ -218,11 +237,11 @@ export function validateModel(model: BuildingModelV1): ValidateModelResponseV1 {
           subjectId: opening.id,
         });
       }
-      if (opening.offsetM < -1e-6 || opening.offsetM + opening.widthM > span + 1e-6) {
+      if (opening.offsetM < -0.01 || opening.offsetM + opening.widthM > span + 0.01) {
         issues.push({
           severity: 'error',
           code: 'opening-span',
-          message: `${room.name} opening extends past the ${opening.face} wall.`,
+          message: `${room.name} opening extends past its wall.`,
           subjectId: opening.id,
         });
       }
@@ -238,12 +257,11 @@ export function validateModel(model: BuildingModelV1): ValidateModelResponseV1 {
   });
   for (let i = 0; i < model.rooms.length; i += 1) {
     for (let j = i + 1; j < model.rooms.length; j += 1) {
-      const area = overlapArea(model.rooms[i], model.rooms[j]);
-      if (area > 0.05) {
+      if (roomsOverlap(model.rooms[i], model.rooms[j])) {
         issues.push({
           severity: 'warning',
           code: 'room-overlap',
-          message: `${model.rooms[i].name} and ${model.rooms[j].name} overlap by about ${area.toFixed(2)} m² in plan.`,
+          message: `${model.rooms[i].name} and ${model.rooms[j].name} overlap in plan.`,
           subjectId: model.rooms[i].id,
         });
       }

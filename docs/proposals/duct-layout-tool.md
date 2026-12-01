@@ -146,7 +146,7 @@ elbows, nodes are tees, and height changes are pairs of elbows.
 | **5. Connect** | Branches from a main to selected terminals, sized from airflow | Medium |
 | **6. Suggest a layout** | Spine, loop and H proposals for a unit and its terminals, cycled with `Tab`, then edited | Large |
 
-Every phase changes what users see and do, so each one updates Settings → How to use with new steps and new
+Every phase changes what users see and do, so each one updates Help with new steps and new
 pictures. Phase 2 also rewrites the tutorial's duct step.
 
 ## 7. Questions for the user

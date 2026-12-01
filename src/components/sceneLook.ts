@@ -47,6 +47,14 @@ export interface SceneLook {
 const surface = (color: number, joint: number, roughness = 0.9, metalness = 0, relief = 1): SurfaceLook => ({ color, joint, roughness, metalness, relief });
 export const finish = (color: number, roughness: number, metalness: number): Finish => ({ color, roughness, metalness });
 
+/** The colour of a user's own model, held back as the app's own finishes are so white casings don't glare. */
+export function paintOf(tint: string, theme: Theme): Finish {
+  const keep = theme === 'light' ? 0.86 : 0.76;
+  const rgb = parseInt(tint.slice(1), 16);
+  const part = (shift: number) => Math.round(((rgb >> shift) & 255) * keep) << shift;
+  return finish(part(16) | part(8) | part(0), 0.5, 0.1);
+}
+
 /**
  * Sky, light, grid, edges and equipment finishes for each theme. Data colours (rooms, walls, air, loads) are not here:
  * they come from the plan's colours through ink() / wash() and sceneColor(), so they match the plan in both themes.

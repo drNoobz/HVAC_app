@@ -2,18 +2,6 @@ import type { ReactNode } from 'react';
 import type { SensorKind, ValveKind } from '@/domain/types';
 import { ink, PLAN_COLOR } from '@/domain/theme';
 
-/**
- * HVAC drawing symbols after ANSI/ASHRAE Standard 134 (graphic symbols for HVAC and refrigeration) and ANSI/ISA-5.1
- * (instrumentation symbols and identification). The shapes follow the common conventions of those standards; check
- * them against the published editions or your office legend before issuing drawings. Every part symbol in the app comes
- * from this file, so a correction is made once; `unitSymbols.tsx` composes them into whole units, and `itemSymbols.tsx`
- * draws the other catalogue items.
- *
- * Coordinates are the caller's: plan metres with +y up. Line weights do not scale with zoom.
- */
-
-export const SYMBOL_INK = PLAN_COLOR.ink;
-
 const NS = 'non-scaling-stroke' as const;
 
 export function stroke(color: string, width = 1.1, fill = 'none') {
@@ -288,6 +276,8 @@ export const ISA_LETTERS: Record<SensorKind, string> = {
   pressure: 'PT',
   'static-pressure': 'PDT',
   airflow: 'FT',
+  occupancy: 'OS',
+  smoke: 'SD',
 };
 
 export function InstrumentBubble({ x, y, r, sensor, tag, color, yaw = 0, fill = PLAN_COLOR.halo, strokeWidth = 1.1 }: { x: number; y: number; r: number; sensor: SensorKind; tag: string; color: string; yaw?: number; fill?: string; strokeWidth?: number }) {

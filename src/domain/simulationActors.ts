@@ -4,10 +4,10 @@
  * passers-by and cars on a road are scenery.
  */
 import { doorModel, type DoorLook } from './buildingScene';
-import { openingEnds } from './doorSwing';
 import { GAIT_FRAMES, GAIT_STRIDE_M, personModel, walkingModel, type Outfit, type Pose } from './loadModels';
 import { findWay, isFree, navGrid, type NavGrid } from './navGrid';
 import { CAR_COLORS, outdoorSeed } from './outdoor';
+import { openingLine, openingMid } from './openingWalls';
 import type { Scene3D, ScenePiece, Vec3 } from './scene3d';
 import { dice } from './simulation';
 import type { OutdoorItem, Project } from './types';
@@ -344,10 +344,9 @@ function visitors(project: Project, walkable: WalkWorld, grid: NavGrid, looks: L
   const doors = project.rooms.flatMap(room =>
     room.openings.flatMap(opening => {
       if (opening.kind === 'window' || opening.sillM > 0.3 || Math.abs(room.zM) > 0.5) return [];
-      const ends = openingEnds(room, opening);
-      const at = { x: (ends.x0 + ends.x1) / 2, y: (ends.y0 + ends.y1) / 2 };
-      const alongY = Math.abs(ends.x1 - ends.x0) < 1e-6;
-      const sides = [-1, 1].map(sign => ({ x: at.x + (alongY ? sign * 0.5 : 0), y: at.y + (alongY ? 0 : sign * 0.5) }));
+      const at = openingMid(room, opening);
+      const wall = openingLine(room, opening);
+      const sides = [-1, 1].map(sign => ({ x: at.x + wall.ox * sign * 0.5, y: at.y + wall.oy * sign * 0.5 }));
       const out = sides.find(point => !roomAt(walkable, point.x, point.y, 0));
       if (!out || sides.every(point => !roomAt(walkable, point.x, point.y, 0))) return [];
       return [{ room, at, out: { x: at.x + (out.x - at.x) * 8, y: at.y + (out.y - at.y) * 8 }, near: { x: at.x + (out.x - at.x) * 2, y: at.y + (out.y - at.y) * 2 } }];

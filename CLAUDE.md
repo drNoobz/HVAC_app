@@ -8,25 +8,33 @@ Run with `npm run dev` (port 3100).
 - **Regulations first.** When building or changing a template, start from the code basis and derive each space's
   requirements before placing equipment. See
   [docs/agents/regulations-first-templates.md](docs/agents/regulations-first-templates.md).
-- **No solver yet (temporary).** The app does not run psychrometrics or load calculations; a solver is planned.
+- **No solver yet (temporary).** Climate works out hourly design loads of each space (ASHRAE methods, planning values: `envelope.ts`,
+  `climate.ts`). Nothing sizes coils, units or ducts, and there are no psychrometrics; a solver is planned.
   Until then, templates use best-guess sizes (approximate CFM, Btu/h, tons) with the arithmetic in the notes, so
   the right equipment lands in the right places. Airflow bookkeeping (sums, balances, ventilation-rate checks) is
   fine.
-- **Everything happens on the main canvas.** Inspectors stay slim. Keep the phases Spaces, Loads, Systems and
-  Check.
+- **The Library is for users' own data.** Users load their own databases (equipment, materials, stackups, loads and
+  so on) into it, and those items then appear in the Catalogue, ready to use. Built-in items are only a starter set:
+  key new behaviour to an item's type or fields, not to a built-in id. See
+  [docs/proposals/library-databases.md](docs/proposals/library-databases.md).
+- **Everything happens on the main canvas.** Inspectors stay slim. Keep the phases Spaces, Loads, Systems,
+  Controls and Check. Fixtures, between Spaces and Loads, is optional (`project.fixturesPhase`).
 - Don't remove structure the user didn't ask to remove.
 - **Commits:**
   - Commit only when asked.
   - End commit messages with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
   - End PR bodies with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
 - Every number in a template is a planning assumption. Notes in the code and UI say so; keep that wording.
+- **Units and numbers.** Show numbers with `formatLength`, `formatFlow`, `formatPower`, `showNumber` (58,168) and `plural` (1 space), in the
+  project's units. A field shows `formatNumber` and stores nothing unless what is in it was changed. New sizes are round in those units. See
+  [docs/agents/units.md](docs/agents/units.md).
 - **Two themes.** Every colour must work in light and dark. Use the CSS tokens in `globals.css`; pass data colours
   (air, walls, loads) through `ink()` or `wash()`; never hard-code a hex in a component. Check both themes. See
   [docs/agents/theme.md](docs/agents/theme.md).
-- **Keep the tutorials current.** Settings → How to use is how users learn the app. Any change that adds, renames,
+- **Keep the tutorials current.** **Help** (top right of every screen) is how users learn the app. Any change that adds, renames,
   moves or removes something a user sees (a button, field, catalogue item, menu, drop behaviour, phase) is not done
-  until the tutorials match: update the steps in `src/tutorials/`, re-run `npm run tutorial:screenshots`, and look at
-  every picture. A new feature a user needs to learn gets a step or a new tutorial. Say in your wrap-up what changed
+  until the tutorials match: update the steps in `src/tutorials/`, re-run `npm run tutorial:screenshots` and
+  `npm run tutorial:docs`, and look at every picture. A new feature a user needs to learn gets a step or a new tutorial. Say in your wrap-up what changed
   in the tutorials, or why nothing had to. See [docs/agents/tutorials.md](docs/agents/tutorials.md).
 
 ## Where things are
@@ -41,12 +49,22 @@ Run with `npm run dev` (port 3100).
 | 2D symbols of units; of every other catalogue item | `src/components/unitSymbols.tsx`, `src/components/itemSymbols.tsx` |
 | 2D and 3D pictures (inspector, Library): what is shown; drawing the 3D ones | `src/components/ItemPictures.tsx`, `src/domain/itemLooks.ts`, `src/components/modelPictures.ts` |
 | Sidebar trees (Project and Catalogue tabs) | `src/components/TreeNode.tsx`, `src/components/catalogTrees.tsx`, `src/components/Studio.tsx` |
+| A Catalogue item in the inspector; phase and branch icons | `src/components/CatalogItemFields.tsx`; `src/components/LineIcon.tsx` |
+| Sidebar search; catalogue row names and groups; panel width | `src/domain/catalogSearch.ts`, `src/domain/projectSearch.ts`, `src/components/SideSearch.tsx`; `src/domain/catalogNames.ts`, `shelfOf` in `src/domain/catalog.ts`; `src/components/useSideWidth.ts` |
+| Users' own databases, item types, import; an item's own image and STP model; premade STP files | `src/domain/itemStore.ts`, `equipmentTypes.ts`, `importTable.ts`, `itemFiles.ts`, `stepFile.ts`; `src/components/ImportPanel.tsx`, `LookDialog.tsx`, `stepReader.ts`; `public/models` |
+| Users' materials and stackups: import, on and off, Spaces Catalogue, pictures; Library backup | `src/domain/importKinds.ts`, `importConstruction.ts`, `itemSources.ts`, `spaceShelves.ts`, `materialLooks.ts`; `src/components/StackPictures.tsx`, `libraryBackup.ts` |
 | Duct catalogue, air types, colours | `src/domain/ductCatalog.ts` |
 | Duct flow directions and sums | `src/domain/ducts.ts` |
-| Check phase issues, duct clashes | `src/domain/checks.ts`, `src/domain/clashes.ts` |
+| Keeping projects: reading and saving this browser's store; project files; questions before deleting | `src/domain/projectStore.ts`; `src/domain/projectFiles.ts`; `src/components/ConfirmDialog.tsx`, `DeleteProject.tsx`, `SaveNotice.tsx`, `src/app/error.tsx` |
+| Help window (guides, problems, search); Settings (preferences only) | `src/components/Help.tsx`, `src/tutorials/`; `src/components/Settings.tsx`, `src/domain/preferences.ts` |
+| Schedule tab: its tables; Excel files; screen and print | `src/domain/scheduleTables.ts`, `src/domain/xlsx.ts`, `src/components/SchedulePanel.tsx` |
+| Check phase issues, duct clashes and headroom | `src/domain/checks.ts`, `src/domain/issues.ts`, `src/domain/clashes.ts` |
+| Outdoor air and exhaust per space; unit capacity against loads | `src/domain/ventilation.ts`; `src/domain/capacity.ts` |
+| Doors and windows on any wall, box or drawn; placing and moving both sides of a shared one | `src/domain/openingWalls.ts`; `src/domain/projectOps.ts`, `doorSwing.ts`, `spanFit.ts` |
+| Controls phase: what can be placed; drops and moves; points list; 3D look; plan marks, trees, pictures | `src/domain/controlCatalog.ts`, `controlDrops.ts`, `controls.ts`, `controlModels.ts`; `src/components/ControlMarks.tsx`, `ControlTrees.tsx`, `ControlPictures.tsx` |
 | Equipment tags (RTU-1, SD-3), Systems tree grouping, automatic system names | `src/domain/tags.ts`, `src/domain/systemTree.ts`, `src/domain/systemNames.ts` |
 | Floors, walls, ceilings (components, families, suggestions) | `src/domain/construction-assemblies.json`, `src/domain/envelopeDefaults.ts` |
-| Space uses (grouped Use list, occupied / wet / cold flags, plan fills) | `src/domain/spaceUses.ts` |
+| Space uses (grouped Use list, occupied / wet / cold / cooking flags, ventilation rates, plan fills) | `src/domain/spaceUses.ts` |
 | 3D look of units (parts and materials; merged geometry) | `src/domain/unitModels.ts`, `src/components/unitGeometry.ts` |
 | Loads, fixtures and furniture: catalogue; where people, tables and lights stand (plan and 3D); 3D look; plan symbols (the models from above) | `src/domain/loadCatalog.ts`, `src/domain/loadLayout.ts`, `src/domain/loadModels.ts` + `src/domain/loadScene.ts`, `src/domain/topView.ts` + `src/components/LoadTopView.tsx` |
 | 3D colours and finishes in each theme | `src/components/sceneLook.ts` |
@@ -70,12 +88,21 @@ Run with `npm run dev` (port 3100).
   the latest review of the full-service template, with open findings.
 - [docs/agents/browser-testing.md](docs/agents/browser-testing.md): typecheck command, and the localStorage-safe
   test routine.
+- [docs/agents/units.md](docs/agents/units.md): units, numbers, fields, words and small screens.
 - [docs/agents/theme.md](docs/agents/theme.md): light and dark themes, colour tokens, `ink()` / `wash()`, the 3D scene
   look, and how to check a colour change.
 - [docs/agents/constructions.md](docs/agents/constructions.md): floors, walls and ceilings named by how they are
   built and grouped by energy-code class, floor finishes, suggestions by position and construction, and how to add a component.
-- [docs/agents/tutorials.md](docs/agents/tutorials.md): Settings → How to use, tutorial content, and the script that
+- [docs/agents/tutorials.md](docs/agents/tutorials.md): Help (the guides window), what belongs in Settings, tutorial content, and the script that
   captures the annotated pictures. Re-run it when the UI a tutorial shows changes.
+- [docs/agents/library-items.md](docs/agents/library-items.md): imported items, types, pictures and STP models: the rules
+  that keep them working like built-in ones, and `npm run models`.
+- [docs/agents/schedule.md](docs/agents/schedule.md): the Schedule tab: one source for screen, print and downloads, what
+  "To fix" means, and why it is built this way.
+- [docs/agents/saving.md](docs/agents/saving.md): the rules that keep users' projects from being lost. Read it before touching
+  anything that stores, opens or deletes.
+- [docs/reviews/app-review-2026-11-30.md](docs/reviews/app-review-2026-11-30.md): the review of the whole app, what is fixed and
+  what is open.
 - [docs/proposals/3d-view-makeover.md](docs/proposals/3d-view-makeover.md): the plan to make the 3D view match the
   Plan view (ducts, air colours, labels, layers) and then modernise it (look, cutaways, navigation, 3D checks).
   Phases 0 and 1 are built; "Phase 1 as built" says how.
@@ -84,6 +111,10 @@ Run with `npm run dev` (port 3100).
   assistant), from how Revit, AutoCAD MEP, Wrightsoft, MagiCAD and others do it.
 - [docs/proposals/user-built-spaces-loads-systems.md](docs/proposals/user-built-spaces-loads-systems.md): the plan
   for users building spaces, loads, units and systems by drag and drop (smart drops, space types, unit builder).
+- [docs/proposals/library-databases.md](docs/proposals/library-databases.md): what the Library is for, what importing
+  can and can't do today, and the plan for users' own databases to reach the Catalogue.
+- [docs/proposals/controls-phase.md](docs/proposals/controls-phase.md): the Controls phase after Systems. Stages 1 and
+  2 are built ("As built" says how); controllers, interlocks and users' own controls are proposed.
 
 When you learn something a future agent would need (a user preference, a pitfall, a code rule), add it to the
 matching guide, or start a new one in `docs/agents/` and link it here.

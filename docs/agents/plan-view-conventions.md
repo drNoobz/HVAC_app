@@ -134,9 +134,29 @@ Users never see plan sides (top, left, right, bottom, or "Wall 3"). Name a wall 
 ## Sidebar trees (`TreeNode.tsx`, `catalogTrees.tsx`, `Studio.tsx`)
 
 - The same in every phase (asked for by the user): **Project** and **Catalogue** are `tn-tree` trees. A branch is bold
-  with a +/− and a count or total; a leaf has its picture, name and one grey figure. What is open is kept in the
-  browser. A search opens everything it finds; a chip opens its category and groups; selecting on the canvas opens the
-  branches above it.
+  with a +/− and a count or total; a leaf has its picture, name and one grey figure, in one column at the right. What is
+  open is kept in the browser. A search opens everything it finds; a chip opens its category and groups; selecting on the
+  canvas opens the branches above it and scrolls to the row (`showRow`). The arrow keys, Home and End walk the rows.
+- **Catalogue rows** say what the thing is, its one figure, and the maker in small (`catalogNames.ts`); names wrap, never
+  cut. `name` in `catalog.ts` is the full product name (inspector, Library, schedule) and other code reads words in it:
+  a new product also gets a plain name. Lists group by `shelfOf(product)`, not `category`, which drop rules and the 3D
+  view read. Empty groups and empty Project sections are hidden.
+- **Search** (`catalogSearch.ts`, `projectSearch.ts`, `SideSearch.tsx`): every word typed starts a word of the item, with
+  trade short forms in `ALIASES`. The Catalogue's points to other phases; the Project tab's covers all phases.
+- The panel's width is the user's (`useSideWidth.ts`).
+- **A click on a Catalogue row shows the item in the inspector** (asked for by the user): `Selection` kind `catalog`, with
+  the row's drag token; `CatalogItemFields.tsx` draws it. Every row with a `dragId` does it by itself (`CatalogPick` in
+  `TreeNode.tsx`). A new kind of Catalogue item needs its part there. It ends when something in the project is picked,
+  the phase changes or the Project tab opens.
+- **Branches and phases have icons too** (asked for by the user): `LineIcon.tsx`, in the text's colour. A branch whose
+  items have pictures shows its first item's.
+- **Every row of a Project tree has its symbol too** (asked for by the user), `TREE_W` × `TREE_H`: a space is its own
+  shape in its use's fill (`RoomPicture`), floors and ceilings a section with that face heavy, walls and interfaces
+  their construction, ducts their product in the colour of their air (`DuctRunPicture`), a system the unit at its head
+  (`OutlineNode.equipmentId`), site items as placed. Air groups keep their colour dot. Open ports, Piping and Controls
+  have them as well.
+- The sidebar can be narrow. A leaf with a picture starts where a branch has its +. A wall's construction or a duct's size
+  (`tree-meta is-note`) shortens before the name does; the whole line is the row's tooltip.
 - Loads, Project tab: space, then kind of load, then load; a lone load of its kind has no branch. Leaf figures are
   sensible and latent together, space figures are S and L apart.
 
@@ -165,12 +185,12 @@ Rules live in `src/domain/smartDrop.ts`; Studio's `placeEquipment`, `beginDuctAt
 
 ## Interaction rules (from the user)
 
-- **Selecting anything switches to its phase:** Spaces, Loads or Systems (`stepForSelection` / `select()` in
+- **Selecting anything switches to its phase:** Spaces, Fixtures (when it is on), Loads, Systems or Controls (`stepForSelection` / `select()` in
   `Studio.tsx`). This includes tree and panel clicks. The Check phase stays put.
 - **Lock positions** (`hvac-plan-positions-locked`): no dragging. A drag pans instead, clicks still select, and
   room-relative dimensions are hidden.
 - **Everything happens on the main canvas.** Inspectors stay slim. Keep the phases (Spaces, Loads, Systems,
-  Check) as they are.
+  Controls, Check) as they are; **Fixtures** is one more, optional (`project.fixturesPhase`, the **+ Fixtures** button).
 
 ## Loads, fixtures and furniture on the plan
 
@@ -186,9 +206,11 @@ Rules live in `src/domain/smartDrop.ts`; Studio's `placeEquipment`, `beginDuctAt
   light type, columns, rows and the lights moved by hand. All three are drawing only. Automatic lights keep clear of
   diffusers, hoods and ducts; a grid the user set is drawn whole.
 - **Fixtures and furniture** are the load category `fixtures` (ids `fix-*`): no heat gain, and left out of every load
-  count and total (use `heatLoads()` / `isFixtureLoad()`). They belong to Spaces and to Loads: both catalogues list them,
-  both phases move them (`data-fixture` on the hit), and `stepFade().fixtures` keeps them solid in both. Wall fixtures
-  dropped beside a wall turn their backs to it and snap to it (`againstWall`; free-standing ones are in `FREE_STANDING`).
+  count and total (use `heatLoads()` / `isFixtureLoad()`). With the Fixtures phase on, they belong to it alone
+  (`phaseOfLoad()`). Without it they belong to Spaces and to Loads: both catalogues list them, both phases move them
+  (`data-fixture` on the hit), and `stepFade().fixtures` keeps them solid in both. Wall fixtures
+  dropped beside a wall turn their backs to it and snap to it (`againstWall`; free-standing ones have `free` in the catalogue). `passable` ones (rugs, pictures,
+  curtains) take no floor: people and tables share their place.
 - **Order for clicks:** in Systems and Check, loads are under ducts and equipment, so a desk does not take a diffuser's
   click. In Spaces and Loads they are on top. Lights can be clicked only in Loads and Check, and under fixtures and
   other loads until their own load is selected. The selected load's handle is over every load.
@@ -377,3 +399,14 @@ The 3D view follows these conventions too. It draws the list `buildScene(project
   draws nothing.
 - While running: no phase fade, ducts at most 0.3 opaque when Air is on, roofs and ceilings 0.06 with See inside (not
   while walking). Hidden categories still count. Marks nearer than 2.5 m shrink so walking through air stays clear.
+
+## Controls
+
+- Sensors are ISA-5.1 bubbles (`ControlMarks.tsx`): on the wall, on the duct, or beside the unit. What is inside a
+  unit (sensors, valves) shows in Controls and Check. Dashed lines from a sensor to its unit show in Controls, and for the
+  selected sensor or unit. The **Controls** chip and the Layers row **Sensors and valves**
+  hide them, in Plan and 3D.
+- They can be dragged in Controls only. Room sensors turn to the wall they are near and may go to another space; duct sensors
+  slide along the ducts of their air and refuse other places.
+- A drop that can't work says why at the cursor ("AHU-1 has no coil this valve suits."). The next drop clears it.
+- A Check fix that does something needs its kind in the list that shows its button (`check-row` in `Studio.tsx`).

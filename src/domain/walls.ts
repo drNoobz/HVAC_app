@@ -1,6 +1,7 @@
 import { normalizeSite } from './climate';
 import { assemblyFamily, builtinAssembly, cloneLayers } from './constructionLibrary';
 import { defaultAssemblyId } from './envelopeDefaults';
+import { openingWall, rehomed, wallAnchor } from './openingWalls';
 import { normalizeOutdoor } from './outdoor';
 import { spaceUseFill } from './spaceUses';
 import { LOAD_FIXTURES, LOAD_OUTFITS, LOAD_SEATINGS, type ControlPoint, type DuctNode, type DuctRun, type LoadFixture, type LoadItem, type LoadLights, type LoadOutfit, type LoadSeating, type PlantLoop, type Project, type Room, type SurfaceAssignment, type WallFace } from './types';
@@ -28,14 +29,6 @@ export function wallKindFor(constructionId: string | null | undefined): string {
   return WALL_TYPES.find(type => assemblyFamily(type.assemblyId) === family || (family === 'wood-framed' && type.id === 'exterior'))?.id ?? '';
 }
 
-/** Plan position of each face. Top of the plan is +Y. For geometry only: users see wallName(). */
-export const PLAN_SIDES: Record<WallFace, { title: string; edge: 'top' | 'left' | 'right' | 'bottom' }> = {
-  py: { title: 'Top', edge: 'top' },
-  nx: { title: 'Left', edge: 'left' },
-  px: { title: 'Right', edge: 'right' },
-  ny: { title: 'Bottom', edge: 'bottom' },
-};
-
 /** Plan fill for a room, from its use (src/domain/spaceUses.ts). */
 export function roomFill(use: string): string {
   return spaceUseFill(use);
@@ -50,10 +43,6 @@ export const MARK_COLOR = {
   /** Equipment whose catalogue item states no size, drawn at a placeholder size. */
   unsized: '#c4a574',
 } as const;
-
-export function colorNumber(hex: string): number {
-  return Number.parseInt(hex.slice(1), 16);
-}
 
 /** Plan and 3D colour of a wall, by envelope class. The two walk-in panels keep their own blues. */
 export function wallColor(constructionId: string | null | undefined): string {
@@ -320,17 +309,6 @@ export function snapWallEdge(
   return edge + bestShift(moving, others, axis);
 }
 
-function wallLength(room: Room, face: WallFace): number {
-  return face === 'px' || face === 'nx' ? room.widthM : room.lengthM;
-}
-
-function touchInterval(room: Room, face: WallFace, other: Room): [number, number] {
-  if (face === 'px' || face === 'nx') {
-    return [Math.max(room.yM, other.yM) - room.yM, Math.min(room.yM + room.widthM, other.yM + other.widthM) - room.yM];
-  }
-  return [Math.max(room.xM, other.xM) - room.xM, Math.min(room.xM + room.lengthM, other.xM + other.lengthM) - room.xM];
-}
-
 export type WallPortion = {
   startM: number;
   endM: number;
@@ -418,6 +396,9 @@ function portionsFor(room: Room, a0: EdgePoint, a1: EdgePoint, rooms: readonly R
   for (const other of rooms) {
     if (other.id === room.id) continue;
     if (overlap(room.zM, room.zM + room.heightM, other.zM, other.zM + other.heightM) <= TOUCH_M) continue;
+    // Nowhere near: most rooms, in a large building.
+    if (Math.max(a0.x, a1.x) < other.xM - 0.5 || Math.min(a0.x, a1.x) > other.xM + other.lengthM + 0.5) continue;
+    if (Math.max(a0.y, a1.y) < other.yM - 0.5 || Math.min(a0.y, a1.y) > other.yM + other.widthM + 0.5) continue;
     for (const edge of neighborEdges(other)) {
       const span = segmentOverlap(a0, a1, edge.a, edge.b);
       if (span) hits.push({ ...span, name: other.name || 'another space', roomId: other.id, anchor: edge.anchor });
@@ -579,7 +560,18 @@ export function portionInterfaceKey(
   return keysForPortions(room.id, host, list)[at] ?? null;
 }
 
+/** Kept per list of rooms: the plan, the trees and the checks all ask for the same ones, and lists are never changed in place once drawn. */
+const targetsOf = new WeakMap<readonly Room[], { rooms: Room[]; targets: InterfaceTarget[] }>();
+
 export function interfaceTargets(rooms: readonly Room[]): InterfaceTarget[] {
+  const kept = targetsOf.get(rooms);
+  if (kept && kept.rooms.length === rooms.length && kept.rooms.every((room, index) => room === rooms[index])) return kept.targets;
+  const targets = findTargets(rooms);
+  targetsOf.set(rooms, { rooms: [...rooms], targets });
+  return targets;
+}
+
+function findTargets(rooms: readonly Room[]): InterfaceTarget[] {
   const targets: InterfaceTarget[] = [];
   const seen = new Set<string>();
   const addShared = (room: Room, hostAnchor: string, portion: WallPortion, span: ReturnType<typeof spanEnds>, key: string) => {
@@ -652,10 +644,10 @@ export function findInterface(rooms: readonly Room[], key: string): InterfaceTar
 
 export function interfaceForOpening(
   room: Room,
-  opening: { face: WallFace; offsetM: number; widthM: number },
+  opening: { face: WallFace; edge?: number; offsetM: number; widthM: number },
   rooms: readonly Room[],
 ): InterfaceTarget | null {
-  const anchor = `f:${opening.face}`;
+  const anchor = wallAnchor(openingWall(opening));
   const mid = opening.offsetM + opening.widthM / 2;
   return (
     interfaceTargets(rooms).find(target =>
@@ -690,31 +682,6 @@ function wallAssemblyFor(room: Room, face: WallFace, rooms: readonly Room[]): st
 
 export function touchingRooms(room: Room, face: WallFace, rooms: readonly Room[]): Room[] {
   return rooms.filter(other => other.id !== room.id && facesTouch(room, face, other));
-}
-
-/** True when neighboring spaces cover this face from end to end. */
-export function wallFullyShared(room: Room, face: WallFace, rooms: readonly Room[]): boolean {
-  const intervals = touchingRooms(room, face, rooms)
-    .map(other => touchInterval(room, face, other))
-    .sort((a, b) => a[0] - b[0]);
-  if (intervals.length === 0) return false;
-  let end = 0;
-  for (const [start, stop] of intervals) {
-    if (start > end + TOUCH_M) return false;
-    end = Math.max(end, stop);
-  }
-  return end >= wallLength(room, face) - TOUCH_M;
-}
-
-export function portionSummary(portions: readonly WallPortion[]): string {
-  const names = [...new Set(portions.flatMap(portion => portion.names))];
-  if (names.length === 0) return 'An interface with outside air';
-  const partial = portions.some(portion => portion.kind === 'outside');
-  return partial ? `Partly an interface with ${names.join(', ')}` : `Interface with ${names.join(', ')}`;
-}
-
-export function wallRelation(room: Room, face: WallFace, rooms: readonly Room[]): string {
-  return portionSummary(facePortions(room, face, rooms));
 }
 
 /** Compass points, clockwise from north. */
@@ -795,9 +762,9 @@ export function wallNameInText(room: Room, wall: WallRef, rooms: readonly Room[]
 }
 
 /** A wall's name and what is behind it, for pickers and hover text: "East wall · outside", "North wall · partly to Storage". */
-export function wallPlaceLabel(room: Room, face: WallFace, rooms: readonly Room[], northDeg: number | undefined): string {
-  const name = wallName(room, { face }, rooms, northDeg);
-  const { names, outside } = neighbourNames(facePortions(room, face, rooms));
+export function wallPlaceLabel(room: Room, wall: WallRef, rooms: readonly Room[], northDeg: number | undefined): string {
+  const name = wallName(room, wall, rooms, northDeg);
+  const { names, outside } = neighbourNames(wallPortionsOf(room, wall, rooms));
   if (names.length === 0) return `${name} · outside`;
   if (!outside && name.startsWith('Wall to ')) return name;
   return `${name} · ${outside ? 'partly to' : 'to'} ${names.join(', ')}`;
@@ -884,13 +851,14 @@ function normalizePlantLoops(value: Project['plantLoops']): PlantLoop[] {
   });
 }
 
-function normalizeControlPoints(value: Project['controlPoints'], equipmentIds: Set<string>, roomIds: Set<string>): ControlPoint[] {
+function normalizeControlPoints(value: Project['controlPoints'], equipmentIds: Set<string>, roomIds: Set<string>, systemIds: Set<string>): ControlPoint[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap(point => {
     if (!point || typeof point.id !== 'string' || typeof point.sensor !== 'string' || !point.location) return [];
     const location = point.location;
     if (location.kind === 'station' && !equipmentIds.has(location.equipmentId)) return [];
     if (location.kind === 'room' && !roomIds.has(location.roomId)) return [];
+    if (location.kind === 'duct' && (!systemIds.has(location.systemId) || !Number.isFinite(location.xM) || !Number.isFinite(location.yM))) return [];
     return [{ ...point, tag: typeof point.tag === 'string' ? point.tag : '' }];
   });
 }
@@ -1038,8 +1006,13 @@ export function normalizeProject(project: Project, emptyNote: string): Project {
         return isAssignment(item) ? cloneWallAssignment(item) : blankWallAssignment(emptyNote);
       });
       const ach = finiteOrNull(room.infiltrationAch);
+      const shaped = { ...room, outline };
+      const occupants = typeof room.occupants === 'number' && room.occupants >= 0 ? Math.round(room.occupants) : null;
       return {
         ...room,
+        ...(room.occupants != null ? { occupants } : {}),
+        // Doors and windows put on a drawn room before its edges could hold them.
+        openings: (room.openings ?? []).map(opening => rehomed(shaped, opening) ?? opening),
         infiltrationAch: ach != null && ach >= 0 ? ach : null,
         ...(outline ? { outline, edgeWalls } : { outline: undefined, edgeWalls: undefined }),
         surfaces: {
@@ -1059,6 +1032,7 @@ export function normalizeProject(project: Project, emptyNote: string): Project {
       project.controlPoints,
       new Set((project.equipment ?? []).map(item => item?.id)),
       new Set(project.rooms.map(room => room.id)),
+      new Set((project.systems ?? []).map(system => system.id)),
     ),
     loads: normalizeLoads(project.loads),
     site: normalizeSite(project.site),

@@ -78,6 +78,8 @@ export interface BuildingRoomV1 {
   name: string;
   originM: { x: number; y: number; z: number };
   sizeM: { length: number; width: number; height: number };
+  /** Corners in plan, in order, for a room that is not a rectangle. */
+  outlineM?: { x: number; y: number }[];
   surfaces: {
     floor: string | null;
     ceiling: string | null;
@@ -90,6 +92,8 @@ export interface BuildingOpeningV1 {
   id: string;
   kind: 'door' | 'window' | 'opening';
   face: 'px' | 'nx' | 'py' | 'ny';
+  /** In a room with an outline: the edge it is on, from this corner to the next. */
+  edge?: number;
   offsetM: number;
   widthM: number;
   heightM: number;
@@ -145,6 +149,7 @@ export const ADAPTER_LIMITATIONS = [
   'These routes run inside the HVAC app. ThermoNode Lab does not publish this HTTP API.',
   'upstream is not-connected: the adapter does not call ThermoNode Lab, its WASM solver, or a remote ThermoNode service.',
   'GeometryDocument version 1 matches the extruded-rectangle schema in ThermoNode Lab. Openings are validated here and are not written into that document, which has no door or window entity.',
+  'A room with an outline is checked as drawn. GeometryDocument v1 holds its outer rectangle.',
   'Interface stretches and openings are checked on the envelope. They are not written into GeometryDocument v1, and the solver is not called.',
   'A ThermoNode solid has one material. Per-face assignments stay on surfaceMaterials. The body material is set only when floor, walls, and ceiling share one library key.',
   'Material numbers are reference constants from thermocore/src/library_materials_data.inc. Temperature-dependent properties are not evaluated.',
@@ -175,6 +180,7 @@ function parseOpening(value: unknown): BuildingOpeningV1 | null {
     id: value.id,
     kind: value.kind as BuildingOpeningV1['kind'],
     face: value.face as BuildingOpeningV1['face'],
+    ...(finiteNumber(value.edge) ? { edge: value.edge } : {}),
     offsetM: value.offsetM as number,
     widthM: value.widthM as number,
     heightM: value.heightM as number,
@@ -222,6 +228,8 @@ function parseRoom(value: unknown): BuildingRoomV1 | null {
   if (![origin.x, origin.y, origin.z, size.length, size.width, size.height].every(finiteNumber)) return null;
   if (![surfaces.floor, surfaces.ceiling, surfaces.walls].every(nullableKey)) return null;
   if (!Array.isArray(value.openings)) return null;
+  const outline = value.outlineM;
+  if (outline !== undefined && !(Array.isArray(outline) && outline.every(point => isRecord(point) && finiteNumber(point.x) && finiteNumber(point.y)))) return null;
   const openings: BuildingOpeningV1[] = [];
   for (const opening of value.openings) {
     const parsed = parseOpening(opening);
@@ -233,6 +241,7 @@ function parseRoom(value: unknown): BuildingRoomV1 | null {
     name: value.name,
     originM: { x: origin.x as number, y: origin.y as number, z: origin.z as number },
     sizeM: { length: size.length as number, width: size.width as number, height: size.height as number },
+    ...(outline ? { outlineM: outline as { x: number; y: number }[] } : {}),
     surfaces: {
       floor: surfaces.floor as string | null,
       ceiling: surfaces.ceiling as string | null,

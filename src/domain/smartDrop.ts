@@ -1,4 +1,4 @@
-import { getProduct, type CatalogProduct } from './catalog';
+import { getProduct, kindId, type CatalogProduct } from './catalog';
 import { createId } from './ids';
 import { getDuctProduct, servicesFor, streamFor } from './ductCatalog';
 import { ductViewOf, projectOnPolyline } from './ducts';
@@ -55,9 +55,10 @@ function memberMatch(product: CatalogProduct, member: PackageMember): number | n
   if (member.catalogId === product.id) return 0;
   const other = getProduct(member.catalogId);
   if (!other || other.category !== product.category) return null;
-  if (familyOf(member.catalogId) === familyOf(product.id)) return 1;
+  const [theirs, mine] = [kindId(member.catalogId), kindId(product.id)];
+  if (familyOf(theirs) === familyOf(mine)) return 1;
   if (product.category === 'kitchen-hood') return null;
-  return member.catalogId.split('-')[0] === product.id.split('-')[0] ? 2 : null;
+  return theirs.split('-')[0] === mine.split('-')[0] ? 2 : null;
 }
 
 /** System kinds a product belongs to, the most likely first. */
@@ -77,7 +78,7 @@ export function systemKindsFor(product: CatalogProduct, packages: readonly Syste
     else if (product.unit?.sections.some(section => section.kind === 'heat-recovery') || product.category === 'energy-recovery') add('ventilation');
     else add('comfort');
   }
-  if (product.category === 'kitchen-hood') add(/type2|type-2/i.test(product.id) ? 'ventilation' : 'kitchen-exhaust');
+  if (product.category === 'kitchen-hood') add(/type2|type-2/i.test(kindId(product.id)) ? 'ventilation' : 'kitchen-exhaust');
   if (product.category === 'bathroom-exhaust') add('restroom-exhaust');
   if (product.category === 'exhaust-fan') add('ventilation');
   const { main, also } = productServices(product);

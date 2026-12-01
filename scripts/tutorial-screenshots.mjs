@@ -1,18 +1,19 @@
-// Captures the pictures for the "small office" tutorial (src/tutorials/simpleOffice.ts).
+// Captures the pictures for the tutorials (src/tutorials/smallOffice, then src/tutorials/ownData).
 //
 //   npm run dev                                  # in another terminal, port 3100
 //   node scripts/tutorial-screenshots.mjs        # writes public/tutorials/simple-office/*.webp
 //
 // It drives the running app in a headless Chrome with its own empty profile (your projects are not touched),
 // builds the office step by step, draws the numbered orange markers, and saves one picture per step.
-// The marker numbers must match the callouts in simpleOffice.ts: change both together.
-import { mkdirSync } from 'node:fs';
+// The marker numbers must match the callouts of the steps: change both together.
+import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchChrome } from './lib/cdp.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'public/tutorials/simple-office');
+const OUT_OWN = join(ROOT, 'public/tutorials/own-equipment');
 const BASE = process.env.APP_URL ?? 'http://127.0.0.1:3100';
 const ONLY = process.argv.slice(2); // optional: picture names to keep, e.g. 11-drag-rtu
 
@@ -20,7 +21,8 @@ const ONLY = process.argv.slice(2); // optional: picture names to keep, e.g. 11-
 function pageHelpers() {
   const t = {
     sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
-    buttons: (root = document) => [...root.querySelectorAll('button')],
+    // Not those of other screen sizes.
+    buttons: (root = document) => [...root.querySelectorAll('button')].filter(b => b.getClientRects().length > 0),
     btn(text, root = document) {
       const all = t.buttons(root);
       const found = all.find(b => b.textContent.trim() === text) ?? all.find(b => b.textContent.trim().startsWith(text));
@@ -199,7 +201,8 @@ function pageHelpers() {
         badge.style.cssText = `position:absolute;left:${bx}px;top:${by}px;width:${size}px;height:${size}px;border-radius:50%;background:#e8590c;color:white;font-weight:700;font-size:15px;line-height:${size - 4}px;text-align:center;border:2px solid white;box-shadow:0 2px 6px rgba(0,0,0,0.35);box-sizing:border-box`;
         layer.append(box, badge);
       });
-      document.body.append(layer);
+      // An open dialog lies over the page.
+      (document.querySelector('dialog[open]') ?? document.body).append(layer);
     },
     unmark() {
       document.getElementById('__tutorial-marks')?.remove();
@@ -213,17 +216,18 @@ const H = 12.192; // 40 ft
 
 async function main() {
   mkdirSync(OUT, { recursive: true });
+  mkdirSync(OUT_OWN, { recursive: true });
   const { page, close } = await launchChrome();
   const run = async (fn, arg) => {
     const ready = await page.evaluate('!!window.__t');
     if (!ready) await page.evaluate(`(${pageHelpers.toString()})()`);
     return page.evaluate(`(${fn.toString()})(window.__t, ${JSON.stringify(arg ?? null)})`);
   };
-  const shot = async (name, marks) => {
+  const shot = async (name, marks, out = OUT) => {
     if (marks) await run(marks);
     await new Promise(resolve => setTimeout(resolve, 250));
     if (ONLY.length === 0 || ONLY.includes(name)) {
-      await page.screenshot(join(OUT, `${name}.webp`));
+      await page.screenshot(join(out, `${name}.webp`));
       console.log(`saved ${name}.webp`);
     }
     await run(t => t.unmark());
@@ -256,6 +260,7 @@ async function main() {
         { el: t.inspector(), inset: true, badge: 'tr' },
         [t.btn('Undo'), t.btn('Redo')],
         document.querySelector('.settings-button'),
+        { el: document.querySelector('.help-button'), badge: 'bl' },
       ])
     );
 
@@ -291,7 +296,7 @@ async function main() {
       await t.set(t.field('Ceiling'), 'Exposed roof deck, membrane on R-30 polyiso');
     });
     await shot('05-space-settings', t =>
-      t.mark([t.fieldLabel('Name'), t.fieldLabel('Use'), t.fieldLabel('Floor'), t.fieldLabel('Floor finish'), t.fieldLabel('Ceiling'), { el: t.plan().querySelector('rect[data-hit="room"]'), pad: 6 }])
+      t.mark([t.fieldLabel('Name'), t.fieldLabel('Use'), t.fieldLabel('People for ventilation'), t.fieldLabel('Floor'), t.fieldLabel('Floor finish'), t.fieldLabel('Ceiling'), { el: t.plan().querySelector('rect[data-hit="room"]'), pad: 6 }])
     );
 
     // 6. Walls, door, windows
@@ -318,13 +323,22 @@ async function main() {
       t.mark([t.btn('Catalogue', t.side()), row(t.row('Exterior wall')), row(t.row('Door')), row(t.row('Window')), { el: t.plan().querySelector(`[data-opening="${door.id}"]`), pad: 14 }]);
     });
 
+    // 6a. The optional Fixtures phase
+    await run(async t => {
+      await t.clickAt(-1.5, 6);
+    });
+    await shot('06a-fixtures-phase', t => t.mark([t.btn('+ Fixtures')]));
+
     // 6b. Fixtures and furniture
     await run(
       async (t, { W }) => {
-        await t.expand('Fixtures and furniture');
+        t.btn('+ Fixtures').click();
+        await t.sleep(400);
         await t.expand('Tables and seating');
+        await t.expand('Decor');
         await t.expand('Storage and office');
         await t.dropAt('Potted plant', 0.5, 5.2);
+        await t.dropAt('Rug', 2.1, 3.4);
         await t.dropAt('Sofa', 0.9, 3.4);
         await t.dropAt('Meeting table', W - 2.6, 2.6);
         t.row('Sofa').scrollIntoView({ block: 'center' });
@@ -334,7 +348,7 @@ async function main() {
     );
     await shot('06b-furnish', t => {
       const placed = id => t.plan().querySelector(`[data-fixture][data-id="${t.project().loads.find(item => item.loadId === id).id}"]`);
-      t.mark([{ el: t.treeRow('Fixtures and furniture'), pad: 1, badge: 'r' }, { el: placed('fix-sofa'), pad: 6 }, { el: placed('fix-meeting'), pad: 6 }, ['Length', 'Depth', 'Height'].map(label => t.fieldLabel(label))]);
+      t.mark([{ el: t.treeRow('Tables and seating'), pad: 1, badge: 'r' }, { el: placed('fix-sofa'), pad: 6 }, { el: placed('fix-meeting'), pad: 6 }, ['Length', 'Depth', 'Height'].map(label => t.fieldLabel(label))]);
     });
 
     // 7. People
@@ -383,11 +397,11 @@ async function main() {
         ['Latitude', 41.98],
         ['Longitude', -87.92],
         ['Time zone', -6],
-        ['Elevation', 201],
+        ['Elevation', 659],
         ['Heating dry bulb (99.6%)', -4],
         ['Cooling dry bulb (0.4%)', 91.9],
         ['Coincident wet bulb', 74.7],
-        ['Daily range', 10.5],
+        ['Daily range', 18.9],
         ['Infiltration default', 0.25],
         ['taub (beam)', 0.455],
         ['taud (diffuse)', 2.05],
@@ -419,8 +433,8 @@ async function main() {
       await t.clickAt(-1.5, 6); // empty canvas: nothing selected, the project shows on the right
       await t.tab('Catalogue');
       await t.expand('System equipment', 0);
-      await t.expand('System equipment', 1);
-      const row = t.row('1600 CFM');
+      await t.expand('Rooftop unit');
+      const row = t.row('1,600 CFM');
       window.__rtuDrag = t.startDrag(row);
       await t.sleep(80);
       t.dragOver(window.__rtuDrag, 5, 6);
@@ -430,15 +444,15 @@ async function main() {
       t.mark([
         [...document.querySelectorAll('.step-bar button')].find(b => b.textContent.includes('Systems')),
         { el: t.btn('Catalogue', t.side()), badge: 'r', n: 2 },
-        { el: t.treeRow('System equipment', 1), pad: 1, badge: 'r', n: 2 },
-        { el: t.row('1600 CFM'), pad: 1, badge: 'r', n: 3 },
+        { el: t.treeRow('Rooftop unit'), pad: 1, badge: 'r', n: 2 },
+        { el: t.row('1,600 CFM'), pad: 1, badge: 'r', n: 3 },
         { el: document.querySelector('.drop-hint'), pad: 5, n: 4 },
       ])
     );
 
     // 12. Placement menu
     await run(async t => {
-      t.drop(t.row('1600 CFM'), window.__rtuDrag, 5, 6);
+      t.drop(t.row('1,600 CFM'), window.__rtuDrag, 5, 6);
       await t.sleep(400);
     });
     await shot('12-place-menu', t => {
@@ -502,7 +516,7 @@ async function main() {
       await t.expand('Ducts');
       await t.expand('Space equipment');
       await t.expand('Air terminal');
-      await t.dropAt('Square ceiling supply diffuser', 15.5, 8);
+      await t.dropAt('Supply diffuser, 24', 15.5, 8);
       const duct = t.row('G90 galvanized');
       window.__ductDrag = t.startDrag(duct);
       await t.sleep(80);
@@ -513,24 +527,86 @@ async function main() {
     await shot('15-branch', t => {
       const added = t.project().equipment.at(-1);
       t.mark([
-        { el: t.row('Square ceiling supply diffuser'), pad: 1, badge: 'r', n: 1 },
+        { el: t.row('Supply diffuser, 24'), pad: 1, badge: 'r', n: 1 },
         { el: t.plan().querySelector(`g[data-hit="equipment"][data-id="${added.id}"]`), pad: 6, n: 1 },
         { el: t.row('G90 galvanized'), pad: 1, badge: 'r', n: 2 },
         { el: document.querySelector('.drop-hint'), pad: 5, n: 2 },
       ]);
     });
 
-    // 16. Check (the optional diffuser is undone first so the project checks clean)
+    // 15a. Controls: the points of the unit (the optional diffuser is undone first so the project checks clean)
     await run(async t => {
       t.cancelDrag(t.row('G90 galvanized'));
       await t.sleep(200);
       t.btn('Undo').click();
       await t.sleep(300);
+      await t.phase('Controls');
+      await t.tab('Project');
+      await t.clickAt(-1.5, 6);
+      await t.sleep(300);
+      for (let i = 0; i < 4; i += 1) {
+        t.side().querySelectorAll('.tree-exp[aria-expanded="false"]').forEach(b => b.click());
+        await t.sleep(200);
+      }
+    });
+    await shot('15a-points', t => {
+      const sensor = tag => t.plan().querySelector(`g[data-hit="sensor"][aria-label="Sensor ${tag}"]`);
+      t.mark([
+        [...document.querySelectorAll('.step-bar button')].find(b => b.textContent.includes('Controls')),
+        { el: [...t.side().querySelectorAll('.panel-section')].find(section => section.querySelector('h3')?.textContent.startsWith('Points')), pad: -2, badge: 'r' },
+        { el: sensor('T-1'), pad: 5 },
+        { el: sensor('SAT'), pad: 5 },
+      ]);
+    });
+
+    // 15b. A CO2 sensor by the wall
+    await run(async t => {
+      await t.tab('Catalogue');
+      for (const group of ['Room sensors', 'Duct and unit sensors', 'Valves']) await t.expand(group);
+      window.__co2 = t.startDrag(t.row('CO₂ sensor'));
+      await t.sleep(80);
+      t.dragOver(window.__co2, 17.6, 8.6);
+      await t.sleep(250);
+    });
+    await shot('15b-room-sensor', t =>
+      t.mark([
+        { el: t.btn('Catalogue', t.side()), badge: 'r' },
+        { el: t.row('CO₂ sensor'), pad: 1, badge: 'r' },
+        { el: document.querySelector('.drop-hint'), pad: 5 },
+      ])
+    );
+
+    // 15c. A smoke detector on the return duct
+    await run(async t => {
+      t.drop(t.row('CO₂ sensor'), window.__co2, 17.6, 8.6);
+      await t.sleep(400);
+      // The middle of the longest return run segment.
+      let best = null;
+      for (const run of t.project().ducts.filter(run => run.service === 'return'))
+        for (let i = 1; i < run.points.length; i += 1) {
+          const [a, b] = [run.points[i - 1], run.points[i]];
+          const length = Math.hypot(b.x - a.x, b.y - a.y);
+          if (!best || length > best.length) best = { length, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        }
+      await t.dropAt('Duct smoke detector', best.x, best.y);
+      await t.sleep(400);
+    });
+    await shot('15c-duct-sensor', t =>
+      t.mark([
+        { el: t.row('Duct smoke detector'), pad: 1, badge: 'r', n: 1 },
+        { el: t.plan().querySelector('g[data-hit="sensor"][aria-label="Sensor SMK-1"]'), pad: 6, n: 2 },
+        { el: [...t.inspector().querySelectorAll('.prop-head, .mini-title')].slice(0, 1).concat(t.fieldLabel('Reads')), badge: 'l', n: 3 },
+      ])
+    );
+
+    // 16. Check
+    await run(async t => {
       await t.phase('Check');
       await t.tab('Project');
+      await t.clickAt(-1.5, 6);
     });
     await shot('16-check', t =>
-      t.mark([[...document.querySelectorAll('.step-bar button')].find(b => b.textContent.includes('Check')), { el: t.side().querySelector('.panel-section') ?? t.side(), pad: -2 }])
+      t.mark([[...document.querySelectorAll('.step-bar button')].find(b => b.textContent.includes('Check')), { el: t.side().querySelector('.panel-section') ?? t.side(), pad: -2 }, { el: [...t.side().querySelectorAll('.panel-section')].find(el => el.querySelector('h3')?.textContent.trim() === 'Air balance'), pad: -2 }])
     );
 
     // 17. 3D
@@ -545,6 +621,8 @@ async function main() {
       t.btn('Layers ▾').click();
       await t.sleep(300);
       t.layersRow('Ghost surfaces').querySelector('input').click();
+      // The whole list of categories shows once the menu is scrolled down.
+      document.querySelector('.vg-grid').lastElementChild.scrollIntoView({ block: 'end' });
       await t.sleep(1200);
     });
     await shot('17b-3d-graphics', t =>
@@ -624,10 +702,243 @@ async function main() {
       await t.sleep(300);
       t.btn('Schedule').click();
       await t.sleep(600);
+      // Opens at the item selected on the plan: start from the overview.
+      document.querySelector('.sched-close')?.click();
+      document.querySelector('.sched-nav-list button').click();
+      await t.sleep(400);
+    });
+    await shot('18a-schedule', t =>
+      t.mark([
+        { el: t.btn('Schedule'), badge: 'tr' },
+        { el: document.querySelector('.sched-nav-list'), badge: 'tr' },
+        { el: document.querySelector('.sched-cards'), badge: 'tr' },
+        { el: document.querySelector('.sched-tofix'), badge: 'tr' },
+      ]),
+    );
+    await run(async t => {
+      [...document.querySelectorAll('.sched-nav-list button')].find(b => b.innerText.startsWith('Diffusers')).click();
+      await t.sleep(400);
+      [...document.querySelectorAll('.sched-name')].find(b => b.innerText.includes('SD-2')).click();
+      await t.sleep(900);
+    });
+    await shot('18b-table', t => {
+      const tools = [...document.querySelectorAll('.sched-tools > *')];
+      const named = name => tools.find(el => el.innerText.startsWith(name));
+      t.mark([
+        { el: document.querySelector('tr.is-selected .sched-name'), pad: 1, badge: 'r' },
+        { el: [...document.querySelectorAll('.sched-side > header .panel-btn')], badge: 'r' },
+        named('Group by'),
+        named('Columns'),
+        { el: named('Download'), n: 5 },
+        { el: named('Print'), n: 5 },
+      ]);
+    });
+    await run(async t => {
+      document.querySelector('.sched-close').click();
       t.btn('Export ▾').click();
+      await t.sleep(400);
+    });
+    await shot('18-export', t => t.mark([{ el: t.btn('Export ▾'), badge: 'tl' }, { el: document.querySelector('.menu-panel'), pad: -1, badge: 'bl' }]));
+
+    // ---- Use your own equipment: its own pictures, in the same office.
+    const own = (name, marks) => shot(name, marks, OUT_OWN);
+    await run(async t => {
+      t.btn('Export ▾').click();
+      t.btn('Library').click();
+      await t.sleep(800);
+    });
+    await own('01-library', t => t.mark([t.btn('Library'), { el: document.querySelector('.import-drop'), pad: 2 }, { el: document.querySelector('.import-templates'), badge: 'br' }]));
+
+    const give = files =>
+      run(async (t, list) => {
+        const input = document.querySelector('.import-panel input[type=file]');
+        const data = new DataTransfer();
+        for (const { name, text } of list) data.items.add(new File([text], name));
+        input.files = data.files;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        await t.sleep(800);
+        for (let i = 0; i < 60 && document.querySelector('.import-panel > .import-info'); i += 1) await t.sleep(300);
+        await t.sleep(500);
+      }, files);
+    const rows = [
+      'Code,Category,Description,Maker,Model,Airflow,Cooling tons,L (in),W (in),H (in)',
+      'R-1,Roof unit,Office roof unit,Example maker,RX-4,1600,4,74,47,33',
+      'R-2,Roof unit,Shop roof unit,Example maker,RX-7,2650,7.5,88,59,46',
+      'F-1,Exhaust fan,Restroom fan,Example maker,TF-2,200,,18,18,16',
+      'D-1,Supply diffuser,Square diffuser,Example maker,SD-24,400,,24,24,8',
+      'D-2,Supply diffuser,Linear diffuser,Example maker,LD-48,300,,48,6,',
+      'X-1,Flux box,Mystery box,Example maker,Z-1,100,,30,30,30',
+    ];
+    await give([{ name: 'my equipment.csv', text: rows.join('\n') }]);
+    await own('02-match', t => {
+      const row = [...document.querySelectorAll('.import-match tbody tr')].find(item => item.cells[0].innerText === 'Airflow');
+      t.mark([
+        { el: document.querySelectorAll('.import-match tbody tr')[1].querySelector('select'), pad: 4 },
+        { el: row.querySelectorAll('select')[1], pad: 4 },
+        { el: document.querySelector('.import-types ul'), pad: 4 },
+        t.btn('Check items'),
+      ]);
+    });
+    await run(async t => {
+      const row = [...document.querySelectorAll('.import-match tbody tr')].find(item => item.cells[0].innerText === 'Airflow');
+      await t.set(row.querySelectorAll('select')[1], 'CFM');
+      t.btn('Check items').click();
+      await t.sleep(500);
+    });
+    await own('03-check', t =>
+      t.mark([{ el: document.querySelector('.import-filters'), pad: 4, badge: 'r' }, { el: [...document.querySelectorAll('.import-check tbody tr')].slice(0, 2).map(item => item.querySelector('.is-name')), pad: 4 }, document.querySelector('.import-foot .btn.primary')])
+    );
+    await run(async t => {
+      document.querySelector('.import-foot .btn.primary').click();
+      await t.sleep(900);
+    });
+    const drawing = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 74 47" fill="none" stroke="#000" stroke-width="1.6"><rect x="1" y="1" width="72" height="45"/><circle cx="54" cy="23.5" r="15"/><path d="M54 8.5V38.5M39 23.5H69M4 6H28V41H4ZM4 41L28 6"/></svg>';
+    await give([
+      { name: 'RX-4.svg', text: drawing },
+      { name: 'RX-4.stp', text: readFileSync(join(ROOT, 'public/models/rtu-4.stp'), 'utf8') },
+    ]);
+    await run(async t => {
+      t.btn('Items and pictures').click();
+      await t.sleep(2500);
+      document.querySelector('.pick-pictures').querySelectorAll('button')[1].click();
+      await t.sleep(4000);
+    });
+    await own('04-pictures', t => {
+      const options = [...document.querySelectorAll('.look-option')];
+      t.mark([
+        { el: [...document.querySelectorAll('.look-tabs [role=tab]')], pad: 2 },
+        { el: t.btn('Add an STP file'), pad: 3 },
+        { el: options.slice(0, 2), pad: 2 },
+        { el: options.slice(2, 6), pad: 2 },
+        { el: document.querySelector('.look-now'), inset: true, badge: 'br' },
+      ]);
+    });
+    await run(async t => {
+      t.btn('Done').click();
+      await t.sleep(300);
+      t.btn('See in Catalogue').click();
+      await t.sleep(900);
+      await t.dropAt('Office roof unit', 15.5, 9.6);
+      await t.sleep(400);
+      [...document.querySelectorAll('button')].find(b => b.textContent.trim().startsWith('RX-4 only')).click();
+      await t.sleep(900);
+    });
+    await own('05-place', t => {
+      const placed = [...document.querySelectorAll('[data-hit="equipment"]')].find(g => /Office roof unit/.test(g.getAttribute('aria-label')));
+      t.mark([
+        [...document.querySelectorAll('.step-bar button')].find(b => b.textContent.includes('Systems')),
+        { el: document.querySelector('.catalog-from'), pad: 2 },
+        { el: t.row('Office roof unit'), pad: 2 },
+        { el: placed.querySelector('rect'), pad: 6 },
+      ]);
+    });
+
+    // Materials and stackups, in a database of their own
+    await run(async t => {
+      t.btn('Library').click();
+      await t.sleep(800);
+    });
+    const materials = ['Code,Material,Type,Thickness (in),R-value,Conductivity W/mK,U-factor,SHGC', 'M-1,Hempcrete block,Wall,12,,0.07,,', 'M-2,Wood fibre board,Insulation,4,14,,,', 'M-3,Lime plaster,Wall,0.75,0.3,,,', 'M-4,Triple glazing unit,Window,1.5,,,0.17,0.35'];
+    await give([{ name: 'natural building.csv', text: materials.join('\n') }]);
+    const unitOf = `(t, column) => [...document.querySelectorAll('.import-match tbody tr')].find(item => item.cells[0].innerText === column).querySelectorAll('select')[1]`;
+    await page.evaluate(`window.__unitOf = ${unitOf}`);
+    await own('06-materials', t =>
+      t.mark([
+        { el: document.querySelector('.import-into .field'), pad: 4, badge: 'r' },
+        { el: [...document.querySelectorAll('.import-match tbody tr')].slice(0, 4).map(item => item.querySelector('select')), pad: 4 },
+        { el: window.__unitOf(t, 'R-value'), pad: 4 },
+        t.btn('Check items'),
+      ])
+    );
+    const addAll = () =>
+      run(async t => {
+        t.btn('Check items').click();
+        await t.sleep(500);
+        document.querySelector('.import-foot .btn.primary').click();
+        await t.sleep(900);
+      });
+    await run(async t => {
+      for (const column of ['R-value', 'U-factor']) {
+        const select = window.__unitOf(t, column);
+        await t.set(select, select.options[1].textContent.trim());
+      }
+    });
+    await addAll();
+    const stackups = ['Code,Stackup,Surface,Layer 1,Layer 2,Thickness 2 (in),Layer 3', 'W-1,Hempcrete wall,Wall,Lime plaster,Hempcrete block,14,Plaster', 'R-1,Wood fibre roof,Roof,Wood fibre board,Lime plaster,,'];
+    await give([{ name: 'natural stackups.csv', text: stackups.join('\n') }]);
+    await run(async t => {
+      const into = [...document.querySelectorAll('.import-into select')].at(-1);
+      await t.set(into, 'natural building');
+      into.scrollIntoView({ block: 'end' });
       await t.sleep(300);
     });
-    await shot('18-export', t => t.mark([{ el: t.btn('Schedule'), badge: 'tr' }, { el: document.querySelector('.menu-panel'), pad: 4 }]));
+    await own('07-stackups', t => {
+      const rows = [...document.querySelectorAll('.import-match tbody tr')].filter(item => /^(Layer|Thickness)/.test(item.cells[0].innerText));
+      t.mark([{ el: rows.map(item => item.querySelector('select')), pad: 4 }, { el: document.querySelector('.import-types ul'), pad: 4 }, { el: [...document.querySelectorAll('.import-into')].at(-1).querySelector('.field'), pad: 4, badge: 'r' }]);
+    });
+    await run(async t => {
+      await t.set(document.querySelector('.import-types select'), 'Lime plaster');
+      await t.sleep(200);
+    });
+    await addAll();
+    await run(
+      async (t, { H }) => {
+        t.btn('Build').click();
+        await t.sleep(500);
+        await t.phase('Spaces');
+        await t.tab('Catalogue');
+        await t.set(document.querySelector('.catalog-from select'), 'natural building');
+        await t.sleep(300);
+        await t.expand('Walls');
+        await t.dropAt('Hempcrete wall', 0, H / 2);
+        await t.sleep(500);
+      },
+      { H }
+    );
+    await own('08-use', t =>
+      t.mark([{ el: document.querySelector('.catalog-from'), pad: 2 }, { el: t.row('Hempcrete wall'), pad: 2, badge: 'r' }, { el: t.section('Specs'), pad: 4 }])
+    );
+    await run(async t => {
+      t.btn('Library').click();
+      await t.sleep(800);
+    });
+    await own('09-databases', t => {
+      const rows = [...document.querySelectorAll('.import-databases tbody tr')].filter(item => item.querySelector('input[type=checkbox]'));
+      t.mark([
+        { el: rows.map(item => item.cells[0]), pad: 1 },
+        { el: rows.flatMap(item => [item.cells[2], item.cells[3]]), pad: 1 },
+        { el: rows.map(item => item.querySelector('.import-row-actions')).filter(Boolean), pad: 2 },
+        t.btn('Back up the Library'),
+      ]);
+    });
+    await run(async t => {
+      const row = [...document.querySelectorAll('.import-databases tbody tr')].find(item => [...item.querySelectorAll('input')].some(input => input.value === 'natural building'));
+      t.btn('Import newer file', row).click();
+      await t.sleep(300);
+    });
+    const newer = materials.map(line => line.replace('4,14', '4,15.5')).filter(line => !line.startsWith('M-4'));
+    await give([{ name: 'natural building 2027.csv', text: [...newer, 'M-5,Cork sheet,Insulation,2,7,,,'].join('\n') }]);
+    await run(async t => {
+      t.btn('Check items').click();
+      await t.sleep(500);
+    });
+    await own('10-newer', t =>
+      t.mark([
+        { el: document.querySelector('.import-filters'), pad: 4, badge: 'r' },
+        { el: [...document.querySelectorAll('.import-changes')], pad: 2, badge: 'tr' },
+        { el: document.querySelector('.import-gone'), pad: 6, badge: 'r' },
+        document.querySelector('.import-foot .btn.primary'),
+      ])
+    );
+
+    // Keep your projects safe: the start page, with the office's menu open. Last, so it leaves the project only once.
+    await run(async t => {
+      t.btn('‹ Projects').click();
+      for (let i = 0; i < 50 && !document.querySelector('.start-grid'); i += 1) await t.sleep(200);
+      document.querySelector('.project-list .menu > .btn').click();
+      await t.sleep(300);
+    });
+    await shot('19-projects', t => t.mark([t.btn('Back up all'), t.btn('Open file'), { el: document.querySelector('.project-list .menu-panel'), pad: 2, badge: 'bl' }]));
   } finally {
     await close();
   }

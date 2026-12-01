@@ -10,7 +10,7 @@ import { sceneColor } from '@/domain/sceneColor';
 import { ink, wash, type Theme } from '@/domain/theme';
 import type { UnitMaterial } from '@/domain/unitModels';
 import { foliageTexture, LEAF_CUT } from './foliageTextures';
-import { finish, SCENE_LOOK } from './sceneLook';
+import { finish, paintOf, SCENE_LOOK } from './sceneLook';
 import { unitGeometry } from './unitGeometry';
 
 /** Drawn at twice the size of the largest place they are shown in. */
@@ -55,8 +55,8 @@ function draw(look: ItemLook, theme: Theme): string {
     const group = new THREE.Group();
     group.position.set(...part.at);
     group.rotation.z = part.yaw;
-    for (const { material, geometry } of meshes) {
-      const surface = material === 'air' ? finish(sceneColor(part.fill ? wash(part.color) : ink(part.color)), 0.5, 0.1) : style.finishes[material];
+    for (const { material, tint, geometry } of meshes) {
+      const surface = tint ? paintOf(tint, theme) : material === 'air' ? finish(sceneColor(part.fill ? wash(part.color) : ink(part.color)), 0.5, 0.1) : style.finishes[material];
       const plant = PLANT[material];
       const leafy = plant === 'leaf' || plant === 'needle';
       const skin = new THREE.MeshStandardMaterial({
@@ -107,6 +107,7 @@ function draw(look: ItemLook, theme: Theme): string {
   camera.up.set(0, 0, 1);
   camera.position.copy(center).add(way);
   camera.lookAt(center);
+  camera.updateMatrix();
   const right = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 0);
   const up = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 1);
   const tanV = Math.tan((FOV * Math.PI) / 360);

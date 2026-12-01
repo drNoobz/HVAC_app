@@ -1,7 +1,7 @@
 import { memo, useId, type ReactNode } from 'react';
 import { placedPorts } from '@/domain/airUnits';
 import { equipmentSizeM, getProduct } from '@/domain/catalog';
-import { SERVICE_COLOR, type DuctProduct } from '@/domain/ductCatalog';
+import { getDuctProduct, SERVICE_COLOR, type DuctProduct } from '@/domain/ductCatalog';
 import { portWorld } from '@/domain/ducts';
 import { loadPlacedAlone } from '@/domain/itemLooks';
 import { getLoadProduct, LOAD_CATEGORY_COLOR, type LoadProduct } from '@/domain/loadCatalog';
@@ -9,20 +9,25 @@ import { applianceModel } from '@/domain/loadModels';
 import { getOutdoorProduct, outdoorColor } from '@/domain/outdoor';
 import type { PackageRef, SystemPackage } from '@/domain/systemPackages';
 import { terminalAirColor } from '@/domain/airColors';
-import { ink, PLAN_COLOR } from '@/domain/theme';
-import type { LoadItem, OpeningKind, OutdoorItem, PlacedEquipment } from '@/domain/types';
+import { ink, PLAN_COLOR, wash } from '@/domain/theme';
+import type { DuctRun, DuctService, LoadItem, OpeningKind, OutdoorItem, PlacedEquipment, Room, SensorKind } from '@/domain/types';
 import { topView } from '@/domain/topView';
-import { MARK_COLOR, wallColor } from '@/domain/walls';
-import { stroke } from './hvacSymbols';
+import { MARK_COLOR, roomFill, wallColor } from '@/domain/walls';
+import { ISA_LETTERS, stroke } from './hvacSymbols';
 import { LoadSymbol } from './LoadIcon';
 import { ModelTopView, PlacedTopView } from './LoadTopView';
 import { OutdoorShape } from './OutdoorMarks';
 import { ICON_H, ICON_W } from './unitSymbols';
 
 /**
- * What each catalogue item looks like on the plan, as a small picture: loads and furniture from above, ducts, walls and
- * openings, site items, and the layout of a system template. Equipment is in `unitSymbols.tsx`.
+ * What each item of a catalogue or a project looks like on the plan, as a small picture: spaces, walls and openings, site
+ * items, loads and furniture from above, ducts, sensors, and the layout of a system template. Equipment is in
+ * `unitSymbols.tsx`.
  */
+
+/** In a Project tree. */
+export const TREE_W = 24;
+export const TREE_H = 18;
 
 interface Size {
   w?: number;
@@ -156,10 +161,37 @@ export function OutdoorPicture({ item, w, h }: Size & { item: OutdoorItem }) {
   );
 }
 
+/* ---- Spaces ------------------------------------------------------------------------------------------------------ */
+
+/** A space's own shape on the plan, in the fill of its use. */
+export function RoomPicture({ room, w = TREE_W, h = TREE_H }: Size & { room: Pick<Room, 'use' | 'lengthM' | 'widthM' | 'outline'> }) {
+  const points = room.outline && room.outline.length >= 3 ? room.outline : [{ x: 0, y: 0 }, { x: room.lengthM, y: 0 }, { x: room.lengthM, y: room.widthM }, { x: 0, y: room.widthM }];
+  return (
+    <Fitted box={boxOf(points)} w={w} h={h}>
+      {() => <polygon points={points.map(point => `${point.x},${point.y}`).join(' ')} {...stroke(PLAN_COLOR.ink, 1.2, wash(roomFill(room.use)))} />}
+    </Fitted>
+  );
+}
+
+/** A space cut through, with its floor or its ceiling drawn heavy; `outside` is the roof over it. */
+export function FacePicture({ face, w = TREE_W, h = TREE_H }: Size & { face: 'floor' | 'ceiling' | 'outside' }) {
+  const x = w / 2 - 4;
+  const y = h / 2 - 3;
+  const line = stroke(PLAN_COLOR.ink, 1);
+  const at = face === 'floor' ? y : -y;
+  const out = face === 'outside' ? 3 : 0;
+  return (
+    <Drawn w={w} h={h}>
+      {face === 'outside' ? <path d={`M ${-x} ${at} V ${y} M ${x} ${at} V ${y}`} {...line} strokeOpacity={0.5} /> : <rect x={-x} y={-y} width={2 * x} height={2 * y} {...line} strokeOpacity={0.5} />}
+      <line x1={-x - out} y1={at} x2={x + out} y2={at} {...stroke(PLAN_COLOR.ink, 2.6)} />
+    </Drawn>
+  );
+}
+
 /* ---- Walls and openings ------------------------------------------------------------------------------------------ */
 
 /** A length of wall cut through, in its plan colour, with the hatch drawings use for what it is made of. */
-export function WallPicture({ id, assemblyId, w = ICON_W, h = ICON_H }: Size & { id: string; assemblyId: string }) {
+export function WallPicture({ id, assemblyId, w = ICON_W, h = ICON_H }: Size & { id: string; assemblyId: string | null | undefined }) {
   const clip = useId();
   const color = wallColor(assemblyId);
   const x = w / 2 - 1.5;
@@ -192,14 +224,14 @@ export function WallPicture({ id, assemblyId, w = ICON_W, h = ICON_H }: Size & {
   );
 }
 
-/** A door with its swing, or a window's panes, in a length of wall. */
+/** A door with its swing, a window's panes, or an open gap, in a length of wall. */
 export function OpeningPicture({ kind, w = ICON_W, h = ICON_H }: Size & { kind: OpeningKind }) {
   const x = w / 2 - 1.5;
   const gap = Math.min(w * 0.24, h * 0.36);
   const t = h * 0.1;
   const at = kind === 'door' ? h * 0.37 : 0;
   const wall = { fill: ink(PLAN_COLOR.ink), fillOpacity: 0.55 };
-  const line = stroke(kind === 'door' ? MARK_COLOR.door : MARK_COLOR.window, 1.2);
+  const line = stroke(MARK_COLOR[kind], 1.2);
   return (
     <Drawn w={w} h={h}>
       <rect x={-x} y={at - t} width={x - gap} height={2 * t} {...wall} />
@@ -209,6 +241,8 @@ export function OpeningPicture({ kind, w = ICON_W, h = ICON_H }: Size & { kind: 
           <line x1={-gap} y1={at - t} x2={-gap} y2={at - t - 2 * gap} {...line} />
           <path d={`M ${-gap} ${at - t - 2 * gap} A ${2 * gap} ${2 * gap} 0 0 1 ${gap} ${at - t}`} {...line} />
         </g>
+      ) : kind === 'opening' ? (
+        <path d={`M ${-gap} ${-t} H ${gap} M ${-gap} ${t} H ${gap}`} {...line} strokeDasharray="2 1.5" />
       ) : (
         <g>
           <rect x={-gap} y={-t} width={2 * gap} height={2 * t} {...line} />
@@ -222,8 +256,8 @@ export function OpeningPicture({ kind, w = ICON_W, h = ICON_H }: Size & { kind: 
 /* ---- Ducts ------------------------------------------------------------------------------------------------------- */
 
 /** A length of duct from the side with its cut end: round or rectangular, and what sets the product apart. */
-export function DuctPicture({ product, w = ICON_W, h = ICON_H }: Size & { product: DuctProduct }) {
-  const color = product.group === 'Grease' ? SERVICE_COLOR.exhaust : MARK_COLOR.equipment;
+export function DuctPicture({ product, service, w = ICON_W, h = ICON_H }: Size & { product: Pick<DuctProduct, 'group' | 'shape'>; service?: DuctService }) {
+  const color = service ? SERVICE_COLOR[service] : product.group === 'Grease' ? SERVICE_COLOR.exhaust : MARK_COLOR.equipment;
   const x = w / 2 - 2;
   const r = h * 0.36;
   const e = r * 0.45;
@@ -260,6 +294,52 @@ export function DuctPicture({ product, w = ICON_W, h = ICON_H }: Size & { produc
           )}
         </g>
       )}
+    </Drawn>
+  );
+}
+
+/** A run on the plan: its duct, in the colour of its air. */
+export function DuctRunPicture({ run, w = TREE_W, h = TREE_H }: Size & { run: Pick<DuctRun, 'catalogId' | 'shape' | 'service'> }) {
+  return <DuctPicture product={getDuctProduct(run.catalogId) ?? { group: run.shape === 'round' ? 'Round metal' : 'Rectangular', shape: run.shape }} service={run.service} w={w} h={h} />;
+}
+
+/* ---- Climate, piping and controls -------------------------------------------------------------------------------- */
+
+/** A sun. */
+export function ClimatePicture({ w = TREE_W, h = TREE_H }: Size) {
+  const r = h * 0.2;
+  const rays = Array.from({ length: 8 }, (_, index) => (index * Math.PI) / 4);
+  const line = stroke(LOAD_CATEGORY_COLOR.lighting, 1.2);
+  return (
+    <Drawn w={w} h={h}>
+      <circle r={r} {...line} />
+      {rays.map(at => <line key={at} x1={Math.cos(at) * r * 1.5} y1={Math.sin(at) * r * 1.5} x2={Math.cos(at) * r * 2.2} y2={Math.sin(at) * r * 2.2} {...line} />)}
+    </Drawn>
+  );
+}
+
+/** A loop of pipe, out at the top and back at the bottom. */
+export function LoopPicture({ color, w = TREE_W, h = TREE_H }: Size & { color: string }) {
+  const x = w / 2 - 2;
+  const y = h / 2 - 4;
+  const line = stroke(color, 1.4);
+  return (
+    <Drawn w={w} h={h}>
+      <rect x={-x} y={-y} width={2 * x} height={2 * y} rx={y * 0.6} {...line} />
+      <path d={`M -2 ${-y - 2.5} L 1.5 ${-y} L -2 ${-y + 2.5} M 2 ${y - 2.5} L -1.5 ${y} L 2 ${y + 2.5}`} {...line} />
+    </Drawn>
+  );
+}
+
+/** A sensor's bubble, with its ISA letters. */
+export function SensorPicture({ sensor, w = TREE_W, h = TREE_H }: Size & { sensor: SensorKind }) {
+  const letters = ISA_LETTERS[sensor];
+  return (
+    <Drawn w={w} h={h}>
+      <circle r={h / 2 - 1} {...stroke(MARK_COLOR.equipment, 1.1)} />
+      <text textAnchor="middle" dominantBaseline="central" fontSize={letters.length > 2 ? h * 0.36 : h * 0.44} fontWeight={700} fill={ink(MARK_COLOR.equipment)}>
+        {letters}
+      </text>
     </Drawn>
   );
 }

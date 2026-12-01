@@ -7,8 +7,10 @@
  */
 import { isUnit, placedPorts, unitSections } from './airUnits';
 import { outdoorOpening, OUTSIDE_IN_COLOR, OUTSIDE_OUT_COLOR, terminalAirColor } from './airColors';
-import { addBuilding, hasHungCeiling, type DoorLook, type ShellFace } from './buildingScene';
+import { addBuilding, hasHungCeiling, wallDepthAt, type DoorLook, type ShellFace } from './buildingScene';
 import { equipmentSizeM, getProduct } from './catalog';
+import { ductPointAt, onRoomWall, roomPointAt, SENSOR_HEIGHT_M, SENSOR_OFF_WALL_M } from './controlDrops';
+import { pointModel } from './controlModels';
 import { SERVICE_COLOR } from './ductCatalog';
 import { doorArc, doorHinge, doorSwingSide } from './doorSwing';
 import { ductFlows, ductSizeLabel, ductViewOf, endRise, portWorld } from './ducts';
@@ -20,15 +22,16 @@ import { equipmentTag } from './tags';
 import { unitModel, type UnitModel } from './unitModels';
 import { fade, ink } from './theme';
 import { LABEL_PRIORITY } from './viewRules';
+import { openingLine, openingMid, openingsOn, wallLineOf } from './openingWalls';
 import { outlineCentroid, pointInOutline, polygonArea, roomLoop, runGeom, solidSpans, WALL_THICK_M } from './wallDraw';
 import { edgePortions, facePortions, INTERFACE_COLOR, interfaceConstructionColor, MARK_COLOR, portionFill, portionInterfaceKey, roomFill } from './walls';
 
 export type Vec3 = [number, number, number];
 
-export type SceneCategory = 'walls' | 'floors' | 'ceilings' | 'roofs' | 'openings' | 'equipment' | 'terminals' | 'ducts' | 'loads' | 'fixtures' | 'site';
+export type SceneCategory = 'walls' | 'floors' | 'ceilings' | 'roofs' | 'openings' | 'equipment' | 'terminals' | 'ducts' | 'loads' | 'fixtures' | 'controls' | 'site';
 
 /** Which Layers row shows a category, and which phase-fade value applies to it (`stepFade` keys). */
-export const SCENE_CATEGORIES: { id: SceneCategory; label: string; layer: 'spaces' | 'loads' | 'equipment' | 'ducts' | 'site'; fade?: 'fixtures' }[] = [
+export const SCENE_CATEGORIES: { id: SceneCategory; label: string; layer: 'spaces' | 'loads' | 'equipment' | 'ducts' | 'controls' | 'site'; fade?: 'fixtures' }[] = [
   { id: 'walls', label: 'Walls', layer: 'spaces' },
   { id: 'floors', label: 'Floors', layer: 'spaces' },
   { id: 'ceilings', label: 'Ceilings', layer: 'spaces' },
@@ -39,6 +42,7 @@ export const SCENE_CATEGORIES: { id: SceneCategory; label: string; layer: 'space
   { id: 'ducts', label: 'Ducts', layer: 'ducts' },
   { id: 'loads', label: 'Loads', layer: 'loads' },
   { id: 'fixtures', label: 'Fixtures', layer: 'loads', fade: 'fixtures' },
+  { id: 'controls', label: 'Sensors', layer: 'controls' },
   { id: 'site', label: 'Site', layer: 'site' },
 ];
 
@@ -202,35 +206,37 @@ function addRoom(pieces: ScenePiece[], project: Project, room: Room, hung: numbe
     const loop = room.outline;
     for (let edge = 0; edge < loop.length; edge += 1) {
       const a = loop[edge];
-      const b = loop[(edge + 1) % loop.length];
-      const geom = runGeom({ x0: a.x, y0: a.y, x1: b.x, y1: b.y });
-      if (geom.length < 0.05) continue;
+      const wall = wallLineOf(room, { edge })!;
+      if (wall.length < 0.05) continue;
+      const panels = wallPanels(wall.length, room.heightM, openingsOn(room, { edge }));
       const constructionId = room.edgeWalls?.[edge]?.constructionId;
       const spans = edgePortions(room, edge, rooms);
-      const list = spans.length > 0 ? spans : [{ startM: 0, endM: geom.length, kind: 'outside' as const, names: [], roomIds: [], anchors: [] }];
+      const list = spans.length > 0 ? spans : [{ startM: 0, endM: wall.length, kind: 'outside' as const, names: [], roomIds: [], anchors: [] }];
       list.forEach((portion, index) => {
-        const length = portion.endM - portion.startM;
-        if (length < 0.05) return;
-        const mid = (portion.startM + portion.endM) / 2;
+        if (portion.endM - portion.startM < 0.05) return;
         const interfaceKey = portionInterfaceKey(room, portion, { edge }, spans) ?? undefined;
         const own = interfaceKey ? interfaceConstructionColor(project.interfaceWalls?.[interfaceKey]) : null;
         // Inset the wall into its own room so two rooms' walls sit side by side, not inside each other.
-        const inward = { x: -geom.dy, y: geom.dx };
-        const sign = polygonArea(loop) >= 0 ? 1 : -1;
-        pieces.push({
-          key: `${room.id}:e${edge}:${index}`,
-          category: 'walls',
-          shape: 'box',
-          center: [a.x + geom.dx * mid + inward.x * sign * (SHELL_M / 2), a.y + geom.dy * mid + inward.y * sign * (SHELL_M / 2), room.zM + room.heightM / 2],
-          size: [length, SHELL_M, room.heightM],
-          yaw: Math.atan2(geom.dy, geom.dx),
-          color: surfaceColor(own, portion.kind, constructionId),
-          roomId: room.id,
-          face: 'walls',
-          edge,
-          interfaceKey,
-          edges: true,
-          pick: interfaceKey ? { kind: 'interface', key: interfaceKey } : { kind: 'surface', roomId: room.id, face: 'walls', edge },
+        panels.forEach((panel, panelIndex) => {
+          const from = Math.max(panel.u, portion.startM);
+          const to = Math.min(panel.u + panel.du, portion.endM);
+          if (to - from < 0.01) return;
+          const mid = (from + to) / 2;
+          pieces.push({
+            key: `${room.id}:e${edge}:${index}:${panelIndex}`,
+            category: 'walls',
+            shape: 'box',
+            center: [a.x + wall.dx * mid - wall.ox * (SHELL_M / 2), a.y + wall.dy * mid - wall.oy * (SHELL_M / 2), room.zM + panel.v + panel.dv / 2],
+            size: [to - from, SHELL_M, panel.dv],
+            yaw: Math.atan2(wall.dy, wall.dx),
+            color: surfaceColor(own, portion.kind, constructionId),
+            roomId: room.id,
+            face: 'walls',
+            edge,
+            interfaceKey,
+            edges: true,
+            pick: interfaceKey ? { kind: 'interface', key: interfaceKey } : { kind: 'surface', roomId: room.id, face: 'walls', edge },
+          });
         });
       });
     }
@@ -279,38 +285,25 @@ function addRoom(pieces: ScenePiece[], project: Project, room: Room, hung: numbe
         });
       });
     });
-    room.openings.forEach(opening => {
-      const across = opening.face === 'px' || opening.face === 'nx';
-      const z = room.zM + opening.sillM + opening.heightM / 2;
-      let x = across ? (opening.face === 'px' ? room.xM + room.lengthM : room.xM) : room.xM + opening.offsetM + opening.widthM / 2;
-      let y = across ? room.yM + opening.offsetM + opening.widthM / 2 : opening.face === 'py' ? room.yM + room.widthM : room.yM;
-      if (opening.kind === 'door') {
-        const arc = doorArc(opening.face, doorHinge(opening), doorSwingSide(opening));
-        x += arc.nx * (SHELL_M / 2);
-        y += arc.ny * (SHELL_M / 2);
-      } else {
-        if (opening.face === 'px') x -= SHELL_M / 2;
-        if (opening.face === 'nx') x += SHELL_M / 2;
-        if (opening.face === 'py') y -= SHELL_M / 2;
-        if (opening.face === 'ny') y += SHELL_M / 2;
-      }
-      const door = opening.kind === 'door';
-      const width = Math.max(opening.widthM, 0.05) * (door ? 0.94 : 0.9);
-      const depth = door ? SHELL_M * 0.5 : SHELL_M * 0.22;
-      const height = Math.max(opening.heightM, 0.05) * (door ? 0.97 : 0.9);
-      pieces.push({
-        key: `${room.id}:open:${opening.id}`,
-        category: 'openings',
-        shape: 'box',
-        center: [x, y, z],
-        size: across ? [depth, width, height] : [width, depth, height],
-        yaw: 0,
-        color: opening.kind === 'window' ? MARK_COLOR.window : door ? MARK_COLOR.door : MARK_COLOR.opening,
-        roomId: room.id,
-        maxOpacity: door ? 1 : 0.42,
-        edges: true,
-        pick: { kind: 'opening', roomId: room.id, id: opening.id },
-      });
+  }
+  for (const opening of room.openings) {
+    const wall = openingLine(room, opening);
+    const mid = openingMid(room, opening);
+    const door = opening.kind === 'door';
+    // A door stands on the side it opens to; anything else in the middle of the wall.
+    const arc = door ? doorArc(wall, doorHinge(opening), doorSwingSide(opening)) : { nx: -wall.ox, ny: -wall.oy };
+    pieces.push({
+      key: `${room.id}:open:${opening.id}`,
+      category: 'openings',
+      shape: 'box',
+      center: [mid.x + arc.nx * (SHELL_M / 2), mid.y + arc.ny * (SHELL_M / 2), room.zM + opening.sillM + opening.heightM / 2],
+      size: [Math.max(opening.widthM, 0.05) * (door ? 0.94 : 0.9), door ? SHELL_M * 0.5 : SHELL_M * 0.22, Math.max(opening.heightM, 0.05) * (door ? 0.97 : 0.9)],
+      yaw: Math.atan2(wall.dy, wall.dx),
+      color: opening.kind === 'window' ? MARK_COLOR.window : door ? MARK_COLOR.door : MARK_COLOR.opening,
+      roomId: room.id,
+      maxOpacity: door ? 1 : 0.42,
+      edges: true,
+      pick: { kind: 'opening', roomId: room.id, id: opening.id },
     });
   }
 }
@@ -654,6 +647,37 @@ function addEquipment(pieces: ScenePiece[], labels: SceneLabel[], solids: SolidB
   }
 }
 
+/** Room sensors on their walls and duct sensors on top of their ducts. What is inside a unit is not seen from outside. */
+function addControls(pieces: ScenePiece[], labels: SceneLabel[], project: Project, realistic: boolean): void {
+  for (const point of project.controlPoints ?? []) {
+    const pick: Selection = { kind: 'point', id: point.id };
+    const location = point.location;
+    let at: Vec3 | null = null;
+    let yaw = 0;
+    if (location.kind === 'room') {
+      const room = project.rooms.find(item => item.id === location.roomId);
+      const spot = roomPointAt(project, point);
+      if (room && spot) {
+        const wall = onRoomWall(room, spot, 0.8);
+        // Its back is on the wall's face; on no wall, it hangs where it was put.
+        at = wall.yawDeg == null ? [spot.xM, spot.yM, room.zM + SENSOR_HEIGHT_M] : [wall.xM, wall.yM, room.zM + SENSOR_HEIGHT_M];
+        if (wall.yawDeg != null) {
+          const turn = (wall.yawDeg * Math.PI) / 180;
+          const move = (realistic ? wallDepthAt(project, room, wall.xM, wall.yM) : SHELL_M) - SENSOR_OFF_WALL_M + 0.002;
+          yaw = turn + Math.PI;
+          at = [at[0] - Math.sin(turn) * move, at[1] + Math.cos(turn) * move, at[2]];
+        }
+      }
+    } else if (location.kind === 'duct') {
+      const spot = ductPointAt(project, point);
+      if (spot?.run) at = [spot.xM, spot.yM, spot.run.zM + ductDepth(spot.run) / 2];
+    }
+    if (!at) continue;
+    pieces.push({ key: `point:${point.id}`, category: 'controls', shape: 'model', at, yaw, model: pointModel(point), color: MARK_COLOR.equipment, pick });
+    labels.push({ key: `point:${point.id}:label`, category: 'controls', text: point.tag, at: [at[0], at[1], at[2] + 0.32], priority: LABEL_PRIORITY.equipment, detailOnly: true, pick });
+  }
+}
+
 function addDucts(pieces: ScenePiece[], labels: SceneLabel[], project: Project, services: Set<DuctService>, hangs: Map<string, Hang>, hung: ReadonlyMap<string, number>): void {
   const flows = ductFlows(project).runs;
   const nodes = new Map((project.ductNodes ?? []).map(node => [node.id, node]));
@@ -809,6 +833,7 @@ export function buildScene(project: Project, { realistic = false }: { realistic?
   for (const room of project.rooms) addRoomLabel(labels, project, room);
   addEquipment(pieces, labels, solids, project, hangs, hung);
   addDucts(pieces, labels, project, services, hangs, hung);
+  addControls(pieces, labels, project, realistic);
   addLoads(pieces, labels, project, SLAB_M, hung);
   addOutdoorScene(pieces, labels, project, realistic);
   const min: Vec3 = [Infinity, Infinity, Infinity];
@@ -841,7 +866,7 @@ export function pieceSelected(piece: Pick<PieceBase, 'pick' | 'roomId' | 'face' 
   }
   const pick = piece.pick;
   if (pick.kind !== selection.kind) return false;
-  if ((pick.kind === 'equipment' || pick.kind === 'duct' || pick.kind === 'load' || pick.kind === 'outdoor' || pick.kind === 'wallRun') && 'id' in selection) return pick.id === selection.id;
+  if ((pick.kind === 'equipment' || pick.kind === 'duct' || pick.kind === 'load' || pick.kind === 'outdoor' || pick.kind === 'point' || pick.kind === 'wallRun') && 'id' in selection) return pick.id === selection.id;
   if (pick.kind === 'opening' && selection.kind === 'opening') return pick.id === selection.id && pick.roomId === selection.roomId;
   if (pick.kind === 'wallOpening' && selection.kind === 'wallOpening') return pick.id === selection.id;
   return false;

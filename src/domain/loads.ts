@@ -3,7 +3,7 @@ import { createId } from './ids';
 import { basisLabel, getLoadProduct, isFixtureLoad, type LoadBasis, type LoadProduct } from './loadCatalog';
 import { roomAtPoint } from './projectOps';
 import type { LoadItem, LoadOverride, LoadSeating, PlacedEquipment, Project, Room, UnitSystem } from './types';
-import { formatNumber, WATTS_PER_BTU_H } from './units';
+import { formatNumber, showNumber, WATTS_PER_BTU_H } from './units';
 import { polygonArea, roomLoop } from './wallDraw';
 
 const SQFT_PER_M2 = 10.7639104167;
@@ -23,7 +23,7 @@ export const LOAD_METHOD_NOTES = [
   'Combustion products: gas idle input treated as methane at HHV 890.3 kJ/mol.',
   'Moisture: latent heat divided by 2450 J/g, plus combustion water when no hood captures it.',
   'Combustion products count as captured only when the appliance sits under a placed hood.',
-  'CO has no catalog default. Enter a manufacturer or manual value.',
+  'CO has no default. Enter a manufacturer or manual value.',
 ];
 
 export interface LoadGains {
@@ -58,7 +58,7 @@ export function loadSpec(product: LoadProduct, units: UnitSystem): string {
   const gain = gainUnit(product.basis, units);
   const parts = [`${formatNumber(product.sensibleW * gain.factor, 1)} ${gain.label} sensible`];
   if (product.latentW > 0) parts.push(`${formatNumber(product.latentW * gain.factor, 1)} ${gain.label} latent`);
-  return `${parts.join(' · ')}${product.basis === 'area' ? '' : ` ${basisLabel(product.basis)}`}`;
+  return `${parts.join(' · ')}${product.basis === 'area' ? '' : ` ${basisLabel(product.basis, units)}`}`;
 }
 
 /** Sensible and latent heat together, for a list: the whole of it is in `loadSpec`. Null for what gives none. */
@@ -66,7 +66,7 @@ export function loadHeat(product: LoadProduct, units: UnitSystem): string | null
   if (product.category === 'fixtures') return null;
   const gain = gainUnit(product.basis, units);
   const total = (product.sensibleW + product.latentW) * gain.factor;
-  return `${formatNumber(total, total < 100 ? 1 : 0)} ${gain.label}`;
+  return `${showNumber(total, total < 100 ? 1 : 0)} ${gain.label}`;
 }
 
 export function roomAreaM2(room: Room): number {
@@ -177,9 +177,7 @@ export function loadPlanSize(item: LoadItem): { lengthM: number; widthM: number;
   return { lengthM: item.lengthM, widthM: item.widthM, heightM: item.heightM };
 }
 
-/** Furniture that stands free in the room, even near a wall. */
-const FREE_STANDING = new Set(['fix-table-4', 'fix-table-2', 'fix-bar', 'fix-chair', 'fix-low-table', 'fix-reception', 'fix-plant', 'fix-desk', 'fix-meeting', 'fix-pass']);
-/** Any other fixture dropped near a wall stands with its back to it; elsewhere it stays where it was dropped. */
+/** A fixture that does not stand free, dropped near a wall, stands with its back to it; elsewhere it stays where it was dropped. */
 const NEAR_WALL_M = 0.6;
 const WALL_HALF_M = 0.06;
 
@@ -206,13 +204,13 @@ export function addLoad(project: Project, loadId: string, point: { xM: number; y
   const product = getLoadProduct(loadId);
   const room = roomAtPoint(project.rooms, point.xM, point.yM);
   if (!product || !room) return project;
-  const stand = product.category === 'fixtures' && !FREE_STANDING.has(loadId) ? againstWall(room, point, product.size?.widthM ?? 0.6) : null;
+  const stand = product.category === 'fixtures' && !product.free ? againstWall(room, point, product.size?.widthM ?? 0.6) : null;
   const item: LoadItem = {
     id: createId('load'),
     loadId,
     roomId: room.id,
-    xM: Number((stand ?? point).xM.toFixed(3)),
-    yM: Number((stand ?? point).yM.toFixed(3)),
+    xM: Number((stand ?? point).xM.toFixed(4)),
+    yM: Number((stand ?? point).yM.toFixed(4)),
     yawDeg: stand?.yawDeg ?? 0,
     lengthM: product.size?.lengthM ?? null,
     widthM: product.size?.widthM ?? null,

@@ -7,6 +7,7 @@ import {
   findConstruction,
   formatResistance,
   formatThickness,
+  isListed,
   layerResistance,
   stackResistance,
   type ConstructionMaterial,
@@ -128,7 +129,7 @@ export function StackEditor({
                 )}
               </header>
               {readOnly ? (
-                <p>{material?.name ?? layer.materialId}</p>
+                <p>{material?.name ?? 'Material no longer in the Library'}</p>
               ) : (
                 <label className="field">
                   <span>Material</span>
@@ -136,9 +137,9 @@ export function StackEditor({
                     value={layer.materialId}
                     onChange={event => update(layers.map((item, layerIndex) => (layerIndex === index ? { ...item, materialId: event.target.value } : item)))}
                   >
-                    {!material && <option value={layer.materialId}>{layer.materialId}</option>}
+                    {!material && <option value={layer.materialId}>Material no longer in the Library</option>}
                     {CONSTRUCTION_CATEGORIES.map(category => {
-                      const items = materials.filter(item => item.category === category);
+                      const items = materials.filter(item => item.category === category && (isListed(item) || item.id === layer.materialId));
                       if (items.length === 0) return null;
                       return (
                         <optgroup key={category} label={constructionCategoryLabel[category]}>
@@ -171,7 +172,8 @@ export function StackEditor({
           type="button"
           className="btn"
           onClick={() => {
-            const material = materials.find(item => item.category === 'insulation') ?? materials[0];
+            const offered = materials.filter(isListed);
+            const material = offered.find(item => item.category === 'insulation') ?? offered[0] ?? materials[0];
             if (!material) return;
             update([...layers, { materialId: material.id, thicknessMm: null, place: 'Added layer' }]);
           }}

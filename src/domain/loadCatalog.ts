@@ -29,6 +29,12 @@ export interface LoadProduct {
   note: string;
   /** Plan size stated by the source. A null side was not stated. */
   size: { lengthM: number | null; widthM: number | null; heightM: number | null; note: string } | null;
+  /** Furniture that stands free in the room: it does not turn its back to a wall it is dropped beside. */
+  free?: boolean;
+  /** On the wall or flat on the floor: people, tables and other furniture share its place. */
+  passable?: boolean;
+  /** A toilet or urinal: its room is exhausted for it. */
+  toilet?: boolean;
 }
 
 export const LOAD_CATEGORY_LABEL: Record<LoadCategory, string> = {
@@ -204,7 +210,7 @@ function plug(
 const SEATS = new Set(['fix-table-4', 'fix-table-2', 'fix-booth', 'fix-bar', 'fix-bench', 'fix-desk']);
 
 /** Toilets, sinks, work tables, shelves: no heat gain. They furnish a space, and people and desks keep clear of them. */
-function fixture(id: string, group: string, name: string): LoadProduct {
+function fixture(id: string, group: string, name: string, how: { free?: boolean; passable?: boolean; toilet?: boolean } = {}): LoadProduct {
   return {
     id,
     category: 'fixtures',
@@ -221,7 +227,13 @@ function fixture(id: string, group: string, name: string): LoadProduct {
     source: 'No heat gain',
     note: SEATS.has(id) ? 'Empty seats. People loads bring their own tables and chairs, so use one or the other.' : 'Placed to plan the space. It adds nothing to the loads.',
     size: null,
+    ...how,
   };
+}
+
+/** People, tables and other furniture share its place: a rug, a picture on the wall. */
+export function isPassable(loadId: string): boolean {
+  return BY_ID.get(loadId)?.passable === true;
 }
 
 export function isFixtureLoad(loadId: string): boolean {
@@ -338,6 +350,23 @@ const PLANNING: Record<string, PlanBox> = {
   'fix-meeting': box(96, 84, 36, 'Planning envelope for a meeting table with chairs along both sides.'),
   'fix-cabinet': box(18, 25, 52, 'Planning envelope for a four-drawer file cabinet.'),
   'fix-lockers': box(36, 15, 72, 'Planning envelope for a bank of three staff lockers.'),
+  'fix-partition': box(60, 2, 70, 'Planning envelope for one panel between toilets.'),
+  'fix-changing': box(35, 4, 46, 'Planning envelope for a wall-mounted changing station, folded up.'),
+  'fix-shower': box(36, 36, 80, 'Planning envelope for a shower with a glass front. An accessible one is larger.'),
+  'fix-bathtub': box(60, 30, 22, 'Planning envelope for a bathtub.'),
+  'fix-bin': box(13, 13, 28, 'Planning envelope for a waste bin.'),
+  'fix-armchair': box(32, 32, 32, 'Planning envelope for an armchair.'),
+  'fix-side-table': box(20, 20, 22, 'Planning envelope for a small round table.'),
+  'fix-planter': box(48, 16, 44, 'Planning envelope for a planter box with plants.'),
+  'fix-rug': box(96, 60, 0.5, 'Planning envelope for a rug.'),
+  'fix-picture': box(36, 2, 70, 'Planning envelope for a framed picture, to its top edge.'),
+  'fix-mirror': box(24, 2, 72, 'Planning envelope for a wall mirror.'),
+  'fix-curtains': box(72, 5, 90, 'Planning envelope for a pair of curtains on a rod.'),
+  'fix-screen': box(72, 14, 70, 'Planning envelope for a folding room divider.'),
+  'fix-coat-stand': box(18, 18, 70, 'Planning envelope for a coat stand.'),
+  'fix-bookcase': box(36, 12, 72, 'Planning envelope for a bookcase.'),
+  'fix-bed': box(60, 82, 44, 'Planning envelope for a queen bed with a headboard.'),
+  'fix-wardrobe': box(48, 24, 80, 'Planning envelope for a two-door wardrobe.'),
   'plug-coffee': box(10, 8, 14, 'Planning envelope for a 12-cup coffee maker.'),
 };
 
@@ -460,31 +489,48 @@ export const LOAD_CATALOG: LoadProduct[] = withPlanning([
   plug('plug-pos', 'plug', 'Equipment', 'Touch screen computer (POS)', 'unit', 58, null, '13', 'Peak 15-min heat gain.'),
   plug('plug-register', 'plug', 'Equipment', 'Cash register', 'unit', 9, null, '13', 'Peak 15-min heat gain.'),
   plug('plug-microwave', 'plug', 'Equipment', 'Microwave oven, 25 to 34 L', 'unit', 822, null, '13', 'Upper end of the listed 713 to 822 W peak heat gain.'),
-  fixture('fix-toilet', 'Restrooms', 'Toilet'),
-  fixture('fix-urinal', 'Restrooms', 'Urinal'),
+  fixture('fix-toilet', 'Restrooms', 'Toilet', { toilet: true }),
+  fixture('fix-urinal', 'Restrooms', 'Urinal', { toilet: true }),
   fixture('fix-lavatory', 'Restrooms', 'Restroom sink and mirror'),
-  fixture('fix-table-4', 'Tables and seating', 'Table with chairs, for 4'),
-  fixture('fix-table-2', 'Tables and seating', 'Table with chairs, for 2'),
+  fixture('fix-partition', 'Restrooms', 'Toilet partition', { free: true }),
+  fixture('fix-changing', 'Restrooms', 'Baby changing station', { passable: true }),
+  fixture('fix-shower', 'Restrooms', 'Shower'),
+  fixture('fix-bathtub', 'Restrooms', 'Bathtub'),
+  fixture('fix-bin', 'Restrooms', 'Waste bin', { free: true }),
+  fixture('fix-table-4', 'Tables and seating', 'Table with chairs, for 4', { free: true }),
+  fixture('fix-table-2', 'Tables and seating', 'Table with chairs, for 2', { free: true }),
   fixture('fix-booth', 'Tables and seating', 'Booth'),
-  fixture('fix-bar', 'Tables and seating', 'Bar counter and stools'),
+  fixture('fix-bar', 'Tables and seating', 'Bar counter and stools', { free: true }),
   fixture('fix-back-bar', 'Tables and seating', 'Back bar'),
-  fixture('fix-chair', 'Tables and seating', 'Chair'),
+  fixture('fix-chair', 'Tables and seating', 'Chair', { free: true }),
   fixture('fix-bench', 'Tables and seating', 'Waiting bench'),
   fixture('fix-sofa', 'Tables and seating', 'Sofa'),
-  fixture('fix-low-table', 'Tables and seating', 'Low table'),
-  fixture('fix-reception', 'Tables and seating', 'Reception counter'),
-  fixture('fix-plant', 'Tables and seating', 'Potted plant'),
+  fixture('fix-low-table', 'Tables and seating', 'Low table', { free: true }),
+  fixture('fix-reception', 'Tables and seating', 'Reception counter', { free: true }),
+  fixture('fix-armchair', 'Tables and seating', 'Armchair', { free: true }),
+  fixture('fix-side-table', 'Tables and seating', 'Side table', { free: true }),
+  fixture('fix-plant', 'Decor', 'Potted plant', { free: true }),
+  fixture('fix-planter', 'Decor', 'Planter box', { free: true }),
+  fixture('fix-rug', 'Decor', 'Rug', { free: true, passable: true }),
+  fixture('fix-picture', 'Decor', 'Framed picture', { passable: true }),
+  fixture('fix-mirror', 'Decor', 'Full-length mirror', { passable: true }),
+  fixture('fix-curtains', 'Decor', 'Curtains', { passable: true }),
+  fixture('fix-screen', 'Decor', 'Room divider', { free: true }),
+  fixture('fix-coat-stand', 'Decor', 'Coat stand', { free: true }),
   fixture('fix-hand-sink', 'Sinks', 'Hand sink'),
   fixture('fix-sink-2', 'Sinks', 'Prep sink, 2 compartments'),
   fixture('fix-mop-sink', 'Sinks', 'Mop sink'),
   fixture('fix-table', 'Kitchen', 'Work table'),
-  fixture('fix-pass', 'Kitchen', 'Chef’s counter with pass shelf'),
+  fixture('fix-pass', 'Kitchen', 'Chef’s counter with pass shelf', { free: true }),
   fixture('fix-dish-table', 'Kitchen', 'Dish table'),
   fixture('fix-shelf', 'Storage and office', 'Wire shelving'),
-  fixture('fix-desk', 'Storage and office', 'Desk and chair'),
-  fixture('fix-meeting', 'Storage and office', 'Meeting table'),
+  fixture('fix-desk', 'Storage and office', 'Desk and chair', { free: true }),
+  fixture('fix-meeting', 'Storage and office', 'Meeting table', { free: true }),
   fixture('fix-cabinet', 'Storage and office', 'File cabinet'),
   fixture('fix-lockers', 'Storage and office', 'Staff lockers'),
+  fixture('fix-bookcase', 'Storage and office', 'Bookcase'),
+  fixture('fix-bed', 'Bedroom', 'Bed'),
+  fixture('fix-wardrobe', 'Bedroom', 'Wardrobe'),
   plug('plug-coffee', 'plug', 'Equipment', 'Coffee maker, up to 12 cups', 'unit', 780, null, '13', 'Peak 15-min heat gain.'),
 ]);
 
@@ -505,8 +551,8 @@ export function loadGroups(category: LoadCategory): { group: string; items: Load
   return groups;
 }
 
-export function basisLabel(basis: LoadBasis): string {
+export function basisLabel(basis: LoadBasis, units: 'IP' | 'SI'): string {
   if (basis === 'person') return 'per person';
-  if (basis === 'area') return 'per m²';
+  if (basis === 'area') return units === 'IP' ? 'per ft²' : 'per m²';
   return 'each';
 }

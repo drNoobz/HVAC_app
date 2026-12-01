@@ -4,7 +4,7 @@
  * users can rename freely. The tag names the item in the Systems tree, on the plan and in 3D; the product model is in
  * the inspector.
  */
-import { getProduct, type CatalogProduct } from './catalog';
+import { getProduct, prototypeOf, type CatalogProduct } from './catalog';
 import { isTransferGrille } from './airColors';
 import type { DuctService, PlacedEquipment, Project } from './types';
 
@@ -17,7 +17,7 @@ interface TagKind {
 /** The tag prefix and plain name for a product. */
 export function tagKind(product: CatalogProduct | undefined): TagKind {
   if (!product) return { prefix: 'EQ', kind: 'Equipment' };
-  const { id, name, category } = product;
+  const { id, name, category } = prototypeOf(product);
   if (category === 'kitchen-hood') return { prefix: 'H', kind: 'Kitchen hood' };
   if (category === 'air-handling') return { prefix: 'AHU', kind: 'Air handler' };
   if (category === 'plant') {
@@ -38,7 +38,7 @@ export function tagKind(product: CatalogProduct | undefined): TagKind {
   if (category === 'heating-cooling' || category === 'system-equipment') {
     if (/condens/i.test(name)) return { prefix: 'CU', kind: 'Condensing unit' };
     if (/mini-split|ductless/i.test(name)) return { prefix: 'HP', kind: 'Mini-split heat pump' };
-    if (/rooftop|WeatherMaker|RTU/i.test(name) || product.mount === 'roof') return { prefix: 'RTU', kind: 'Rooftop unit' };
+    if (/rooftop|WeatherMaker|RTU/i.test(name) || prototypeOf(product).mount === 'roof') return { prefix: 'RTU', kind: 'Rooftop unit' };
     return { prefix: 'AC', kind: 'Unit' };
   }
   if (category === 'exhaust-fan') return { prefix: 'EF', kind: 'Exhaust fan' };

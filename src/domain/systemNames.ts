@@ -4,6 +4,7 @@
  * follows its equipment: the name changes as it grows into other spaces. Typing a name in the inspector turns that
  * off for good; clearing the name turns it back on. Systems from a project template keep their written names.
  */
+import { kindId } from './catalog';
 import { roomAtPoint } from './projectOps';
 import { SYSTEM_KINDS, type HvacSystem, type Project } from './types';
 
@@ -16,7 +17,7 @@ export function autoSystemName(project: Project, system: HvacSystem): string {
   const members = project.equipment.filter(item => item.systemId === system.id);
   // Spaces the terminals are in say best what a system serves; a fan or unit alone (a hood, a rooftop unit not yet
   // ducted) names the space it sits in or over.
-  const terminals = members.filter(item => item.catalogId.startsWith('diff') || item.catalogId.startsWith('grille'));
+  const terminals = members.filter(item => kindId(item.catalogId).startsWith('diff') || kindId(item.catalogId).startsWith('grille'));
   const placed = terminals.length > 0 ? terminals : members;
   const ids = new Set<string>();
   for (const item of placed) {

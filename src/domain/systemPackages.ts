@@ -1,4 +1,4 @@
-import { getProduct } from './catalog';
+import { getProduct, isBuiltinProduct, type CatalogProduct } from './catalog';
 import { placedPorts, unitSections } from './airUnits';
 import { getDuctProduct } from './ductCatalog';
 import { ductViewOf, portWorld } from './ducts';
@@ -102,6 +102,8 @@ export interface SystemPackage {
   /** User templates saved from a project. */
   user?: boolean;
   savedAt?: string;
+  /** Copies of the imported products in it, so it can be placed without their database. */
+  products?: CatalogProduct[];
 }
 
 const INCH = 0.0254;
@@ -654,7 +656,7 @@ export function packageFromSystem(project: Project, systemId: string, name: stri
       if (!item) continue;
       const index = unitSections(item).findIndex(section => section.id === location.sectionId);
       if (index >= 0) points.push({ tag: point.tag, sensor: point.sensor, member: keyOf.get(item.id)!, section: index });
-    } else if (location.equipmentId && keyOf.has(location.equipmentId)) {
+    } else if (location.kind === 'room' && location.equipmentId && keyOf.has(location.equipmentId)) {
       points.push({ tag: point.tag, sensor: point.sensor, member: keyOf.get(location.equipmentId)!, room: true });
     }
   }
@@ -666,6 +668,7 @@ export function packageFromSystem(project: Project, systemId: string, name: stri
     user: true,
     savedAt: new Date().toISOString(),
     systems: [{ key: 'main', name: system.name, kind: system.kind, notes: system.notes }],
+    products: [...new Set(members.map(item => item.catalogId))].filter(id => !isBuiltinProduct(id)).flatMap(id => getProduct(id) ?? []),
     members: members.map(item => ({
       key: keyOf.get(item.id)!,
       catalogId: item.catalogId,

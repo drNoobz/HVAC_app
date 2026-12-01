@@ -3,7 +3,7 @@
  * a thin line round it on the floor in its category colour. People, furniture and lights stand where `loadLayout.ts`
  * puts them, the same as on the plan.
  */
-import { getLoadProduct, LOAD_CATEGORY_COLOR } from './loadCatalog';
+import { getLoadProduct, isPassable, LOAD_CATEGORY_COLOR } from './loadCatalog';
 import { facing, layoutLoads, reach } from './loadLayout';
 import { loadLabel, loadPlanSize } from './loads';
 import { applianceModel, fixtureModel, furnitureModel, outlineModel, personModel, standHeight, standModel, topHeight } from './loadModels';
@@ -59,7 +59,7 @@ export function addLoads(pieces: ScenePiece[], labels: SceneLabel[], project: Pr
       if (lift > 0) {
         // On whatever it was dropped on, else on a plain table.
         const under = loads.find(other => {
-          const size = other.id === item.id ? null : loadPlanSize(other);
+          const size = other.id === item.id || isPassable(other.loadId) ? null : loadPlanSize(other);
           const otherProduct = size ? getLoadProduct(other.loadId) : undefined;
           if (!size || !otherProduct || standHeight(otherProduct, size.heightM ?? 0.9) > 0) return false;
           const half = reach(size.lengthM, size.widthM, other.yawDeg);

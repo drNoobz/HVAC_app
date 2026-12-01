@@ -8,7 +8,8 @@
  * Where the plan shows something (the intake at the −x end, condenser fans on the −y side), the model agrees with it.
  */
 import { unitSections } from './airUnits';
-import { equipmentSizeM, getProduct } from './catalog';
+import { equipmentSizeM, getProduct, isBuiltinProduct, kindId, type CatalogProduct } from './catalog';
+import { choiceOf, modelFileOf, modelMeshes, modelParts } from './itemFiles';
 import type { PlacedEquipment, UnitSectionKind } from './types';
 import { unitLayout } from './unitNetwork';
 
@@ -91,6 +92,8 @@ export type UnitPart = { m: UnitMaterial; rot?: V3 } & (
   | { k: 'leaves'; cards: LeafCard[]; tint: V3 }
   /** An outline in the x–z plane pushed along y, or in the y–z plane pushed along x. */
   | { k: 'prism'; plane: 'xz' | 'yz'; outline: [number, number][]; from: number; to: number; edge?: boolean }
+  /** Triangles of a user's own model (`itemFiles.ts`); `tint` is the file's colour. */
+  | { k: 'mesh'; position: Float32Array; normal: Float32Array; tint?: string }
 );
 
 export interface UnitModel {
@@ -705,14 +708,18 @@ function build(id: string, category: string, size: Size, options: Options): Unit
 
 const cache = new Map<string, UnitModel | null>();
 
-/**
- * The 3D model for a placed item, or null when it is drawn as a plain block: ceiling diffusers and grilles (they keep
- * their air colour), products without a stated size, and kinds without a model.
- */
-export function unitModel(item: Pick<PlacedEquipment, 'catalogId' | 'sections'>): UnitModel | null {
-  const product = getProduct(item.catalogId);
-  const { lengthM: L, widthM: W, heightM: H, stated } = equipmentSizeM(product);
-  if (!product || !stated) return null;
+/** A ceiling diffuser or grille as one model: a face plate, the plenum box above it and a darker core. */
+export function terminalParts(L: number, W: number, H: number): UnitPart[] {
+  const plate = Math.min(0.04, H * 0.3);
+  return [
+    slab('air', [-L / 2, -W / 2, 0], [L / 2, W / 2, plate], { edge: true }),
+    slab('air', [-L * 0.38, -W * 0.38, plate], [L * 0.38, W * 0.38, H], { edge: true }),
+    slab('base', [-L * 0.28, -W * 0.28, -0.006], [L * 0.28, W * 0.28, 0]),
+  ];
+}
+
+/** A product's built-in model at a size, with a placed unit's own sections when it is that unit. */
+function builtinModel(item: Pick<PlacedEquipment, 'catalogId' | 'sections'>, product: CatalogProduct, L: number, W: number, H: number): UnitModel | null {
   const sections = product.unit ? unitSections(item) : [];
   const selfVented = (kinds: UnitSectionKind[]) => sections.some(section => kinds.includes(section.kind) && section.ducted === false);
   const options: Options = {
@@ -723,8 +730,31 @@ export function unitModel(item: Pick<PlacedEquipment, 'catalogId' | 'sections'>)
   };
   const key = [product.id, L, W, H, options.fans, options.oaHood, options.eaHood, options.sections.map(section => `${section.kind}@${section.x.toFixed(2)}`).join(',')].join('|');
   if (!cache.has(key)) {
-    const parts = build(product.id, product.category, { L, W, H }, options);
+    const parts = build(kindId(product.id), product.category, { L, W, H }, options);
     cache.set(key, parts ? { key, parts } : null);
   }
   return cache.get(key)!;
+}
+
+/**
+ * The 3D model for a placed item, or null when it is drawn as a plain block: ceiling diffusers and grilles (they keep
+ * their air colour), products without a stated size, and kinds without a model. The model the user picked for the item
+ * (`itemFiles.ts`) comes first, unless it is asked for `plain`.
+ */
+export function unitModel(item: Pick<PlacedEquipment, 'catalogId' | 'sections'>, plain = false): UnitModel | null {
+  const product = getProduct(item.catalogId);
+  if (!product) return null;
+  const { lengthM: L, widthM: W, heightM: H, stated } = equipmentSizeM(product);
+  if (plain) return stated ? builtinModel(item, product, L, W, H) : null;
+  const own = modelFileOf(product.id);
+  const shape = own ? modelMeshes(own.file.id) : null;
+  if (own && shape) {
+    const key = ['file', own.file.id, own.turn.up, own.turn.turn, own.turn.stretch, L, W, H].join('|');
+    if (!cache.has(key)) cache.set(key, { key, parts: modelParts(shape, own.turn, [L, W, H]) });
+    return cache.get(key)!;
+  }
+  const picked = choiceOf(product.id)?.model;
+  const other = picked?.from === 'item' && isBuiltinProduct(picked.id) ? getProduct(picked.id) : undefined;
+  if (other && other.id !== product.id) return builtinModel({ catalogId: other.id }, other, L, W, H) ?? { key: `as|${other.id}|${L}|${W}|${H}`, parts: terminalParts(L, W, H) };
+  return stated ? builtinModel(item, product, L, W, H) : null;
 }

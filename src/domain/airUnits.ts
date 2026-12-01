@@ -202,3 +202,14 @@ export const OFF_AIRSTREAM_KINDS: UnitSectionKind[] = ['condenser'];
 export function isBranch(section: Pick<UnitSection, 'kind'>): boolean {
   return BRANCH_KINDS.includes(section.kind);
 }
+
+/** What it can cool or heat, one of it, W. */
+export function capacityOf(item: PlacedEquipment, mode: 'cooling' | 'heating'): number | null {
+  const product = getProduct(item.catalogId);
+  if (!product) return null;
+  const stated = product[mode]?.valueW ?? null;
+  if (!product.unit) return stated;
+  // The unit's own coils, as set in the inspector, before the catalogue's figure.
+  const coils = unitSections(item).filter(section => section.kind === `${mode}-coil` && section.capacityW != null);
+  return coils.length > 0 ? coils.reduce((sum, section) => sum + (section.capacityW ?? 0), 0) : stated;
+}

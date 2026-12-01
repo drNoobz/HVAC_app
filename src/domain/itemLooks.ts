@@ -5,7 +5,10 @@
  */
 import { terminalAirColor } from './airColors';
 import { equipmentSizeM, getProduct } from './catalog';
+import type { ControlProduct } from './controlCatalog';
+import { controlModel } from './controlModels';
 import { SERVICE_COLOR, type DuctProduct } from './ductCatalog';
+import { modelMeshes, modelParts, type ModelFile } from './itemFiles';
 import { getLoadProduct, LOAD_CATEGORY_COLOR, type LoadProduct } from './loadCatalog';
 import { layoutLoads, type LoadPlaced } from './loadLayout';
 import { addLoads } from './loadScene';
@@ -40,15 +43,15 @@ const alone = (model: UnitModel, color: string, extra: Partial<LookPart> = {}, b
 
 const block = (key: string, L: number, W: number, H: number): UnitModel => ({ key, parts: [slab('air', [-L / 2, -W / 2, 0], [L / 2, W / 2, H], { edge: true })] });
 
-/** A unit, terminal or fitting as it stands in the 3D view. `sections` are a placed unit's own. */
-export function equipmentLook(item: Pick<PlacedEquipment, 'catalogId' | 'sections'>): ItemLook | null {
+/** A unit, terminal or fitting as it stands in the 3D view. `sections` are a placed unit's own; `plain` leaves out a model the user picked. */
+export function equipmentLook(item: Pick<PlacedEquipment, 'catalogId' | 'sections'>, plain = false): ItemLook | null {
   const product = getProduct(item.catalogId);
   if (!product) return null;
   const { lengthM: L, widthM: W, heightM: H, stated } = equipmentSizeM(product);
   const color = terminalAirColor(product.id) ?? (stated ? MARK_COLOR.equipment : MARK_COLOR.unsized);
   const ceiling = product.mount === 'ceiling';
-  const model = unitModel(item);
-  if (model) return alone(model, color, {}, product.category === 'bathroom-exhaust');
+  const model = unitModel(item, plain);
+  if (model) return alone(model, color, {}, product.category === 'bathroom-exhaust' || (product.category === 'air-terminal' && ceiling));
   if (product.category === 'air-terminal' && ceiling) {
     // As in `scene3d.ts`: a face plate, a plenum box above it, and a darker core on its face.
     const plate = Math.min(0.04, H * 0.3);
@@ -62,13 +65,24 @@ export function equipmentLook(item: Pick<PlacedEquipment, 'catalogId' | 'section
   return alone(block(`block|${product.id}`, L, W, H), color);
 }
 
+/** A sensor or valve on its own. */
+export function controlLook(product: Pick<ControlProduct, 'place' | 'sensor' | 'valve' | 'display'>): ItemLook {
+  return alone(controlModel(product), MARK_COLOR.equipment);
+}
+
+/** A user's own model on its own, at its own size, or null while it is read. */
+export function modelFileLook(file: ModelFile): ItemLook | null {
+  const shape = modelMeshes(file.id);
+  return shape ? alone({ key: `file|${file.id}`, parts: modelParts(shape, { up: 'z', turn: 0, stretch: false }, file.size) }, MARK_COLOR.equipment) : null;
+}
+
 /** A small empty space to lay one load out in. */
 const ROOM = { xM: -4, yM: -4, lengthM: 8, widthM: 8 };
 const MOST_SHOWN = 4;
 
 /** One load in an empty space: its appliance, or a few of its people, or one of its lights. */
 function setting(item: Partial<LoadItem> & { loadId: string }, product: LoadProduct): { project: Project; item: LoadItem } {
-  const room = buildDrawnRoom(ROOM, 0);
+  const room = buildDrawnRoom(ROOM, 0, 'IP');
   const light = product.category === 'lighting';
   const usual = item.loadId === 'people-restaurant' ? 2 : 1;
   const load: LoadItem = {

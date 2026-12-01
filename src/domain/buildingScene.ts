@@ -5,8 +5,9 @@
  *
  * This is only a look. Nothing here feeds areas, loads or checks, and the plan colours stay on the wall tops.
  */
-import { assemblyFamily, BUILTIN_ASSEMBLIES, BUILTIN_MATERIALS, findConstruction, layerResistance, resolveStack } from './constructionLibrary';
-import { doorArc, doorHinge, doorSwingSide, doorwayKey, openingEnds } from './doorSwing';
+import { allAssemblies, allMaterials, assemblyFamily, getMaterial, layerResistance, resolveStack } from './constructionLibrary';
+import { doorArc, doorHinge, doorSwingSide, openingEnds } from './doorSwing';
+import { openingLine, uniqueOpenings } from './openingWalls';
 import type { ScenePiece, Vec3 } from './scene3d';
 import type { Opening, Project, Room, Selection, StackLayer, SurfaceAssignment, WallFace } from './types';
 import { slab, type UnitMaterial, type UnitModel, type UnitPart } from './unitModels';
@@ -74,9 +75,31 @@ const DRAWN_WALL_HEIGHT_M = 3.05;
 /** An opening cuts a wall whose line is this near its own. */
 const CUT_REACH_M = 0.12;
 
-const stackOf = (assignment: SurfaceAssignment | undefined): StackLayer[] => (assignment ? resolveStack(assignment, BUILTIN_ASSEMBLIES, BUILTIN_MATERIALS) : []);
+const stackOf = (assignment: SurfaceAssignment | undefined): StackLayer[] => (assignment ? resolveStack(assignment, allAssemblies(), allMaterials()) : []);
 
-const nameOf = (layer: StackLayer): string => `${layer.materialId} ${findConstruction(BUILTIN_MATERIALS, layer.materialId)?.name ?? ''}`.toLowerCase();
+/** Words in a user's material that say what it looks like, and the word the finishes below go by. */
+const SAYS: [RegExp, string][] = [
+  [/\bblock/, 'cmu'],
+  [/walk[- ]?in|cooler|freezer/, 'walkin'],
+  [/drywall|plaster|\bgyp\b/, 'gypsum'],
+  [/\brender\b|\beifs\b/, 'stucco'],
+  [/(metal|steel|alumin\w+) (panel|siding|cladding|sheet|deck)|standing seam/, 'metal-building'],
+  [/\bvct\b|lino|rubber/, 'vinyl'],
+  [/wood floor|\boak\b|parquet|laminate/, 'hardwood'],
+  [/ceramic|porcelain|quarry|terrazzo/, 'tile'],
+  [/mineral fib|lay-?in|t-?bar/, 'acoustic'],
+  [/shingle/, 'attic'],
+  [/\bosb\b|timber|wood siding/, 'plywood'],
+  [/insulat|foam/, 'polyiso'],
+];
+
+/** What a layer is, in words. A built-in material's id says it best; a user's own says it in its name. */
+function nameOf(layer: StackLayer): string {
+  const material = getMaterial(layer.materialId);
+  if (!material?.database) return `${layer.materialId} ${material?.name ?? ''}`.toLowerCase();
+  const name = `${material.category}-${material.name}`.toLowerCase();
+  return [name, ...SAYS.filter(([pattern]) => pattern.test(name)).map(([, word]) => word)].join(' ');
+}
 
 function wallFinish(layer: StackLayer, side: 'out' | 'in'): SurfaceFinish {
   const name = nameOf(layer);
@@ -107,12 +130,12 @@ function wallLook(assignment: SurfaceAssignment | undefined): WallLook | null {
   const layers = stackOf(assignment);
   if (layers.length === 0) return null;
   const family = assemblyFamily(assignment?.constructionId);
-  const sum = layers.reduce((total, layer) => total + (layerResistance(layer, BUILTIN_MATERIALS).thicknessMm ?? 0), 0) / 1000;
+  const sum = layers.reduce((total, layer) => total + (layerResistance(layer, allMaterials()).thicknessMm ?? 0), 0) / 1000;
   return {
     thickness: Math.min(0.4, Math.max(sum, LEAST_THICKNESS_M[family ?? ''] ?? 0.12)),
     out: wallFinish(layers[0], 'out'),
     inside: wallFinish(layers[layers.length - 1], 'in'),
-    glazed: family === 'glazed' || layers.every(layer => layer.materialId.startsWith('window-')),
+    glazed: family === 'glazed' || layers.every(layer => layer.materialId.startsWith('window-') || getMaterial(layer.materialId)?.category === 'window'),
   };
 }
 
@@ -327,17 +350,7 @@ type Place = { room: Room; opening: Opening };
 
 /** Each door, window and opening once, though both rooms may hold a copy of it. */
 function openingPlaces(project: Project): Place[] {
-  const seen = new Set<string>();
-  return project.rooms.flatMap(room =>
-    (room.outline && room.outline.length >= 3) || !outlineOf(room)
-      ? []
-      : room.openings.flatMap(opening => {
-          const key = `${opening.kind}|${doorwayKey(room, opening)}|${Math.round((room.zM + opening.sillM) / 0.05)}`;
-          if (seen.has(key)) return [];
-          seen.add(key);
-          return [{ room, opening }];
-        }),
-  );
+  return uniqueOpenings(project.rooms.filter(room => outlineOf(room)));
 }
 
 function holesOf(project: Project, places: readonly Place[]): Hole[] {
@@ -778,7 +791,7 @@ function casedOpening(width: number, height: number, depth: number, sill: boolea
 }
 
 function leafMaterial(opening: { constructionId?: string | null; layers?: StackLayer[] }): UnitMaterial {
-  const layers = resolveStack(opening, BUILTIN_ASSEMBLIES, BUILTIN_MATERIALS);
+  const layers = resolveStack(opening, allAssemblies(), allMaterials());
   if (layers.length === 0) return 'air';
   return nameOf(layers[0]).includes('wood') ? 'wood' : 'doorPaint';
 }
@@ -787,7 +800,7 @@ function addOpenings(pieces: ScenePiece[], project: Project, places: readonly Pl
   const edgesOf = new Map<string, Edge[]>();
   for (const { room, opening } of places) {
     if (!edgesOf.has(room.id)) edgesOf.set(room.id, roomEdges(project, room));
-    const edge = edgesOf.get(room.id)!.find(item => item.wallFace === opening.face);
+    const edge = edgesOf.get(room.id)!.find(item => (opening.edge != null ? item.edge === opening.edge : item.wallFace === opening.face));
     if (!edge) continue;
     const ends = openingEnds(room, opening);
     const mid = { x: (ends.x0 + ends.x1) / 2, y: (ends.y0 + ends.y1) / 2 };
@@ -803,10 +816,10 @@ function addOpenings(pieces: ScenePiece[], project: Project, places: readonly Pl
     const color = opening.kind === 'window' ? MARK_COLOR.window : opening.kind === 'door' ? MARK_COLOR.door : MARK_COLOR.opening;
     const base = { key: `${room.id}:open:${opening.id}`, category: 'openings' as const, shape: 'model' as const, at, color, roomId: room.id, pick: { kind: 'opening' as const, roomId: room.id, id: opening.id } };
     if (opening.kind === 'door') {
-      const arc = doorArc(opening.face, doorHinge(opening), doorSwingSide(opening));
-      // The hinge is at the start or end of the opening, along +x or +y of the plan.
-      const alongX = edge.wallFace === 'py' || edge.wallFace === 'ny';
-      const towardHinge = (doorHinge(opening) === 'end' ? 1 : -1) * (alongX ? arc.ny : -arc.nx);
+      const wall = openingLine(room, opening);
+      const arc = doorArc(wall, doorHinge(opening), doorSwingSide(opening));
+      // The hinge is at the start or end of the opening, along its wall.
+      const towardHinge = (doorHinge(opening) === 'end' ? 1 : -1) * (wall.dx * arc.ny - wall.dy * arc.nx);
       const material = leafMaterial(opening);
       const door: DoorLook = { width, height, depth, hinge: towardHinge >= 0 ? 1 : -1, leaf: material, frame: material === 'air' ? 'air' : material === 'wood' ? 'wood' : 'doorFrame' };
       pieces.push({ ...base, yaw: Math.atan2(arc.ny, arc.nx) - Math.PI / 2, model: doorModel(door), door });
@@ -869,6 +882,18 @@ export function addBuilding(pieces: ScenePiece[], project: Project, hung: Readon
   for (const room of project.rooms) addRoomShell(pieces, project, room, holes, hung.get(room.id));
   addOpenings(pieces, project, places);
   addDrawnWalls(pieces, project, holes);
+}
+
+/** How far a room's wall reaches in from its line, at the point of it nearest here. */
+export function wallDepthAt(project: Project, room: Room, x: number, y: number): number {
+  let best = { distance: Infinity, depth: 0.15 };
+  for (const edge of roomEdges(project, room)) {
+    const u = Math.min(edge.length, Math.max(0, (x - edge.a.x) * edge.dx + (y - edge.a.y) * edge.dy));
+    const distance = Math.hypot(edge.a.x + edge.dx * u - x, edge.a.y + edge.dy * u - y);
+    const stretch = edge.stretches.find(item => u >= item.start - 0.001 && u <= item.end + 0.001);
+    if (distance < best.distance && stretch) best = { distance, depth: stretch.thickness };
+  }
+  return best.depth;
 }
 
 /** A solid stretch of wall, for walking in 3D: a box along a line, from offset `v0` to `v1` on the line's left. */

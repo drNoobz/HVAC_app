@@ -1,3 +1,4 @@
+import { isSourceOn } from './itemSources';
 import type { DuctService, UnitSection } from './types';
 
 export type EquipmentCategory =
@@ -11,6 +12,7 @@ export type EquipmentCategory =
   | 'air-handling'
   | 'air-terminal'
   | 'plant'
+  | 'other'
   | 'air-path';
 
 /** Top-level catalog family. Add families here when the library grows. */
@@ -89,22 +91,30 @@ export interface CatalogProduct {
   terminal?: TerminalRole;
   /** Older schematic nodes kept so saved projects open. Hidden from the library. */
   legacy?: boolean;
+  /** The built-in product an imported one works and looks like (src/domain/equipmentTypes.ts). */
+  like?: string;
+  /** Equipment type of an imported product. */
+  typeId?: string;
+  /** Names of the picture and model files its database gives it, to match them when they are dropped. */
+  files?: { picture?: string; model?: string };
+  /** Imported products: the user's own notes. */
+  notes?: string;
+  /** Imported products: the database they came from, and its name then. */
+  database?: { id: string; name: string };
 }
-
-export const CATALOG_SOURCE =
-  'North American manufacturer public catalogs and listing sheets, gathered for planning. Confirm model, options, and ratings on a current submittal before design.';
 
 export const CATEGORY_LABEL: Record<EquipmentCategory, string> = {
   'kitchen-hood': 'Kitchen hood',
   'exhaust-fan': 'Exhaust fan',
   'makeup-air': 'Make-up air',
   'bathroom-exhaust': 'Bathroom exhaust',
-  'system-equipment': 'System equipment',
+  'system-equipment': 'Rooftop unit',
   'heating-cooling': 'Heating and cooling',
   'energy-recovery': 'Energy recovery',
   'air-handling': 'Air-handling unit',
   'air-terminal': 'Air terminal',
   plant: 'Plant (boilers, chillers, racks)',
+  other: 'Other equipment',
   'air-path': 'Air path (legacy)',
 };
 
@@ -118,19 +128,23 @@ export const FAMILY_ORDER: EquipmentFamily[] = ['space', 'system'];
 /** Categories under each family. Subdivide by appending here later. */
 export const FAMILY_CATEGORIES: Record<EquipmentFamily, EquipmentCategory[]> = {
   space: ['kitchen-hood', 'exhaust-fan', 'makeup-air', 'bathroom-exhaust', 'air-terminal'],
-  system: ['air-handling', 'system-equipment', 'heating-cooling', 'energy-recovery', 'plant'],
+  system: ['air-handling', 'system-equipment', 'heating-cooling', 'energy-recovery', 'plant', 'other'],
 };
+
+/**
+ * Where lists show a product. Packaged equipment shares one category, which drop rules and the 3D view read; in lists an
+ * ERV belongs with energy recovery and a condensing unit with heating and cooling.
+ */
+export function shelfOf(product: CatalogProduct): EquipmentCategory {
+  if (product.category !== 'system-equipment') return product.category;
+  const { name } = prototypeOf(product);
+  if (/recovery/i.test(name)) return 'energy-recovery';
+  return /condens/i.test(name) ? 'heating-cooling' : 'system-equipment';
+}
 
 /** Kept so older call sites compile. Air-path equipment is drawn on the plan. */
 export function isSchematicOnly(_product: CatalogProduct | undefined | null): boolean {
   return false;
-}
-
-export function familyForCategory(category: EquipmentCategory): EquipmentFamily {
-  for (const family of FAMILY_ORDER) {
-    if (FAMILY_CATEGORIES[family].includes(category)) return family;
-  }
-  return 'space';
 }
 
 function flow(statedCfm: number, stated?: string): FlowSpec {
@@ -191,7 +205,7 @@ export const CATALOG: CatalogProduct[] = [
     supplier: 'CaptiveAire Systems (USA)',
     mount: 'ceiling',
     dimensions: feet(8, 4, 2, '8 ft long × 4 ft deep × 2 ft high planning envelope'),
-    airflow: flow(1600, '1600 CFM (8 ft × 200 CFM/ft at 600 °F listing)'),
+    airflow: flow(1600, '1,600 CFM (8 ft × 200 CFM/ft at 600 °F listing)'),
     cooling: null,
     heating: null,
     electrical: 'Lighting and controls per CaptiveAire package options. Confirm on submittal.',
@@ -215,7 +229,7 @@ export const CATALOG: CatalogProduct[] = [
     supplier: 'CaptiveAire Systems (USA)',
     mount: 'ceiling',
     dimensions: feet(10, 4, 2, '10 ft long × 4 ft deep × 2 ft high planning envelope'),
-    airflow: flow(2000, '2000 CFM (10 ft × 200 CFM/ft at 600 °F listing)'),
+    airflow: flow(2000, '2,000 CFM (10 ft × 200 CFM/ft at 600 °F listing)'),
     cooling: null,
     heating: null,
     electrical: 'Lighting and controls per CaptiveAire package options. Confirm on submittal.',
@@ -259,7 +273,7 @@ export const CATALOG: CatalogProduct[] = [
     supplier: 'CaptiveAire Systems (USA)',
     mount: 'ceiling',
     dimensions: feet(10, 5, 2, '10 ft long × 5 ft deep × 2 ft high planning envelope'),
-    airflow: flow(3000, '3000 CFM (10 ft × 300 CFM/ft at 600 °F single-island listing)'),
+    airflow: flow(3000, '3,000 CFM (10 ft × 300 CFM/ft at 600 °F single-island listing)'),
     cooling: null,
     heating: null,
     electrical: 'Lighting and controls per CaptiveAire package options. Confirm on submittal.',
@@ -283,7 +297,7 @@ export const CATALOG: CatalogProduct[] = [
     supplier: 'Greenheck Fan Corporation (USA)',
     mount: 'roof',
     dimensions: feet(3.5, 3.5, 3, 'Planning curb envelope ~3.5 ft × 3.5 ft × 3 ft; size from fan selection'),
-    airflow: flow(3000, '3000 CFM planning point (CUBE range 180–30,000 CFM)'),
+    airflow: flow(3000, '3,000 CFM planning point (CUBE range 180–30,000 CFM)'),
     cooling: null,
     heating: null,
     electrical: 'Motor HP and voltage from Greenheck selection software. Confirm on submittal.',
@@ -330,7 +344,7 @@ export const CATALOG: CatalogProduct[] = [
     supplier: 'CaptiveAire Systems (USA)',
     mount: 'roof',
     dimensions: feet(8, 4, 4, 'Planning envelope 8 ft × 4 ft × 4 ft; confirm housing size from CaptiveAire'),
-    airflow: flow(4000, '4000 CFM planning point (AD family about 1,000–19,000 CFM)'),
+    airflow: flow(4000, '4,000 CFM planning point (AD family about 1,000–19,000 CFM)'),
     cooling: null,
     heating: kBtu(400, 'Direct gas-fired heat; capacity follows selected burner / CFM (family to ~2,500 MBH)'),
     electrical: 'Controls and disconnect per CaptiveAire package. Confirm on submittal.',
@@ -378,7 +392,7 @@ export const CATALOG: CatalogProduct[] = [
     supplier: 'Carrier Corporation (USA)',
     mount: 'roof',
     dimensions: feet(7.4, 4.9, 4.2, 'Planning envelope ~89 in × 59 in × 50 in class for 10–12.5 ton WeatherMaker'),
-    airflow: flow(3750, '3750 CFM AHRI rating CFM (48FC*M14)'),
+    airflow: flow(3750, '3,750 CFM AHRI rating CFM (48FC*M14)'),
     cooling: tons(12.5, '12.5 ton nominal (48FC*M14)'),
     heating: kBtu(200, 'Gas heat level selected in Carrier software; 200 kBtu/h is a planning pick'),
     electrical: 'Voltage / MCA / MOCP from Carrier product data for the selected voltage.',
@@ -402,7 +416,7 @@ export const CATALOG: CatalogProduct[] = [
     supplier: 'Carrier Corporation (USA)',
     mount: 'roof',
     dimensions: feet(74 / 12, 47 / 12, 33 / 12, '74 × 47 × 33 in (Carrier 48FC physical data, 4 ton); about 543 lb'),
-    airflow: flow(1600, '1600 CFM planning value (400 CFM/ton); Carrier does not state a rated CFM on the spec page'),
+    airflow: flow(1600, '1,600 CFM planning value (400 CFM/ton); Carrier does not state a rated CFM on the spec page'),
     cooling: tons(4, '4 ton nominal, single-stage cooling (48FC 04–06)'),
     heating: kBtu(110, 'Medium gas heat, 110 kBtu/h input; 67 and 150 kBtu/h are the other options'),
     electrical: 'Voltage / MCA / MOCP from Carrier product data for the selected voltage.',
@@ -427,7 +441,7 @@ export const CATALOG: CatalogProduct[] = [
     supplier: 'Carrier Corporation (USA)',
     mount: 'roof',
     dimensions: feet(7.4, 4.9, 3.8, 'Planning envelope for 7.5 ton WeatherMaker class'),
-    airflow: flow(2650, '2650 CFM AHRI rating CFM (48FC*M08)'),
+    airflow: flow(2650, '2,650 CFM AHRI rating CFM (48FC*M08)'),
     cooling: tons(7.5, '7.5 ton nominal (48FC*M08)'),
     heating: kBtu(150, 'Gas heat level selected in Carrier software; 150 kBtu/h is a planning pick'),
     electrical: 'Voltage / MCA / MOCP from Carrier product data for the selected voltage.',
@@ -704,7 +718,7 @@ export const CATALOG: CatalogProduct[] = [
     supplier: 'Planning schematic',
     mount: 'ceiling',
     dimensions: inches(30, 24, 24, 'Schematic node 30 in × 24 in'),
-    airflow: flow(2000, '2000 CFM planning point'),
+    airflow: flow(2000, '2,000 CFM planning point'),
     cooling: null,
     heating: null,
     electrical: 'Fan motor package. Confirm voltage and BHP on submittal.',
@@ -724,7 +738,7 @@ export const CATALOG: CatalogProduct[] = [
     supplier: 'Trane Technologies (USA)',
     mount: 'grade',
     dimensions: feet(16, 5.5, 5, 'Planning envelope ~16 ft × 5.5 ft × 5 ft for a size 12 unit with mixing box, filter, fan, and two coils'),
-    airflow: flow(6000, '6000 CFM planning point (size 12 ≈ 12 ft² coil face at 500 fpm)'),
+    airflow: flow(6000, '6,000 CFM planning point (size 12 ≈ 12 ft² coil face at 500 fpm)'),
     cooling: null,
     heating: null,
     electrical: 'Fan motor and VFD per Trane selection. Confirm on submittal.',
@@ -852,7 +866,7 @@ export const CATALOG: CatalogProduct[] = [
     supplier: 'Ruskin (USA)',
     mount: 'ceiling',
     dimensions: inches(48, 6, 36, '48 in wide × 36 in high, 6 in deep frame'),
-    airflow: flow(3000, '3000 CFM planning point at about 500 fpm free-area velocity'),
+    airflow: flow(3000, '3,000 CFM planning point at about 500 fpm free-area velocity'),
     cooling: null,
     heating: null,
     electrical: null,
@@ -872,7 +886,7 @@ export const CATALOG: CatalogProduct[] = [
     supplier: 'Ruskin (USA)',
     mount: 'ceiling',
     dimensions: inches(48, 6, 36, '48 in wide × 36 in high, 6 in deep frame'),
-    airflow: flow(3000, '3000 CFM planning point'),
+    airflow: flow(3000, '3,000 CFM planning point'),
     cooling: null,
     heating: null,
     electrical: null,
@@ -892,7 +906,7 @@ export const CATALOG: CatalogProduct[] = [
     supplier: 'Greenheck Fan Corporation (USA)',
     mount: 'roof',
     dimensions: inches(30, 30, 18, 'Planning curb envelope ~30 in × 30 in'),
-    airflow: flow(1500, '1500 CFM planning point'),
+    airflow: flow(1500, '1,500 CFM planning point'),
     cooling: null,
     heating: null,
     electrical: null,
@@ -912,7 +926,7 @@ export const CATALOG: CatalogProduct[] = [
     supplier: 'Greenheck Fan Corporation (USA)',
     mount: 'roof',
     dimensions: inches(30, 30, 18, 'Planning curb envelope ~30 in × 30 in'),
-    airflow: flow(1500, '1500 CFM planning point'),
+    airflow: flow(1500, '1,500 CFM planning point'),
     cooling: null,
     heating: null,
     electrical: null,
@@ -1146,8 +1160,73 @@ const BY_ID = new Map(CATALOG.map(item => [item.id, item]));
 /** Planning marker when a catalog product does not state dimensions. */
 export const FALLBACK_EQUIPMENT_SIZE_M = { lengthM: 0.6, widthM: 0.6, heightM: 0.6 } as const;
 
+export function isBuiltinProduct(id: string): boolean {
+  return BY_ID.has(id);
+}
+
+/*
+ * Imported products. Three places can hold one: the open project's own copy (so a project opens without the database
+ * and keeps its data until the user updates it), the user's databases, and saved system templates.
+ */
+let projectProducts: ReadonlyMap<string, CatalogProduct> = new Map();
+let userProducts: ReadonlyMap<string, CatalogProduct> = new Map();
+let templateProducts: ReadonlyMap<string, CatalogProduct> = new Map();
+
+let shownFor: Record<string, CatalogProduct> | undefined;
+
+/** The open project's copies. Safe to call on every render. */
+export function setProjectProducts(products: Record<string, CatalogProduct> | undefined): void {
+  if (products === shownFor) return;
+  shownFor = products;
+  projectProducts = new Map(Object.entries(products ?? {}));
+}
+
+/** Run with a project's copies in place, then put the open project's back. */
+export function withProjectProducts<T>(products: Record<string, CatalogProduct> | undefined, run: () => T): T {
+  const before = shownFor;
+  setProjectProducts(products);
+  try {
+    return run();
+  } finally {
+    setProjectProducts(before);
+  }
+}
+
+export function setUserProducts(products: readonly CatalogProduct[]): void {
+  userProducts = new Map(products.map(item => [item.id, item]));
+}
+
+export function setTemplateProducts(products: readonly CatalogProduct[]): void {
+  templateProducts = new Map(products.map(item => [item.id, item]));
+}
+
+/** The database's own version of an imported product, whatever the open project keeps. */
+export function databaseProduct(id: string): CatalogProduct | undefined {
+  return userProducts.get(id);
+}
+
 export function getProduct(id: string): CatalogProduct | undefined {
-  return BY_ID.get(id);
+  return BY_ID.get(id) ?? projectProducts.get(id) ?? userProducts.get(id) ?? templateProducts.get(id);
+}
+
+/** Built-in products, then the user's. Without those of databases that are off, unless `withOff`. */
+export function listProducts(withOff = false): CatalogProduct[] {
+  return [...CATALOG.filter(item => !item.legacy), ...[...userProducts.keys()].flatMap(id => getProduct(id) ?? [])].filter(item => withOff || isSourceOn(item.database?.id));
+}
+
+/**
+ * The built-in product that says how a product is drawn, tagged and connected: itself, or for an imported product the
+ * one its type stands on. Code that asks "what kind of thing is this" reads the id or name of this, never the
+ * product's own.
+ */
+export function prototypeOf(product: CatalogProduct): CatalogProduct {
+  return (product.like ? BY_ID.get(product.like) : undefined) ?? product;
+}
+
+/** The same by id: the built-in id an item behaves as. */
+export function kindId(catalogId: string): string {
+  if (BY_ID.has(catalogId)) return catalogId;
+  return getProduct(catalogId)?.like ?? catalogId;
 }
 
 /** Fixed plan connection points. Units return none here; use placedPorts for a placed unit. */
@@ -1174,5 +1253,3 @@ export function equipmentSizeM(product: CatalogProduct | undefined | null): {
 }
 
 export const CATALOG_MIME = 'application/hvac-catalog';
-
-export const CATEGORY_ORDER: EquipmentCategory[] = FAMILY_ORDER.flatMap(family => FAMILY_CATEGORIES[family]);

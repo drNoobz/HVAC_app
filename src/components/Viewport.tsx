@@ -6,6 +6,7 @@
  * phase fade. It renders on demand: nothing is drawn while the view is still.
  */
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { METERS_PER_FOOT, snapStepM, snapTo } from '@/domain/units';
 import { Grid, OrbitControls } from '@react-three/drei';
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, type MutableRefObject, type ReactNode } from 'react';
 import * as THREE from 'three';
@@ -32,12 +33,12 @@ import { walkStart } from '@/domain/walk';
 import { AIR_KEY_LABEL, AIR_KEY_ORDER, AirKey, NorthGlyph, type AirKeyEntry } from './PlanView';
 import { LINE_PULL, MARK_PULL, NO_PULL, WALL_PULL } from './depthPull';
 import { shellEdges, shellGeometry } from './shellGeometry';
-import { finish, SCENE_LOOK, type Finish } from './sceneLook';
+import { finish, paintOf, SCENE_LOOK, type Finish } from './sceneLook';
 import { softDisc, surfaceMaps } from './surfaceTextures';
 import { foliageTexture, LEAF_CUT } from './foliageTextures';
 import { unitGeometry } from './unitGeometry';
+import { useItemFiles } from './useItemFiles';
 
-const SNAP_M = 0.05;
 const MIN_DRAW_M = 0.4;
 const DEFAULT_HEIGHT_M = 3.05;
 const CLICK_PX = 10;
@@ -66,6 +67,9 @@ export interface ViewportProps {
   onPlace: (point: { xM: number; yM: number }, catalogId: string) => void;
   onPlaceLoad?: (point: { xM: number; yM: number }, loadId: string) => void;
   onPlaceOutdoor?: (point: { xM: number; yM: number }, kind: string) => void;
+  onPaintWall?: (wall: Selection, typeId: string) => void;
+  onPlaceControl?: (id: string, at: { xM: number; yM: number }, on?: Selection) => void;
+  onDropStackup?: (assemblyId: string, at: { xM: number; yM: number } | { roomId: string } | { roomId: string; openingId: string }) => void;
   onContextMenu: (selection: Selection, x: number, y: number) => void;
   /** Walking through the building, from this room; null looks from outside. */
   walk?: WalkRequest | null;
@@ -108,9 +112,6 @@ function unitShapes() {
   return shapes;
 }
 
-function snap(value: number): number {
-  return Math.round(value / SNAP_M) * SNAP_M;
-}
 
 function easeInOut(t: number): number {
   return t < 0.5 ? 2 * t * t : 1 - ((-2 * t + 2) ** 2) / 2;
@@ -340,8 +341,9 @@ const UnitModelPiece = memo(function UnitModelPiece({ piece, opacity, selected, 
   const select = useMemo(() => sceneColor(PLAN_COLOR.select), [theme]);
   const shown = selected ? Math.max(opacity, 0.5) : opacity;
   const userData = { piece, opacity: shown };
-  const meshes = geometry.meshes.map(({ material, geometry: shape }) => {
-    const surface: Finish = material === 'air' ? finish(air, 0.5, 0.1) : look.finishes[material];
+  const meshes = geometry.meshes.map(({ material, tint, geometry: shape }) => {
+    const part = `${material}${tint ?? ''}`;
+    const surface: Finish = tint ? paintOf(tint, theme) : material === 'air' ? finish(air, 0.5, 0.1) : look.finishes[material];
     const opacity = shown * (surface.opacity ?? 1);
     const seeThrough = opacity < 0.999;
     const plant = PLANT_TEXTURE[material];
@@ -387,11 +389,11 @@ const UnitModelPiece = memo(function UnitModelPiece({ piece, opacity, selected, 
       />
     );
     return piece.copies ? (
-      <Copies key={material} geometry={shape} copies={piece.copies} {...shared}>
+      <Copies key={part} geometry={shape} copies={piece.copies} {...shared}>
         {skin}
       </Copies>
     ) : (
-      <mesh key={material} geometry={shape} {...shared}>
+      <mesh key={part} geometry={shape} {...shared}>
         {skin}
       </mesh>
     );
@@ -763,7 +765,7 @@ function Lights({ theme, bounds, shadows, wide }: { theme: Theme; bounds: { min:
   );
 }
 
-export default function Viewport({ project, step, clashes = [], layers, view3d, selection, tool, fitToken, cameraPose = 'orbit', onCameraSettled, onSelect, onDrawRoom, onPlace, onPlaceLoad, onPlaceOutdoor, onContextMenu, walk = null, onWalkEnd, onWalkFull, onWalkCeilings, simulation = null }: ViewportProps) {
+export default function Viewport({ project, step, clashes = [], layers, view3d, selection, tool, fitToken, cameraPose = 'orbit', onCameraSettled, onSelect, onDrawRoom, onPlace, onPlaceLoad, onPlaceOutdoor, onPaintWall, onDropStackup, onPlaceControl, onContextMenu, walk = null, onWalkEnd, onWalkFull, onWalkCeilings, simulation = null }: ViewportProps) {
   const theme = useTheme();
   const hostRef = useRef<HTMLDivElement>(null);
   const piecesRef = useRef<THREE.Group>(null);
@@ -771,14 +773,18 @@ export default function Viewport({ project, step, clashes = [], layers, view3d, 
   const apiRef = useRef<Api | null>(null);
   const labelEls = useRef(new Map<string, HTMLDivElement>());
   const northRef = useRef<SVGGElement | null>(null);
-  const handlersRef = useRef({ onSelect, onDrawRoom, onPlace, onPlaceLoad, onPlaceOutdoor, onContextMenu });
-  handlersRef.current = { onSelect, onDrawRoom, onPlace, onPlaceLoad, onPlaceOutdoor, onContextMenu };
+  const handlersRef = useRef({ onSelect, onDrawRoom, onPlace, onPlaceLoad, onPlaceOutdoor, onPaintWall, onDropStackup, onPlaceControl, onContextMenu });
+  handlersRef.current = { onSelect, onDrawRoom, onPlace, onPlaceLoad, onPlaceOutdoor, onPaintWall, onDropStackup, onPlaceControl, onContextMenu };
   const toolRef = useRef(tool);
   toolRef.current = tool;
   const roomsRef = useRef(project.rooms);
   roomsRef.current = project.rooms;
+  const stepRef = useRef(0);
+  stepRef.current = snapStepM(project.units);
 
-  const scene = useMemo(() => buildScene(project, { realistic: view3d.realistic }), [project, view3d.realistic]);
+  const itemFiles = useItemFiles();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- itemFiles: what units are drawn with.
+  const scene = useMemo(() => buildScene(project, { realistic: view3d.realistic }), [project, view3d.realistic, itemFiles]);
   const walking = walk !== null;
   const walkWorld = useWalkWorld(project, walking);
   // Only a new walk moves the start; editing the project meanwhile does not.
@@ -886,12 +892,13 @@ export default function Viewport({ project, step, clashes = [], layers, view3d, 
       }
       return opening?.selection ?? center?.selection ?? { kind: 'project' };
     };
+    const snap = (value: number, from?: number) => snapTo(value, stepRef.current, from);
     const showPreview = (end: THREE.Vector3) => {
       const preview = previewRef.current;
       if (!start || !preview) return;
-      const rect = snapDrawnRect(start.x, start.y, snap(end.x), snap(end.y), roomsRef.current);
-      const length = Math.max(rect.lengthM, SNAP_M);
-      const width = Math.max(rect.widthM, SNAP_M);
+      const rect = snapDrawnRect(start.x, start.y, snap(end.x, start.x), snap(end.y, start.y), roomsRef.current);
+      const length = Math.max(rect.lengthM, stepRef.current);
+      const width = Math.max(rect.widthM, stepRef.current);
       preview.visible = true;
       preview.scale.set(length, width, DEFAULT_HEIGHT_M);
       preview.position.set(rect.xM + length / 2, rect.yM + width / 2, DEFAULT_HEIGHT_M / 2);
@@ -933,7 +940,7 @@ export default function Viewport({ project, step, clashes = [], layers, view3d, 
       if (drawing) {
         const point = groundAt(event.clientX, event.clientY);
         if (start && point) {
-          const rect = snapDrawnRect(start.x, start.y, snap(point.x), snap(point.y), roomsRef.current);
+          const rect = snapDrawnRect(start.x, start.y, snap(point.x, start.x), snap(point.y, start.y), roomsRef.current);
           if (rect.lengthM >= MIN_DRAW_M && rect.widthM >= MIN_DRAW_M) handlersRef.current.onDrawRoom(rect);
         }
         drawing = false;
@@ -975,8 +982,30 @@ export default function Viewport({ project, step, clashes = [], layers, view3d, 
     const onDrop = (event: DragEvent) => {
       host.dataset.drop = '';
       const drag = parseCatalogDrag(event.dataTransfer?.getData(CATALOG_MIME) ?? '');
-      if (!drag || (drag.kind !== 'equipment' && drag.kind !== 'load' && drag.kind !== 'outdoor')) return;
+      if (!drag) return;
       event.preventDefault();
+      // A construction goes on the surface it is dropped on.
+      if (drag.kind === 'wall' || drag.kind === 'stackup' || drag.kind === 'opening') {
+        const picked = pickAt(event.clientX, event.clientY);
+        if (drag.kind === 'wall') handlersRef.current.onPaintWall?.(picked, drag.id);
+        else if (drag.kind === 'opening') {
+          if (drag.assemblyId && picked.kind === 'opening') handlersRef.current.onDropStackup?.(drag.assemblyId, { roomId: picked.roomId, openingId: picked.id });
+        } else if (picked.kind === 'surface') handlersRef.current.onDropStackup?.(drag.id, { roomId: picked.roomId });
+        else {
+          const hit = groundAt(event.clientX, event.clientY);
+          if (hit) handlersRef.current.onDropStackup?.(drag.id, { xM: hit.x, yM: hit.y });
+        }
+        return;
+      }
+      // A sensor or valve goes on the duct or unit it is dropped on, or in the space.
+      if (drag.kind === 'control') {
+        const picked = pickAt(event.clientX, event.clientY);
+        const on = picked.kind === 'duct' || picked.kind === 'equipment' ? picked : undefined;
+        const at = groundAt(event.clientX, event.clientY);
+        if (at) handlersRef.current.onPlaceControl?.(drag.id, { xM: at.x, yM: at.y }, on);
+        return;
+      }
+      if (drag.kind !== 'equipment' && drag.kind !== 'load' && drag.kind !== 'outdoor') return;
       const hit = groundAt(event.clientX, event.clientY);
       if (!hit) return;
       const point = { xM: snap(hit.x), yM: snap(hit.y) };
@@ -1030,8 +1059,8 @@ export default function Viewport({ project, step, clashes = [], layers, view3d, 
               args={[200, 200]}
               rotation={[Math.PI / 2, 0, 0]}
               position={[0, 0, -0.03]}
-              cellSize={1}
-              sectionSize={5}
+              cellSize={project.units === 'IP' ? 5 * METERS_PER_FOOT : 1}
+              sectionSize={project.units === 'IP' ? 25 * METERS_PER_FOOT : 5}
               cellColor={look.gridMinor}
               sectionColor={look.gridMajor}
               cellThickness={0.6}

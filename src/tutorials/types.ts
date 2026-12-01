@@ -1,5 +1,5 @@
 /**
- * In-app tutorials (Settings → How to use). Text may use **bold**. Images live in public/tutorials/<id>/ and are
+ * In-app tutorials (the Help window). Text may use **bold**. Images live in public/tutorials/<id>/ and are
  * captured from the running app by scripts/tutorial-screenshots.mjs, which also draws the numbered markers.
  */
 export type TutorialBlock =
@@ -22,14 +22,23 @@ export interface TutorialStep {
   after?: TutorialBlock[];
 }
 
+/** One part of a guide, opened on its own from the list in Help. */
+export interface TutorialSection {
+  id: string;
+  title: string;
+  /** One line under its title on the overview. */
+  summary: string;
+  minutes: number;
+  intro?: TutorialBlock[];
+  steps: TutorialStep[];
+  outro?: { title: string; blocks: TutorialBlock[] }[];
+}
+
 export interface Tutorial {
   id: string;
   title: string;
   summary: string;
-  minutes: number;
   /** Folder under /public/tutorials. */
   imageDir: string;
-  intro: TutorialBlock[];
-  steps: TutorialStep[];
-  outro?: { title: string; blocks: TutorialBlock[] }[];
+  sections: TutorialSection[];
 }

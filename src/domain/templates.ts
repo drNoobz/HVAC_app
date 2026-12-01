@@ -2,13 +2,11 @@ import { blankSite } from './climate';
 import { builtinAssembly, cloneLayers } from './constructionLibrary';
 import { getProduct } from './catalog';
 import { defaultAssemblyId } from './envelopeDefaults';
-import { defaultSections } from './airUnits';
 import { createId, nowIso } from './ids';
 import { getLoadProduct } from './loadCatalog';
 import { buildOutdoor } from './outdoor';
-import { placementZ } from './projectOps';
 import { applySystemPackage, GENERAL_EXHAUST, KITCHEN_HOOD_MAU, OFFICE_ERV, RESTROOM_EXHAUST, RTU_DUCTED, type PackageDuct, type PackageRef, type PackageSection, type SystemPackage } from './systemPackages';
-import type { HvacSystem, LoadItem, Opening, OutdoorItem, PlacedEquipment, Project, Room, SiteClimate, SurfaceAssignment, SystemKind } from './types';
+import type { HvacSystem, LoadItem, Opening, OutdoorItem, PlacedEquipment, Project, Room, SiteClimate, SurfaceAssignment } from './types';
 import { interfaceTargets, isOutsideInterfaceKey, repeatedWalls, separateSharedWalls } from './walls';
 
 const PLANNING_NOTE = 'Planning default from the construction library. The stack is copied onto this surface. Confirm the climate zone and the tested assembly before design use.';
@@ -36,6 +34,8 @@ function room(input: {
   widthM: number;
   heightM: number;
   openings?: Opening[];
+  /** Code occupancy, where the floor plan seats fewer. */
+  occupants?: number;
 }): Room {
   const floorId = defaultAssemblyId(input.use, 'floor');
   const wallId = KITCHEN_USES.has(input.use) || DINING_USES.has(input.use) || input.use === 'Walk-in' ? defaultAssemblyId(input.use, 'wall') : defaultAssemblyId(input.use, 'shared');
@@ -56,6 +56,7 @@ function room(input: {
       ceiling: surface(ceilingId),
     },
     openings: input.openings ?? [],
+    ...(input.occupants != null ? { occupants: input.occupants } : {}),
     assumption: true,
   };
 }
@@ -76,37 +77,6 @@ function doorway(face: Opening['face'], offsetM: number, widthM: number): Openin
 
 function windowOpening(face: Opening['face'], offsetM: number, widthM: number): Opening {
   return { id: createId('open'), kind: 'window', face, offsetM, widthM, heightM: 1.2, sillM: 0.9, ...withAssembly('window') };
-}
-
-function system(name: string, kind: SystemKind, notes = ''): HvacSystem {
-  return { id: createId('sys'), name, kind, notes };
-}
-
-function place(
-  catalogId: string,
-  host: Room | null,
-  xM: number,
-  yM: number,
-  systemId: string | null,
-  notes: string,
-  yawDeg = 0,
-): PlacedEquipment {
-  const product = getProduct(catalogId);
-  if (!product) throw new Error(`Unknown catalog id ${catalogId}`);
-  return {
-    id: createId('eq'),
-    catalogId,
-    roomId: host?.id ?? null,
-    systemId,
-    xM,
-    yM,
-    zM: placementZ(host, product),
-    yawDeg,
-    quantity: 1,
-    notes,
-    assumption: true,
-    ...(product.unit ? { sections: defaultSections(product) } : {}),
-  };
 }
 
 const EXAMPLE = 'Example from the full-service template. Confirm the selection before design use.';
@@ -147,6 +117,8 @@ function base(
     location: '',
     buildingType: 'restaurant',
     subtype,
+    // Its outside walls are framed and clad, and block at the kitchen.
+    construction: 'steel-frame',
     units: 'IP',
     details,
     createdFrom: origin,
@@ -612,6 +584,7 @@ export function createFullServiceProject(): Project {
     details: `${TEMPLATE_DETAILS} ${CODE_BASIS} Equipment, loads, and ducts are planning placements sized by best guess until the solver is connected, not a design. Exterior conditions use Chicago O'Hare ASHRAE 2009 design-day values; confirm the project site before design use. Guests come in from the street through a vestibule (its two doors about 2.5 m, 8 ft, apart; not heated or cooled) to a waiting area with the host stand, open to the dining room and the bar. The second way out is the door at the west end of the corridor; both swing out. Two exits because the occupant load is over 49 (IBC Chapter 10): confirm exit widths, distances and hardware with the architect. The site is a planning layout: a street, sidewalk, entrance and exit walks, a lot with one van-accessible stall, and a refuse enclosure. Zoning sets the number of stalls, and a civil engineer the levels: confirm both. Every duct ends at a unit, a fan, or a terminal, and branch airflows add up to the unit airflow.`,
     site: fullServiceSite(),
     outdoor: fullServiceOutdoor(),
+    fixturesPhase: true,
     loads: [
       ...diningLoads(plan.dining),
       ...barLoads(plan.bar),
@@ -740,6 +713,7 @@ function fullServiceRooms() {
     lengthM: 12,
     widthM: 8,
     heightM: 3.2,
+    occupants: DINING_SEATS,
     openings: [door('py', 5.5, 1.2), door('px', 1.5, 1.5), windowOpening('ny', 1.5, 1.8), windowOpening('ny', 6, 1.8), doorway('ny', 9.2, 1.5)],
   });
   const bar = room({
@@ -750,6 +724,7 @@ function fullServiceRooms() {
     lengthM: 4.4,
     widthM: 5,
     heightM: 3.2,
+    occupants: BAR_SEATS,
     openings: [door('nx', 1.5, 1.5), doorway('ny', 0.5, 1.2)],
   });
   const restroomA = room({
@@ -845,6 +820,7 @@ function fullServiceRooms() {
     lengthM: 5.6,
     widthM: 3.2,
     heightM: 3.2,
+    occupants: WAITING_GUESTS + 1,
     openings: [doorway('py', 0.8, 1.5), doorway('py', 4.1, 1.2), exitDoor('px', 1.4, 1.1), windowOpening('ny', 0.7, 1.8), windowOpening('ny', 3.1, 1.8)],
   });
   const vestibule = room({
@@ -870,35 +846,6 @@ function fullServiceRooms() {
     storage,
     office,
   };
-}
-
-export function createSampleProject(): Project {
-  const plan = fullServiceRooms();
-  const exhaust = system('Kitchen exhaust', 'kitchen-exhaust', 'Sample grouping for the cooking line. Airflow is not calculated.');
-  const makeup = system('Make-up air', 'makeup-air', 'Sample grouping. Not balanced to the exhaust.');
-  const comfort = system('Dining comfort', 'comfort', 'Sample grouping. Not a load calculation.');
-  const restroomSys = system('Restroom exhaust', 'restroom-exhaust', 'Sample grouping.');
-  const dishSys = system('Dish exhaust', 'ventilation', 'Sample grouping.');
-  const mark = 'Sample placement for workflow exploration. Not a sized or validated selection.';
-  return base(
-    'Harbor & Rye — sample',
-    'full-service',
-    { kind: 'sample', templateId: 'sample-harbor', label: 'Completed sample project' },
-    'Fictional full-service restaurant used to explore the workflow. Room sizes, materials, and equipment are planning assumptions, not survey data or engineered selections. Location is not specified.',
-    plan.rooms,
-    [exhaust, makeup, comfort, restroomSys, dishSys],
-    [
-      place('hood-wall-8', plan.kitchen, 3.5, 13, exhaust.id, `${mark} Shown over the cooking line.`),
-      place('fan-upblast-30', plan.kitchen, 6.5, 14.5, exhaust.id, `${mark} Shown on the kitchen roof.`),
-      place('mau-40', plan.prep, 13.2, 11.4, makeup.id, `${mark} Shown on the prep roof. Not balanced to the hood.`),
-      place('fan-inline-8', plan.dish, 13.2, 14.5, dishSys.id, mark),
-      place('bath-fan-150', plan.restroomA, 13.1, 6.5, restroomSys.id, mark),
-      place('bath-fan-150', plan.restroomB, 15.3, 6.5, restroomSys.id, mark),
-      place('rtu-12', plan.dining, 6, 4, comfort.id, `${mark} Cooling capacity is not a calculated load.`),
-      place('erv-20', plan.office, 18, 7, comfort.id, mark),
-      place('cu-5', plan.office, 21, 6, comfort.id, `${mark} Footprint is outside the office. The assignment is only a zone tag.`),
-    ]
-  );
 }
 
 export interface BuiltinTemplate {

@@ -1,38 +1,49 @@
 'use client';
 
+import { keepLocal } from '@/domain/keepLocal';
 import dynamic from 'next/dynamic';
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { catalogToken, type CatalogDrag } from '@/domain/catalogDrag';
 import { createSystemAt, dropRole, ductStart, joinTarget, packageAround, packagesFor, runUnder, systemDistance, systemKindsFor } from '@/domain/smartDrop';
 import { buildChecks, stepForSelection, type BuildStep, type CheckIssue } from '@/domain/checks';
-import { projectClashes } from '@/domain/clashes';
+import { sceneChecks } from '@/domain/clashes';
 import { assignTags, equipmentTag, tagKind } from '@/domain/tags';
 import { refreshSystemNames } from '@/domain/systemNames';
 import { outlinePath, systemOutline, type OutlineShow, type OutlineNode } from '@/domain/systemTree';
 import { siteMissing, siteOf } from '@/domain/climate';
-import { LOOP_FLUID_LABEL, newPlantLoop, SENSOR_LABEL } from '@/domain/controls';
-import { SECTION_LABEL, unitSections } from '@/domain/airUnits';
+import { addThermostat, controlDrop, moveControlPoint, removeControlPoint } from '@/domain/controlDrops';
+import { LOOP_FLUID_LABEL, newPlantLoop, pointsList } from '@/domain/controls';
 import { isFixtureLoad, LOAD_CATEGORY_LABEL, LOAD_CATEGORY_ORDER, type LoadCategory } from '@/domain/loadCatalog';
 import { addLoad, heatLoads, removeLoad, sumLoads, updateLoad } from '@/domain/loads';
 import {
   CATEGORY_LABEL,
-  CATALOG,
+  listProducts,
   FAMILY_CATEGORIES,
   FAMILY_LABEL,
   FAMILY_ORDER,
   getProduct,
+  shelfOf,
   type CatalogProduct,
   type EquipmentCategory,
   type EquipmentFamily,
 } from '@/domain/catalog';
 import { applySystemPackage, PACKAGE_GROUPS, packageSummary, type SystemPackage } from '@/domain/systemPackages';
+import { updateItems } from '@/domain/itemStore';
+import { isSourceOn } from '@/domain/itemSources';
+import { plainMaker, plainName, plainSize } from '@/domain/catalogNames';
+import { ductSearchText, equipmentSearchText, matchesSearch, packageSearchText } from '@/domain/catalogSearch';
+import { useItemDatabases } from './useItemDatabases';
+import { useItemFiles } from './useItemFiles';
 import { useSystemPackages } from './useSystemPackages';
-import { downloadText, fileSlug } from '@/domain/download';
+import { OtherPhases, ProjectResults, SearchBox } from './SideSearch';
+import { useSideWidth } from './useSideWidth';
+import { saveProjectFile } from '@/domain/projectFiles';
 import {
   addDuct,
-  addOpening,
+  freeSpotOnWall,
   addSystem,
   addWallRun,
+  assignEquipmentRoom,
   addWallRunOpening,
   buildDimensionedRoom,
   buildDrawnRoom,
@@ -42,45 +53,53 @@ import {
   placeOpeningOnRoom,
   removeDuct,
   removeEquipment,
+  removeOpening,
   removeRoom,
+  removedSpacesNote,
   removeSystem,
   removeWallRun,
   removeWallRunOpening,
   constrainEquipmentPosition,
   setEdgeAssembly,
   setInterfaceAssembly,
+  setFaceAssembly,
+  setOpeningAssembly,
   setWallAssembly,
   syncDuctPorts,
   translateRoom,
   updateEquipment,
-  updateRoom,
   updateSystem,
   placementZ,
   roomAtPoint,
 } from '@/domain/projectOps';
-import { buildBom, buildConstructionBom, buildConstructionSchedule, buildSchedule, projectSummary, scheduleCsv } from '@/domain/schedule';
 import { DUCT_CATALOG, DUCT_STREAMS, SERVICE_COLOR, ductPairAllowed, getDuctProduct, servicesFor, streamFor, systemsForProduct } from '@/domain/ductCatalog';
 import { DUCT_SERVICES, DUCT_SERVICE_LABEL, openPorts, type DuctDraftPoint } from '@/domain/ducts';
-import { SURFACE_FACES, SYSTEM_KINDS, WALL_FACES, type DuctService, type EditorTool, type OutdoorItem, type Project, type Selection, type StoredTemplate, type WallFace } from '@/domain/types';
-import { polygonArea } from '@/domain/wallDraw';
-import { INTERFACE_COLOR, WALL_TYPES, edgePortions, findInterface, interfaceForOpening, interfaceTargets, portionSummary, roomFill, wallColor, wallName, wallPlaceLabel, wallRoleLabel } from '@/domain/walls';
+import { BUILDING_TYPES, SURFACE_FACES, SYSTEM_KINDS, type DuctService, type EditorTool, type OutdoorItem, type Project, type Selection, type StoredTemplate, type Opening } from '@/domain/types';
+import { anchorWall, openingsOn, openingWall, wallAnchor, wallLineOf, wallSelection, wallsOf } from '@/domain/openingWalls';
+import { openingWidth, polygonArea } from '@/domain/wallDraw';
+import { INTERFACE_COLOR, WALL_TYPES, findInterface, interfaceForOpening, interfaceTargets, wallColor, wallKindFor, wallName, wallPlaceLabel, wallRoleLabel, type WallRef } from '@/domain/walls';
 import { outdoorSwatch } from './OutdoorMarks';
 import { DEFAULT_LAYERS, PlanView, type DropHint, type PlanLayers } from './PlanView';
 import { addOutdoor, canSurround, defaultSurroundings, duplicateOutdoor, getOutdoorProduct, OUTDOOR_CATALOG, outdoorName, removeOutdoor, updateOutdoor } from '@/domain/outdoor';
-import { formatArea, formatLength, formatNumber, formatPower, lengthToM, lengthUnit, mToLength } from '@/domain/units';
+import { buildingAir } from '@/domain/ventilation';
+import { formatArea, formatFlow, formatLength, formatNumber, formatPower, lengthToM, lengthUnit, mToLength, plural, showNumber } from '@/domain/units';
 import { projectToBuildingModel, validateModel } from '@/thermonode/localAdapter';
-import { mergeAssemblies, mergeLibrary, type ConstructionAssembly, type ConstructionMaterial } from '@/domain/constructionLibrary';
-import { BoundaryPanel } from './BoundaryPanel';
+import { allAssemblies, allMaterials, getAssembly } from '@/domain/constructionLibrary';
 import { EquipmentIcon, categoryIcon } from './EquipmentIcon';
 import { ProductSymbol } from './unitSymbols';
-import { LoadCatalogTree, LoadsTree, SpaceCatalogTree } from './catalogTrees';
-import { DuctPicture, PackagePicture } from './itemSymbols';
-import { readExpanded, TreeNode, useExpanded, writeExpanded } from './TreeNode';
+import { FixtureCatalogTree, LoadCatalogTree, LoadsTree, SpaceCatalogTree } from './catalogTrees';
+import { ClimatePicture, DuctPicture, DuctRunPicture, FacePicture, LoopPicture, OpeningPicture, OutdoorPicture, PackagePicture, RoomPicture, TREE_H, TREE_W, WallPicture } from './itemSymbols';
+import { CatalogPick, readExpanded, TreeNode, useExpanded, writeExpanded } from './TreeNode';
 import { Inspector } from './Inspector';
+import { windowOpen } from './ConfirmDialog';
+import { DeleteProject } from './DeleteProject';
+import { ControlCatalogTree, ioCounts, PointsTree } from './ControlTrees';
+import { LineIcon, PhaseIcon, type LineIconName } from './LineIcon';
 import { LibraryPanel } from './LibraryPanel';
-import { SchedulePanel } from './SchedulePanel';
+import { exportSchedule, SchedulePanel } from './SchedulePanel';
+import { HelpButton } from './Help';
 import { SettingsButton } from './Settings';
-import { ink, wash } from '@/domain/theme';
+import { ink } from '@/domain/theme';
 import { SCENE_CATEGORIES } from '@/domain/scene3d';
 import { selectionRoomId } from '@/domain/walk';
 import { defaultView3D, loadView3D, saveView3D, type View3DSettings } from '@/domain/view3d';
@@ -92,19 +111,21 @@ const Viewport = dynamic(() => import('./Viewport'), {
   loading: () => <div className="viewport-loading">Loading 3D workspace…</div>,
 });
 
-type CenterView = 'model' | 'schedule' | 'library' | 'boundary';
+type CenterView = 'model' | 'schedule' | 'library';
 
 const CENTER_VIEWS: { id: CenterView; label: string }[] = [
   { id: 'model', label: 'Build' },
   { id: 'schedule', label: 'Schedule' },
   { id: 'library', label: 'Library' },
-  { id: 'boundary', label: 'Thermonode' },
 ];
 
 const STEPS: { id: BuildStep; label: string }[] = [
   { id: 'spaces', label: 'Spaces' },
+  // Optional: the project says whether it has it.
+  { id: 'fixtures', label: 'Fixtures' },
   { id: 'loads', label: 'Loads' },
   { id: 'systems', label: 'Systems' },
+  { id: 'controls', label: 'Controls' },
   { id: 'check', label: 'Check' },
 ];
 
@@ -112,8 +133,10 @@ type ToolKind = 'select' | 'wall' | 'draw' | 'door' | 'window' | 'load' | 'place
 
 const STEP_TOOLS: Record<BuildStep, ToolKind[]> = {
   spaces: ['select', 'wall', 'draw'],
+  fixtures: ['select'],
   loads: ['select'],
   systems: ['select'],
+  controls: ['select'],
   check: ['select'],
 };
 
@@ -122,7 +145,7 @@ const SYSTEM_LAYERS: { key: 'equipment' | 'ducts' | 'piping' | 'controls' | 'int
   { key: 'equipment', label: 'Equipment', hint: 'Units, fans, terminals, and plant' },
   { key: 'ducts', label: 'Ducts', hint: 'Duct runs and junctions' },
   { key: 'piping', label: 'Piping', hint: 'Plant loops from plant to coils' },
-  { key: 'controls', label: 'Controls', hint: 'Room sensors' },
+  { key: 'controls', label: 'Controls', hint: 'Sensors and valves' },
   { key: 'internals', label: 'Unit internals', hint: 'Sections, valves, and duct sensors inside every unit, at plan scale' },
 ];
 
@@ -137,6 +160,8 @@ const TOOL_LABEL: Record<ToolKind, string> = {
   duct: 'Draw duct',
 };
 
+const FAMILY_ICON: Record<EquipmentFamily, LineIconName> = { space: 'space-equipment', system: 'system-equipment' };
+
 function toolStep(tool: EditorTool): BuildStep | null {
   if (tool.kind === 'wall' || tool.kind === 'draw' || tool.kind === 'door' || tool.kind === 'window' || tool.kind === 'outdoor') return 'spaces';
   if (tool.kind === 'load') return 'loads';
@@ -144,7 +169,7 @@ function toolStep(tool: EditorTool): BuildStep | null {
   return null;
 }
 
-type MenuEntry = { id: string; label: string; detail?: string; danger?: boolean; run: () => void };
+type MenuEntry = { id: string; label: string; detail?: string; danger?: boolean; disabled?: boolean; run: () => void };
 
 function selectionForSubject(project: Project, subjectId: string | undefined): Selection | null {
   if (!subjectId) return null;
@@ -156,35 +181,48 @@ function selectionForSubject(project: Project, subjectId: string | undefined): S
   return null;
 }
 
+/** The building's outdoor air less its exhaust: positive pushes air out, negative pulls it in. */
+function balanceWord(differenceM3s: number, units: Project['units']): string {
+  if (Math.abs(differenceM3s) < 0.002) return 'Balanced';
+  return `${formatFlow(Math.abs(differenceM3s), units)} ${differenceM3s > 0 ? 'positive' : 'negative'}`;
+}
+
+/** Undo and redo steps of one project, newest last. */
+export interface EditHistory {
+  past: Project[];
+  future: Project[];
+}
+
 export function Studio({
   project,
+  history,
+  projects,
   templates,
-  addedMaterials,
-  addedAssemblies,
   onChange,
-  onLibraryChange,
-  onAssembliesChange,
   onBack,
   onSaveTemplate,
   onUpdateTemplate,
   onDeleteProject,
+  onDuplicate,
 }: {
   project: Project;
+  history: EditHistory;
+  projects: readonly Project[];
   templates: StoredTemplate[];
-  addedMaterials: ConstructionMaterial[];
-  addedAssemblies: ConstructionAssembly[];
   onChange: (next: Project) => void;
-  onLibraryChange: (next: ConstructionMaterial[]) => void;
-  onAssembliesChange: (next: ConstructionAssembly[]) => void;
   onBack: () => void;
   onSaveTemplate: (name: string) => void;
   onUpdateTemplate: () => void;
   onDeleteProject: () => void;
+  onDuplicate: () => void;
 }) {
+  const databases = useItemDatabases();
   const [selection, setSelection] = useState<Selection>({ kind: 'project' });
   const [tool, setTool] = useState<EditorTool>({ kind: 'select' });
   const [view, setView] = useState<CenterView>('model');
-  const [step, setStep] = useState<BuildStep>('spaces');
+  const [pickedStep, setStep] = useState<BuildStep>('spaces');
+  // The optional phase can be turned off, or undone, while in it.
+  const step: BuildStep = pickedStep === 'fixtures' && !project.fixturesPhase ? 'spaces' : pickedStep;
   const [layers, setLayers] = useState<PlanLayers>(DEFAULT_LAYERS);
   const [layersOpen, setLayersOpen] = useState(false);
   // Lock positions: clicks only select; nothing on the plan can be dragged. Remembered between visits.
@@ -194,7 +232,7 @@ export function Studio({
   }, []);
   const toggleLock = () =>
     setPositionsLocked(locked => {
-      window.localStorage.setItem(LOCK_KEY, locked ? '0' : '1');
+      keepLocal(LOCK_KEY, locked ? '0' : '1');
       return !locked;
     });
   const [expandedUnits, setExpandedUnits] = useState<ReadonlySet<string>>(() => new Set());
@@ -207,21 +245,33 @@ export function Studio({
     });
   const [fitToken, setFitToken] = useState(0);
   const [query, setQuery] = useState('');
+  useItemFiles();
+  const [pickedSource, setCatalogSource] = useState('all');
+  // A database that was removed or turned off lists everything again.
+  const catalogSource = (pickedSource === 'builtin' && isSourceOn(undefined)) || databases.some(item => item.id === pickedSource && !item.off) ? pickedSource : 'all';
   const [catalogFamily, setCatalogFamily] = useState<EquipmentFamily | 'all'>('all');
   const [lastProductId, setLastProductId] = useState<string | null>(null);
   const packages = useSystemPackages();
   const [targetSystemId, setTargetSystemId] = useState('');
   const [loadQuery, setLoadQuery] = useState('');
   const [spaceQuery, setSpaceQuery] = useState('');
+  const [fixtureQuery, setFixtureQuery] = useState('');
+  const [controlQuery, setControlQuery] = useState('');
   const [loadCategory, setLoadCategory] = useState<LoadCategory | 'all'>('all');
+  const side = useSideWidth();
+  const [projectQuery, setProjectQuery] = useState('');
   const [sidePanel, setSidePanel] = useState<'project' | 'catalog'>('project');
-  const [checkFilter, setCheckFilter] = useState<Exclude<BuildStep, 'check'> | 'all'>('all');
+  const [pickedFilter, setCheckFilter] = useState<Exclude<BuildStep, 'check'> | 'all'>('all');
   const [checkIndex, setCheckIndex] = useState(0);
   const [showDimensions, setShowDimensions] = useState(false);
   const [view3d, setView3d] = useState<View3DSettings>(defaultView3D);
   const [exportOpen, setExportOpen] = useState(false);
+  /** Goes up when the Export menu asks the Schedule to print; 0 again on leaving it. */
+  const [printRequest, setPrintRequest] = useState(0);
   const [moreOpen, setMoreOpen] = useState(false);
   const [templateOpen, setTemplateOpen] = useState(false);
+  /** On a phone one of these shows at a time. */
+  const [pane, setPane] = useState<'panel' | 'plan' | 'details'>('plan');
   const [templateName, setTemplateName] = useState(`${project.name} template`);
   const [wallTypeId, setWallTypeId] = useState<string | null>(null);
   const [scene, setScene] = useState<'plan' | '3d'>('plan');
@@ -244,13 +294,24 @@ export function Studio({
   };
   const [menu, setMenu] = useState<{ x: number; y: number; title?: string; items: MenuEntry[] } | null>(null);
   const [nameFocus, setNameFocus] = useState(0);
-  const past = useRef<Project[]>([]);
-  const future = useRef<Project[]>([]);
-  const [historyTick, setHistoryTick] = useState({ undo: false, redo: false });
+  // Every change to these comes with one to the project, so the buttons are drawn again.
+  const past = useRef(history.past);
+  const future = useRef(history.future);
+  past.current = history.past;
+  future.current = history.future;
+  const [deleteAsked, setDeleteAsked] = useState(false);
+  /** Said for a while after an edit that took more than what was deleted. */
+  const [editNotice, setEditNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!editNotice) return;
+    const timer = window.setTimeout(() => setEditNotice(null), 12000);
+    return () => window.clearTimeout(timer);
+  }, [editNotice]);
   const edit = (next: Project) => {
-    past.current = [...past.current, project].slice(-40);
-    future.current = [];
-    setHistoryTick({ undo: true, redo: false });
+    history.past.push(project);
+    history.past.splice(0, history.past.length - 40);
+    history.future.length = 0;
+    setEditNotice(removedSpacesNote(project, next));
     // New items get the next free tag (SD-7, EF-2); tags already set stay as they are.
     onChange(refreshSystemNames(assignTags(next)));
   };
@@ -279,7 +340,6 @@ export function Studio({
         (current.ductNodes ?? []).some(node => node.systemId === pending.id);
       if (used) return;
       if (past.current[past.current.length - 1] === pending.before) past.current.pop();
-      setHistoryTick({ undo: past.current.length > 0, redo: future.current.length > 0 });
       latestOnChange.current(removeSystem(current, pending.id));
     }, 0);
   }, [tool]);
@@ -287,23 +347,28 @@ export function Studio({
     const prev = past.current.pop();
     if (!prev) return;
     future.current.push(project);
-    setHistoryTick({ undo: past.current.length > 0, redo: true });
+    setEditNotice(null);
     onChange(prev);
   };
   const redo = () => {
     const next = future.current.pop();
     if (!next) return;
     past.current.push(project);
-    setHistoryTick({ undo: true, redo: future.current.length > 0 });
+    setEditNotice(null);
     onChange(next);
   };
-  const actions = useRef({ selection, onChange: edit, setSelection, setTool, undo, redo });
-  actions.current = { selection, onChange: edit, setSelection, setTool, undo, redo };
+  const actions = useRef({ view, selection, onChange: edit, setSelection, setTool, undo, redo });
+  actions.current = { view, selection, onChange: edit, setSelection, setTool, undo, redo };
 
-  const materials = useMemo(() => mergeLibrary(addedMaterials), [addedMaterials]);
-  const assemblies = useMemo(() => mergeAssemblies(addedAssemblies), [addedAssemblies]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const materials = useMemo(() => allMaterials(), [databases, project.constructions]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const assemblies = useMemo(() => allAssemblies(), [databases, project.constructions]);
+  /** The Catalogue row the inspector shows, until something in the project is picked or the Catalogue is left. */
+  const leaveCatalogue = () => setSelection(current => (current.kind === 'catalog' ? { kind: 'project' } : current));
   const changeStep = (next: BuildStep) => {
     setStep(next);
+    leaveCatalogue();
     setView('model');
     setLayersOpen(false);
     if (next !== 'spaces') {
@@ -315,29 +380,48 @@ export function Studio({
       return owner && owner !== next ? { kind: 'select' } : current;
     });
   };
+  /** The optional phase. Turning it off deletes nothing: its items are in Spaces and Loads again. */
+  const setFixturesPhase = (on: boolean) => {
+    edit({ ...project, fixturesPhase: on });
+    if (on) {
+      changeStep('fixtures');
+      setSidePanel('catalog');
+    } else if (step === 'fixtures') changeStep('spaces');
+  };
+  /** From the Library: the Catalogue, at one database's items. */
+  const showDatabase = (databaseId: string, phase: 'spaces' | 'systems') => {
+    changeStep(phase);
+    setSidePanel('catalog');
+    setQuery('');
+    setSpaceQuery('');
+    setCatalogFamily('all');
+    setCatalogSource(databaseId);
+  };
   const select = (next: Selection) => {
     setSelection(next);
-    const target = stepForSelection(next);
+    const target = stepForSelection(project, next);
     // Selecting an item always moves to the phase that owns it (Check keeps its issue list open).
-    // Fixtures are placed and moved in Spaces as well as in Loads.
-    const stays = step === 'spaces' && next.kind === 'load' && isFixtureLoad((project.loads ?? []).find(item => item.id === next.id)?.loadId ?? '');
+    // Without a phase of their own, fixtures are placed and moved in Spaces as well as in Loads.
+    const stays = step === 'spaces' && !project.fixturesPhase && next.kind === 'load' && isFixtureLoad((project.loads ?? []).find(item => item.id === next.id)?.loadId ?? '');
     if (target && step !== 'check' && target !== step && !stays) changeStep(target);
   };
+  const catalogPick = { token: selection.kind === 'catalog' ? selection.token : null, pick: (token: string) => setSelection({ kind: 'catalog', token }) };
   const soleInterface = (roomId: string, anchor: string) => {
     const matches = interfaceTargets(project.rooms).filter(target => target.sides.some(side => side.roomId === roomId && side.anchor === anchor));
     return matches.length === 1 ? matches[0] : null;
   };
   const paintWall = (next: Selection, typeId: string) => {
-    const type = WALL_TYPES.find(item => item.id === typeId);
-    if (!type) return false;
+    // A wall kind, or a wall construction.
+    const wall = getAssembly(WALL_TYPES.find(item => item.id === typeId)?.assemblyId ?? typeId);
+    if (wall?.category !== 'wall') return false;
     if (next.kind === 'surface' && next.face === 'walls') {
       if (next.wallFace) {
         const sole = soleInterface(next.roomId, `f:${next.wallFace}`);
-        edit(sole ? setInterfaceAssembly(project, sole.key, type.assemblyId, assemblies) : setWallAssembly(project, next.roomId, next.wallFace, type.assemblyId, assemblies));
+        edit(sole ? setInterfaceAssembly(project, sole.key, wall.id, assemblies) : setWallAssembly(project, next.roomId, next.wallFace, wall.id, assemblies));
       }
       if (next.edge != null) {
         const sole = soleInterface(next.roomId, `e:${next.edge}`);
-        edit(sole ? setInterfaceAssembly(project, sole.key, type.assemblyId, assemblies) : setEdgeAssembly(project, next.roomId, next.edge, type.assemblyId, assemblies));
+        edit(sole ? setInterfaceAssembly(project, sole.key, wall.id, assemblies) : setEdgeAssembly(project, next.roomId, next.edge, wall.id, assemblies));
       }
       setSelection(next);
       return true;
@@ -345,7 +429,7 @@ export function Studio({
     if (next.kind === 'interface') {
       const hit = findInterface(project.rooms, next.key);
       const side = hit && hit.sides.length === 1 ? hit.sides[0] : undefined;
-      edit(setInterfaceAssembly(project, next.key, type.assemblyId, assemblies));
+      edit(setInterfaceAssembly(project, next.key, wall.id, assemblies));
       if (side?.anchor.startsWith('f:')) {
         const face = side.anchor.slice(2);
         if (face === 'px' || face === 'nx' || face === 'py' || face === 'ny') {
@@ -365,10 +449,29 @@ export function Studio({
     }
     return false;
   };
+  /** A floor, ceiling or roof on the space here, or a door or window construction on one that is there. */
+  const dropStackup = (assemblyId: string, at: { xM: number; yM: number } | { roomId: string; openingId: string } | { roomId: string }): string | void => {
+    const assembly = getAssembly(assemblyId);
+    if (!assembly) return 'That construction is no longer in the Library.';
+    if ('openingId' in at) {
+      edit(setOpeningAssembly(project, at.roomId, at.openingId, assembly));
+      setSelection({ kind: 'opening', roomId: at.roomId, id: at.openingId });
+      return;
+    }
+    const room = 'roomId' in at ? project.rooms.find(item => item.id === at.roomId) : roomAtPoint(project.rooms, at.xM, at.yM);
+    if (!room) return `Drop the ${assembly.category} in a space.`;
+    const next = setFaceAssembly(project, room.id, assembly);
+    if (next === project) return 'That construction does not go on a space.';
+    edit(next);
+    setSelection({ kind: 'surface', roomId: room.id, face: assembly.category === 'floor' ? 'floor' : 'ceiling' });
+  };
   const chooseView = (next: Selection) => {
     if (wallTypeId && paintWall(next, wallTypeId)) return;
     select(next);
   };
+  useEffect(() => {
+    if (view !== 'schedule') setPrintRequest(0);
+  }, [view]);
   useEffect(() => {
     if (scene === '3d' && view === 'model') return;
     setWalk(null);
@@ -376,11 +479,13 @@ export function Studio({
   }, [scene, view]);
   const validation = useMemo(() => validateModel(projectToBuildingModel(project)), [project]);
   /** Duct clashes in the 3D model: listed in Check and marked in the Plan and 3D views. */
-  const clashes = useMemo(() => projectClashes(project), [project]);
+  const sceneFound = useMemo(() => sceneChecks(project), [project]);
+  const clashes = sceneFound.clashes;
   const clashRuns = useMemo(() => new Set(clashes.flatMap(clash => (clash.kind === 'duct' ? [clash.runId, clash.otherId] : [clash.runId]))), [clashes]);
   const checks = useMemo(() => {
     const geometry = validation.issues.flatMap(issue =>
-      issue.severity === 'error' || issue.severity === 'warning'
+      // Check says these two itself, with the wall's name.
+      (issue.severity === 'error' || issue.severity === 'warning') && issue.code !== 'room-overlap' && issue.code !== 'opening-span'
         ? [{
             id: `${issue.code}-${issue.subjectId ?? ''}-${issue.message}`,
             severity: issue.severity,
@@ -389,8 +494,11 @@ export function Studio({
           }]
         : [],
     );
-    return buildChecks(project, geometry, clashes);
-  }, [project, validation, clashes]);
+    return buildChecks(project, geometry, sceneFound);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- databases: newer data for imported items.
+  }, [project, validation, sceneFound, databases]);
+  const airBalance = buildingAir(project);
+  const checkFilter = pickedFilter === 'fixtures' && !project.fixturesPhase ? 'all' : pickedFilter;
   const visibleChecks = checks.filter(issue => checkFilter === 'all' || issue.step === checkFilter);
 
   useEffect(() => {
@@ -401,9 +509,7 @@ export function Studio({
     setFitToken(token => token + 1);
     setTemplateName(`${project.name} template`);
     setExpandedUnits(new Set());
-    past.current = [];
-    future.current = [];
-    setHistoryTick({ undo: false, redo: false });
+    setEditNotice(null);
   }, [project.id]);
 
   useEffect(() => {
@@ -431,6 +537,12 @@ export function Studio({
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const current = actions.current;
+      // A window over the app has the keys.
+      if (windowOpen()) return;
+      const target = event.target as HTMLElement | null;
+      // Undo in a field is the browser's: it takes back the typing, not the project.
+      const typing = !!target && (target.tagName === 'TEXTAREA' || target.isContentEditable || (target instanceof HTMLInputElement && !['checkbox', 'radio', 'range', 'button'].includes(target.type)));
+      if (typing && (event.ctrlKey || event.metaKey)) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
         event.preventDefault();
         if (event.shiftKey) current.redo();
@@ -442,13 +554,14 @@ export function Studio({
         current.redo();
         return;
       }
-      const target = event.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) return;
       if (event.key === 'Escape') {
         current.setTool({ kind: 'select' });
         setWallTypeId(null);
       }
-      if (event.key !== 'Delete') return;
+      // The Library doesn't show what is selected.
+      // The delete key of a Mac is Backspace.
+      if ((event.key !== 'Delete' && event.key !== 'Backspace') || (current.view !== 'model' && current.view !== 'schedule')) return;
       if (current.selection.kind === 'room') {
         current.onChange(removeRoom(project, current.selection.id));
         current.setSelection({ kind: 'project' });
@@ -456,11 +569,8 @@ export function Studio({
         current.onChange(removeEquipment(project, current.selection.id));
         current.setSelection({ kind: 'project' });
       } else if (current.selection.kind === 'opening') {
-        const opening = current.selection;
-        const room = project.rooms.find(item => item.id === opening.roomId);
-        if (!room) return;
-        current.onChange(updateRoom(project, room.id, { openings: room.openings.filter(item => item.id !== opening.id) }));
-        current.setSelection({ kind: 'room', id: room.id });
+        current.onChange(removeOpening(project, current.selection.roomId, current.selection.id));
+        current.setSelection({ kind: 'room', id: current.selection.roomId });
       } else if (current.selection.kind === 'wallRun') {
         current.onChange(removeWallRun(project, current.selection.id));
         current.setSelection({ kind: 'project' });
@@ -469,6 +579,9 @@ export function Studio({
         current.setSelection({ kind: 'wallRun', id: current.selection.wallId });
       } else if (current.selection.kind === 'duct') {
         current.onChange(removeDuct(project, current.selection.id));
+        current.setSelection({ kind: 'project' });
+      } else if (current.selection.kind === 'point') {
+        current.onChange(removeControlPoint(project, current.selection.id));
         current.setSelection({ kind: 'project' });
       } else if (current.selection.kind === 'load') {
         current.onChange(removeLoad(project, current.selection.id));
@@ -484,33 +597,12 @@ export function Studio({
 
   const customTemplate = templates.find(item => item.id === project.createdFrom.templateId);
 
-  const constructionExport = () => {
-    const construction = buildConstructionSchedule(project, assemblies, materials);
-    return { construction, constructionBom: buildConstructionBom(construction, project.units) };
-  };
-  const exportSchedule = () => {
-    const lines = buildSchedule(project);
-    const built = constructionExport();
-    downloadText(`${fileSlug(project.name)}-schedule.csv`, scheduleCsv(project, lines, buildBom(lines), built.construction, built.constructionBom), 'text/csv');
-    setExportOpen(false);
-  };
-  const exportSummary = () => {
-    const lines = buildSchedule(project);
-    const built = constructionExport();
-    downloadText(
-      `${fileSlug(project.name)}-summary.json`,
-      JSON.stringify(projectSummary(project, lines, buildBom(lines), built.construction, built.constructionBom), null, 2),
-      'application/json'
-    );
-    setExportOpen(false);
-  };
-  const placeOpening = (roomId: string, kind: 'door' | 'window', face?: WallFace) => {
-    const room = project.rooms.find(item => item.id === roomId);
-    if (!room) return;
-    const next = addOpening(room, kind, face);
-    const created = next.openings[next.openings.length - 1];
-    edit(updateRoom(project, room.id, { openings: next.openings }));
-    setSelection({ kind: 'opening', roomId: room.id, id: created.id });
+  const placeOpening = (roomId: string, kind: 'door' | 'window', wall: WallRef, offsetM?: number, assemblyId?: string) => {
+    const next = placeOpeningOnRoom(project, roomId, kind, wall, offsetM, assemblyId);
+    if (next === project) return;
+    const openings = next.rooms.find(item => item.id === roomId)!.openings;
+    edit(next);
+    select({ kind: 'opening', roomId, id: openings[openings.length - 1].id });
   };
   const startWalk = (roomId: string | null, full = false) => {
     setView('model');
@@ -525,11 +617,23 @@ export function Studio({
     setSelection(next);
     setNameFocus(token => token + 1);
   };
-  const menuItems = (next: Selection) => {
+  /** Add a door or window to a wall: where it was clicked, or in its middle, or as near as there is room. */
+  const wallMenu = (roomId: string, wall: WallRef, middleM: number | undefined, at: { xM: number; yM: number } | undefined): MenuEntry[] => {
+    const room = project.rooms.find(item => item.id === roomId);
+    const line = room && wallLineOf(room, wall);
+    if (!line) return [];
+    const along = at ? (at.xM - line.x0) * line.dx + (at.yM - line.y0) * line.dy : middleM;
+    return (['door', 'window'] as const).map(kind => {
+      const from = along == null ? undefined : along - openingWidth(kind, project.units) / 2;
+      const full = freeSpotOnWall(project, roomId, kind, wall, from) == null;
+      return { id: kind, label: `Add ${kind}`, disabled: full, detail: full ? 'No room left on this wall' : undefined, run: () => placeOpening(roomId, kind, wall, from) };
+    });
+  };
+  const menuItems = (next: Selection, at?: { xM: number; yM: number }): MenuEntry[] => {
     if (next.kind === 'project') {
       return [
         { id: 'rename', label: 'Rename', run: () => renameSelection(next) },
-        { id: 'delete', label: 'Delete project', danger: true, run: onDeleteProject },
+        { id: 'delete', label: 'Delete project', danger: true, run: () => setDeleteAsked(true) },
       ];
     }
     if (next.kind === 'room') {
@@ -539,12 +643,14 @@ export function Studio({
         { id: 'delete', label: 'Delete', danger: true, run: () => { edit(removeRoom(project, next.id)); setSelection({ kind: 'project' }); } },
       ];
     }
-    if (next.kind === 'surface' && next.face === 'walls' && next.wallFace) {
-      const face = next.wallFace;
-      return [
-        { id: 'door', label: 'Add door', run: () => placeOpening(next.roomId, 'door', face) },
-        { id: 'window', label: 'Add window', run: () => placeOpening(next.roomId, 'window', face) },
-      ];
+    if (next.kind === 'surface' && next.face === 'walls') {
+      if (next.edge != null) return wallMenu(next.roomId, { edge: next.edge }, undefined, at);
+      return next.wallFace ? wallMenu(next.roomId, { face: next.wallFace }, undefined, at) : [];
+    }
+    if (next.kind === 'interface') {
+      const side = findInterface(project.rooms, next.key)?.sides[0];
+      const wall = side && anchorWall(side.anchor);
+      return side && wall ? wallMenu(side.roomId, wall, (side.startM + side.endM) / 2, at) : [];
     }
     if (next.kind === 'opening') {
       const opening = next;
@@ -552,12 +658,7 @@ export function Studio({
         id: 'delete',
         label: 'Delete',
         danger: true,
-        run: () => {
-          const room = project.rooms.find(item => item.id === opening.roomId);
-          if (!room) return;
-          edit(updateRoom(project, room.id, { openings: room.openings.filter(item => item.id !== opening.id) }));
-          setSelection({ kind: 'room', id: room.id });
-        },
+        run: () => { edit(removeOpening(project, opening.roomId, opening.id)); setSelection({ kind: 'room', id: opening.roomId }); },
       }];
     }
     if (next.kind === 'equipment') {
@@ -577,6 +678,9 @@ export function Studio({
     }
     if (next.kind === 'load') {
       return [{ id: 'delete', label: 'Delete', danger: true, run: () => { edit(removeLoad(project, next.id)); setSelection({ kind: 'project' }); } }];
+    }
+    if (next.kind === 'point') {
+      return [{ id: 'delete', label: 'Delete', danger: true, run: () => { edit(removeControlPoint(project, next.id)); setSelection({ kind: 'project' }); } }];
     }
     if (next.kind === 'outdoor') {
       return [
@@ -600,9 +704,9 @@ export function Studio({
     }
     return [];
   };
-  const openMenu = (selection: Selection, x: number, y: number) => {
+  const openMenu = (selection: Selection, x: number, y: number, at?: { xM: number; yM: number }) => {
     if (selection.kind === 'surface' && selection.face !== 'walls') return;
-    const items = menuItems(selection);
+    const items = menuItems(selection, at);
     if (items.length === 0) return;
     select(selection);
     setMenu({ x, y, items });
@@ -665,7 +769,7 @@ export function Studio({
         service: branch.run.service,
         ...(own && product.id !== branch.run.catalogId ? {} : { widthM: branch.run.widthM, heightM: branch.run.heightM }),
       });
-      return { tool, start: { x: Number(branch.x.toFixed(3)), y: Number(branch.y.toFixed(3)), splitDuctId: branch.run.id } };
+      return { tool, start: { x: Number(branch.x.toFixed(4)), y: Number(branch.y.toFixed(4)), splitDuctId: branch.run.id } };
     }
     const port = openPorts(project)
       .map(hit => ({ hit, distance: Math.hypot(hit.x - point.xM, hit.y - point.yM) }))
@@ -690,7 +794,7 @@ export function Studio({
         const fit = ductPairAllowed(product, system.kind, port.service) ? product : DUCT_CATALOG.find(entry => ductPairAllowed(entry, system!.kind, port.service));
         if (fit) {
           const tool = armDuct(fit.id, { systemId: system.id, service: port.service }, base.systems);
-          return { tool, start: { x: Number(port.x.toFixed(3)), y: Number(port.y.toFixed(3)), equipmentId: port.equipmentId, portId: port.portId } };
+          return { tool, start: { x: Number(port.x.toFixed(4)), y: Number(port.y.toFixed(4)), equipmentId: port.equipmentId, portId: port.portId } };
         }
       }
     }
@@ -720,7 +824,32 @@ export function Studio({
       select({ kind: 'duct', id: hopped.runId });
       return;
     }
+    if (issue.fix.kind === 'items') {
+      edit(updateItems(project, issue.fix.items));
+      return;
+    }
+    if (issue.fix.kind === 'room') {
+      edit(assignEquipmentRoom(project, issue.fix.equipmentId, issue.fix.roomId));
+      return;
+    }
+    if (issue.fix.kind === 'thermostat') {
+      const made = addThermostat(project, issue.fix.equipmentId);
+      if (made) {
+        edit(made.project);
+        setSelection(made.selection);
+        return;
+      }
+    }
     if (issue.selection) select(issue.selection);
+  };
+  /** A sensor or valve, dropped on the plan or in 3D. Returns why when it can't go there. */
+  const placeControl = (id: string, at: { xM: number; yM: number }, on?: Selection): string | void => {
+    const drop = controlDrop(project, id, at, on);
+    if (!drop.ok) return `${drop.text}.`;
+    const made = drop.project();
+    edit(made.project);
+    setLayers(current => (current.controls ? current : { ...current, controls: true }));
+    setSelection(made.selection);
   };
   /** Put one catalogue item on the plan in a system, or in none. */
   const putEquipment = (base: Project, product: CatalogProduct, point: { xM: number; yM: number }, systemId: string | null) => {
@@ -810,7 +939,7 @@ export function Studio({
     if (next === project) return 'Drop inside a space. Loads sit inside a space.';
     const created = (next.loads ?? [])[(next.loads ?? []).length - 1];
     edit(next);
-    // A fixture dropped in Spaces stays there: it is not in `project` yet for select() to see.
+    // A fixture dropped in Spaces or its own phase stays there: it is not in `project` yet for select() to see.
     if (created && isFixtureLoad(id)) setSelection({ kind: 'load', id: created.id });
     else if (created) select({ kind: 'load', id: created.id });
   };
@@ -834,6 +963,10 @@ export function Studio({
   /** What a catalogue drop at this point will do, for the hint at the cursor. Walls and openings are PlanView's. */
   const describeDrop = (drag: CatalogDrag, point: { xM: number; yM: number }, alt: boolean): DropHint | null => {
     const nameOf = (id: string | null | undefined) => project.systems.find(system => system.id === id)?.name ?? 'system';
+    if (drag.kind === 'control') {
+      const drop = controlDrop(project, drag.id, point);
+      return { text: drop.text, warn: !drop.ok };
+    }
     if (drag.kind === 'equipment') {
       const product = getProduct(drag.id);
       if (!product) return null;
@@ -856,6 +989,11 @@ export function Studio({
       return { text: pack ? `Places ${pack.name}` : 'Places the system template' };
     }
     if (drag.kind === 'outdoor') return { text: getOutdoorProduct(drag.id)?.name ?? 'Site item' };
+    if (drag.kind === 'stackup') {
+      const category = getAssembly(drag.id)?.category ?? 'floor';
+      const room = roomAtPoint(project.rooms, point.xM, point.yM);
+      return room ? { text: `${category === 'floor' ? 'Floor' : category === 'roof' ? 'Roof' : 'Ceiling'} of ${room.name}` } : { text: 'Drop in a space', warn: true };
+    }
     if (drag.kind === 'load') {
       const room = roomAtPoint(project.rooms, point.xM, point.yM);
       return room ? { text: `Into ${room.name}` } : { text: project.rooms.length === 0 ? 'Add a space first' : 'Drop inside a space', warn: true };
@@ -884,8 +1022,10 @@ export function Studio({
   };
   const stepCount = (id: BuildStep): string => {
     if (id === 'spaces') return `${project.rooms.length}`;
+    if (id === 'fixtures') return `${(project.loads ?? []).length - heatLoads(project.loads ?? []).length}`;
     if (id === 'loads') return `${heatLoads(project.loads ?? []).length}`;
     if (id === 'systems') return `${project.equipment.length}`;
+    if (id === 'controls') return `${points.length}`;
     return checks.length === 0 ? 'OK' : `${checks.length}`;
   };
   const toolHint = (): string => {
@@ -898,12 +1038,15 @@ export function Studio({
       if (product?.form !== 'area') return `Click where each ${name} goes. Esc stops.`;
       return scene === 'plan' ? `Drag to draw the ${name}. Esc stops.` : `Click where the ${name} goes. Esc stops.`;
     }
-    if (step === 'spaces') return selection.kind === 'outdoor' ? 'Drag to move it. Use its handles to turn and resize it.' : 'Drag a wall type, door, or window onto a wall.';
+    if (step === 'spaces') return selection.kind === 'outdoor' ? 'Drag to move it. Use its handles to turn and resize it.' : 'Drag a wall, door, or window onto a wall, and a floor, ceiling, or roof into a space.';
+    if (step === 'fixtures') return 'Drag fixtures and furniture into a space.';
     if (step === 'loads') return 'Set climate, then drag loads into a space.';
     if (step === 'systems') return 'Drag equipment, a system template, or a duct onto the plan. Double-click a unit to open its internals.';
+    if (step === 'controls') return 'Drag sensors into spaces and onto ducts, and valves onto units.';
     return checks.length === 0 ? 'No issues found.' : 'Select an issue on the left to see it on the plan.';
   };
 
+  const points = pointsList(project);
   const loadTotals = sumLoads(project, project.loads ?? []);
   const site = siteOf(project);
   const siteGapsList = siteMissing(site);
@@ -920,6 +1063,7 @@ export function Studio({
         ? `${formatNumber((site.heatingDbC * 9) / 5 + 32, 0)} °F`
         : `${formatNumber(site.heatingDbC, 1)} °C`;
   const wallType = wallTypeId ? WALL_TYPES.find(item => item.id === wallTypeId) : undefined;
+  const steps = STEPS.filter(item => item.id !== 'fixtures' || project.fixturesPhase);
   const stepLabel = STEPS.find(item => item.id === step)?.label ?? '';
   const activeTool = (kind: ToolKind) => tool.kind === kind && !wallTypeId;
   const ductPorts = openPorts(project).map(hit => {
@@ -930,6 +1074,8 @@ export function Studio({
     const equipment = item ? getProduct(item.catalogId) : undefined;
     return {
       hit,
+      item,
+      equipment,
       name: equipment?.model ?? 'Equipment',
       systemId: system?.id ?? '',
       systemName: system?.name ?? null,
@@ -938,6 +1084,50 @@ export function Studio({
       productId: product?.id ?? null,
     };
   });
+  const finding = sidePanel === 'project' && projectQuery.trim() !== '';
+  const showProject = sidePanel === 'project' && !finding;
+  const searchCatalogue = (phase: Exclude<BuildStep, 'check'>, text: string) => {
+    if (phase === 'spaces') setSpaceQuery(text);
+    if (phase === 'fixtures') setFixtureQuery(text);
+    if (phase === 'loads') {
+      setLoadQuery(text);
+      setLoadCategory('all');
+    }
+    if (phase === 'controls') setControlQuery(text);
+    if (phase === 'systems') {
+      setQuery(text);
+      setCatalogFamily('all');
+    }
+    setSidePanel('catalog');
+    if (phase !== step) changeStep(phase);
+  };
+  /** Which database the Catalogue lists, and the way to bring one in. */
+  const fromFilter = (kind: string, count: (item: (typeof databases)[number]) => number) => {
+    const on = databases.filter(item => !item.off && (count(item) > 0 || item.id === catalogSource));
+    const builtinOn = isSourceOn(undefined);
+    return (
+      <div className="catalog-from">
+        {on.length > 0 && (
+          <label>
+            <span>From</span>
+            <select value={catalogSource} onChange={event => setCatalogSource(event.target.value)}>
+              <option value="all">Everything</option>
+              {builtinOn && <option value="builtin">Built in</option>}
+              {on.map(item => (
+                <option key={item.id} value={item.id}>
+                  {item.name} ({count(item)})
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <button type="button" className="btn" title={`Open the Library to import a CSV or JSON file of your own ${kind}`} onClick={() => setView('library')}>
+          {databases.length > 0 ? 'Import' : `Import your own ${kind}`}
+        </button>
+      </div>
+    );
+  };
+  const otherPhases = (phase: Exclude<BuildStep, 'check'>, text: string) => <OtherPhases phase={phase} query={text} packages={packages} fixturesPhase={!!project.fixturesPhase} onGo={next => searchCatalogue(next, text)} />;
   const nextIssue = () => {
     if (visibleChecks.length === 0) return;
     const issue = visibleChecks[checkIndex % visibleChecks.length];
@@ -953,7 +1143,7 @@ export function Studio({
             ‹ Projects
           </button>
           <span className="mark">HP</span>
-          <input className="name-input" aria-label="Project name" value={project.name} onChange={event => edit({ ...project, name: event.target.value })} />
+          <ProjectName name={project.name} onRename={name => edit({ ...project, name })} />
         </div>
         <nav className="workspace-tabs" role="tablist" aria-label="Workspace">
           {CENTER_VIEWS.map(item => (
@@ -963,10 +1153,10 @@ export function Studio({
           ))}
         </nav>
         <div className="top-actions">
-          <button type="button" className="btn ghost" onClick={undo} disabled={!historyTick.undo} title="Undo (Ctrl+Z)">
+          <button type="button" className="btn ghost" onClick={undo} disabled={history.past.length === 0} title="Undo (Ctrl+Z)">
             Undo
           </button>
-          <button type="button" className="btn ghost" onClick={redo} disabled={!historyTick.redo} title="Redo (Ctrl+Shift+Z)">
+          <button type="button" className="btn ghost" onClick={redo} disabled={history.future.length === 0} title="Redo (Ctrl+Shift+Z)">
             Redo
           </button>
           <div className="menu">
@@ -983,21 +1173,24 @@ export function Studio({
             </button>
             {exportOpen && (
               <div className="menu-panel">
-                <button type="button" onClick={() => { exportSchedule(); setExportOpen(false); }}>
-                  Schedule CSV
+                <button type="button" title="Everything in this project, to keep or to open in another browser" onClick={() => { saveProjectFile(project); setExportOpen(false); }}>
+                  Project file
                 </button>
-                <button type="button" onClick={() => { exportSummary(); setExportOpen(false); }}>
-                  Project summary JSON
+                <button type="button" onClick={() => { exportSchedule(project, assemblies, materials, checks, 'xlsx'); setExportOpen(false); }}>
+                  All schedules, Excel
+                </button>
+                <button type="button" onClick={() => { exportSchedule(project, assemblies, materials, checks, 'csv'); setExportOpen(false); }}>
+                  All schedules, CSV
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     setView('schedule');
                     setExportOpen(false);
-                    window.setTimeout(() => window.print(), 50);
+                    setPrintRequest(token => token + 1);
                   }}
                 >
-                  Print schedule
+                  Print schedules
                 </button>
               </div>
             )}
@@ -1030,6 +1223,15 @@ export function Studio({
                 <button
                   type="button"
                   onClick={() => {
+                    setMoreOpen(false);
+                    onDuplicate();
+                  }}
+                >
+                  Duplicate project
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
                     setTemplateName(`${project.name} template`);
                     setTemplateOpen(true);
                     setMoreOpen(false);
@@ -1051,27 +1253,47 @@ export function Studio({
               </div>
             )}
           </div>
+          <HelpButton />
         </div>
       </header>
       {view === 'model' && (
         <nav className="step-bar" role="tablist" aria-label="Build steps">
-          {STEPS.map((item, index) => (
+          {steps.map((item, index) => (
             <Fragment key={item.id}>
               {index > 0 && <span className="step-sep" aria-hidden="true" />}
               <button type="button" role="tab" aria-selected={step === item.id} className={step === item.id ? 'active' : ''} onClick={() => changeStep(item.id)}>
                 <span className="step-n">{index + 1}</span>
+                <PhaseIcon phase={item.id} />
                 <span className="step-label">{item.label}</span>
                 <span className={`step-count${item.id === 'check' ? (checks.length > 0 ? ' warn' : ' ok') : ''}`}>{stepCount(item.id)}</span>
               </button>
+              {item.id === 'spaces' && !project.fixturesPhase && (
+                <button type="button" className="step-add" title="Add the optional Fixtures and furniture phase: toilets, sinks, tables, decor. Until then they are in Spaces." onClick={() => setFixturesPhase(true)}>
+                  + Fixtures
+                </button>
+              )}
             </Fragment>
           ))}
         </nav>
       )}
-      <div className={`studio-body${view === 'model' ? '' : ' is-wide'}`}>
+      {view === 'model' && (
+        <div className="pane-switch" role="group" aria-label="Show">
+          {(['panel', 'plan', 'details'] as const).map(entry => (
+            <button key={entry} type="button" className={pane === entry ? 'active' : ''} aria-pressed={pane === entry} onClick={() => setPane(entry)}>
+              {entry === 'panel' ? 'Project' : entry === 'plan' ? (scene === '3d' ? '3D' : 'Plan') : 'Details'}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className={`studio-body${view === 'model' ? ` show-${pane}` : ' is-wide'}`} style={{ '--side-w': `${side.width}px` } as CSSProperties}>
         {view === 'model' && (
+          <CatalogPick.Provider value={catalogPick}>
           <aside className="side" aria-label={`${stepLabel} panel`}>
             <div className="side-tabs" role="tablist" aria-label="Project and catalogue">
-              <button type="button" role="tab" aria-selected={sidePanel === 'project'} className={sidePanel === 'project' ? 'active' : ''} onClick={() => setSidePanel('project')}>
+              <button type="button" role="tab" aria-selected={sidePanel === 'project'} className={sidePanel === 'project' ? 'active' : ''} onClick={() => {
+                setSidePanel('project');
+                leaveCatalogue();
+              }}>
                 Project
               </button>
               <button type="button" role="tab" aria-selected={sidePanel === 'catalog'} className={sidePanel === 'catalog' ? 'active' : ''} onClick={() => setSidePanel('catalog')}>
@@ -1079,10 +1301,30 @@ export function Studio({
               </button>
             </div>
             <div className="side-scroll">
-              {sidePanel === 'project' && step === 'spaces' && (
+              {sidePanel === 'project' && step !== 'check' && (
+                <section className="panel-section is-search">
+                  <SearchBox label="Find in this project" value={projectQuery} onChange={setProjectQuery} />
+                </section>
+              )}
+              {finding && step !== 'check' && (
+                <ProjectResults
+                  project={project}
+                  query={projectQuery}
+                  phase={step}
+                  selection={selection}
+                  onSelect={select}
+                  onContextMenu={openMenu}
+                  onSearchCatalogue={() => searchCatalogue(step, projectQuery)}
+                  loopColor={id => loopSwatch((project.plantLoops ?? []).find(loop => loop.id === id) ?? { fluid: '', supplyC: null })}
+                />
+              )}
+              {showProject && step === 'spaces' && (
                 <section className="panel-section">
                   <header className="panel-head">
-                    <h3>Spaces</h3>
+                    <h3>
+                      <PhaseIcon phase="spaces" />
+                      Spaces
+                    </h3>
                     <div className="panel-actions">
                       <button type="button" className="panel-btn" onClick={() => pickTool('draw')}>
                         + Draw
@@ -1097,7 +1339,7 @@ export function Studio({
                       units={project.units}
                       onCreate={(lengthM, widthM, heightM) => {
                         const originX = project.rooms.reduce((max, room) => Math.max(max, room.xM + room.lengthM), 0);
-                        const room = buildDimensionedRoom(project.rooms.length);
+                        const room = buildDimensionedRoom(project.rooms.length, project.units);
                         edit({ ...project, rooms: [...project.rooms, { ...room, xM: project.rooms.length ? originX + 0.3 : 0, lengthM, widthM, heightM }] });
                         setSelection({ kind: 'room', id: room.id });
                         setShowDimensions(false);
@@ -1106,16 +1348,19 @@ export function Studio({
                     />
                   )}
                   {project.rooms.length === 0 ? (
-                    <p className="panel-empty">Draw walls or a room on the plan, or add a space by size.</p>
+                    <p className="panel-empty">Draw walls or a space on the plan, or add a space by size.</p>
                   ) : (
                     <ProjectTree scope="spaces" project={project} selection={selection} onSelect={select} onContextMenu={openMenu} />
                   )}
                 </section>
               )}
-              {sidePanel === 'project' && step === 'spaces' && (
+              {showProject && step === 'spaces' && (
                 <section className="panel-section">
                   <header className="panel-head">
-                    <h3>Site</h3>
+                    <h3>
+                      <LineIcon name="objects" />
+                      Site
+                    </h3>
                     <div className="panel-actions">
                       {(project.outdoor ?? []).length > 0 ? (
                         <button type="button" className="panel-btn" title="Take everything off the site. Undo brings it back." onClick={() => edit({ ...project, outdoor: [] })}>
@@ -1135,7 +1380,27 @@ export function Studio({
                   )}
                 </section>
               )}
-              {sidePanel === 'project' && step === 'loads' && (
+              {showProject && step === 'fixtures' && (
+                <section className="panel-section">
+                  <header className="panel-head">
+                    <h3>
+                      <PhaseIcon phase="fixtures" />
+                      Fixtures by space
+                    </h3>
+                    <div className="panel-actions">
+                      <button type="button" className="panel-btn" title="Leave out this optional phase. Nothing is deleted: its items are in Spaces and Loads again." onClick={() => setFixturesPhase(false)}>
+                        Turn off phase
+                      </button>
+                    </div>
+                  </header>
+                  {project.rooms.length === 0 ? (
+                    <p className="panel-empty">Add spaces first. Fixtures and furniture stand inside a space.</p>
+                  ) : (
+                    <LoadsTree project={project} only="fixtures" selection={selection} onSelect={select} onContextMenu={openMenu} />
+                  )}
+                </section>
+              )}
+              {showProject && step === 'loads' && (
                 <>
                   <section className="panel-section">
                     <header className="panel-head">
@@ -1148,6 +1413,7 @@ export function Studio({
                         onSelect={() => select({ kind: 'site' })}
                         content={
                           <>
+                            <ClimatePicture />
                             <strong>
                               <span>{site.station || 'Site climate'}</span>
                             </strong>
@@ -1170,22 +1436,28 @@ export function Studio({
                   </section>
                   <section className="panel-section">
                     <header className="panel-head">
-                      <h3>Loads by space</h3>
+                      <h3>
+                      <PhaseIcon phase="loads" />
+                      Loads by space
+                    </h3>
                       <span className="panel-meta" title="Sensible and latent heat, summed over each space">{formatPower(0, project.units).split(' ')[1]} · S, L</span>
                     </header>
                     {project.rooms.length === 0 ? (
                       <p className="panel-empty">Add spaces first. Each load sits inside a space.</p>
                     ) : (
-                      <LoadsTree project={project} selection={selection} onSelect={select} onContextMenu={openMenu} />
+                      <LoadsTree project={project} only={project.fixturesPhase ? 'heat' : 'all'} selection={selection} onSelect={select} onContextMenu={openMenu} />
                     )}
                   </section>
                 </>
               )}
-              {sidePanel === 'project' && step === 'systems' && (
+              {showProject && step === 'systems' && (
                 <>
                   <section className="panel-section">
                     <header className="panel-head">
-                      <h3>Systems</h3>
+                      <h3>
+                      <PhaseIcon phase="systems" />
+                      Systems
+                    </h3>
                       <button
                         type="button"
                         className="panel-btn"
@@ -1203,14 +1475,12 @@ export function Studio({
                       <ProjectTree scope="systems" project={project} selection={selection} onSelect={select} onContextMenu={openMenu} clashRuns={clashRuns} />
                     )}
                   </section>
-                                  <section className="panel-section">
+                  {ductPorts.length > 0 && (
+                  <section className="panel-section">
                     <header className="panel-head">
                       <h3>Open ports</h3>
                       <span className="panel-meta">{ductPorts.length}</span>
                     </header>
-                    {ductPorts.length === 0 ? (
-                      <p className="panel-empty">No open ports. Place ducted equipment, or every port already has a duct.</p>
-                    ) : (
                       <ul className="pick-list">
                         {ductPorts.map(port => (
                           <li key={`${port.hit.equipmentId}:${port.hit.portId}`}>
@@ -1220,6 +1490,7 @@ export function Studio({
                               onClick={() => select({ kind: 'equipment', id: port.hit.equipmentId })}
                             >
                               <i className="pick-swatch" style={{ background: ink(port.color) }} />
+                              {port.equipment && <ProductSymbol product={port.equipment} item={port.item} w={TREE_W} h={TREE_H} />}
                               <span>
                                 {port.name} · {port.service}
                               </span>
@@ -1228,14 +1499,15 @@ export function Studio({
                           </li>
                         ))}
                       </ul>
-                    )}
                   </section>
+                  )}
                   <section className="panel-section">
                     <header className="panel-head">
                       <h3>Piping</h3>
                       <button
                         type="button"
                         className="panel-btn"
+                        title="Piping between a coil and its plant. Pipe a coil from its unit, or add a loop."
                         onClick={() => {
                           const created = newPlantLoop('water', `Loop ${(project.plantLoops ?? []).length + 1}`);
                           edit({ ...project, plantLoops: [...(project.plantLoops ?? []), created] });
@@ -1245,14 +1517,12 @@ export function Studio({
                         + Loop
                       </button>
                     </header>
-                    {(project.plantLoops ?? []).length === 0 ? (
-                      <p className="panel-empty">No plant loops. Pipe a coil from its unit, or add a loop.</p>
-                    ) : (
+                    {(project.plantLoops ?? []).length > 0 && (
                       <ul className="pick-list">
                         {(project.plantLoops ?? []).map(loop => (
                           <li key={loop.id}>
                             <button type="button" className={selection.kind === 'loop' && selection.id === loop.id ? 'active' : ''} onClick={() => select({ kind: 'loop', id: loop.id })}>
-                              <i className="pick-swatch" style={{ background: ink(loopSwatch(loop)) }} />
+                              <LoopPicture color={loopSwatch(loop)} />
                               <span>{loop.name}</span>
                               <span className="pick-meta">{LOOP_FLUID_LABEL[loop.fluid]}</span>
                             </button>
@@ -1261,37 +1531,36 @@ export function Studio({
                       </ul>
                     )}
                   </section>
-                  <section className="panel-section">
-                    <header className="panel-head">
-                      <h3>Controls</h3>
-                      <span className="panel-meta">{(project.controlPoints ?? []).length}</span>
-                    </header>
-                    {(project.controlPoints ?? []).length === 0 ? (
-                      <p className="panel-empty">No sensors. Add them on a unit's sections or room sensors.</p>
-                    ) : (
-                      <ul className="pick-list">
-                        {(project.controlPoints ?? []).map(point => (
-                          <li key={point.id}>
-                            <button type="button" className={selection.kind === 'point' && selection.id === point.id ? 'active' : ''} onClick={() => select({ kind: 'point', id: point.id })}>
-                              <span>{`${point.tag} · ${SENSOR_LABEL[point.sensor]}`}</span>
-                              <span className="pick-meta">{pointPlace(project, point)}</span>
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </section>
                                 </>
+              )}
+              {showProject && step === 'controls' && (
+                <section className="panel-section">
+                  <header className="panel-head">
+                    <h3>
+                      <PhaseIcon phase="controls" />
+                      Points
+                    </h3>
+                    <span className="panel-meta" title="Analog and digital inputs and outputs">{ioCounts(points)}</span>
+                  </header>
+                  {points.length === 0 ? (
+                    <p className="panel-empty">No points yet. Drag sensors and valves in from the Catalogue. Units bring their own damper actuators and fans.</p>
+                  ) : (
+                    <PointsTree project={project} rows={points} selection={selection} onSelect={setSelection} onContextMenu={openMenu} />
+                  )}
+                </section>
               )}
               {sidePanel === 'project' && step === 'check' && (
                 <>
                   <section className="panel-section">
                     <header className="panel-head">
-                      <h3>Issues</h3>
+                      <h3>
+                      <PhaseIcon phase="check" />
+                      Issues
+                    </h3>
                       <span className="panel-meta">{checks.length}</span>
                     </header>
                     <div className="chip-row" role="group" aria-label="Issue group">
-                      {(['all', 'spaces', 'loads', 'systems'] as const).map(id => {
+                      {(['all', ...steps.flatMap(item => (item.id === 'check' ? [] : [item.id]))] as const).map(id => {
                         const count = id === 'all' ? checks.length : checks.filter(issue => issue.step === id).length;
                         return (
                           <button
@@ -1316,10 +1585,13 @@ export function Studio({
                         {visibleChecks.map(issue => (
                           <li key={issue.id} className={`check-row ${issue.severity}`}>
                             <button type="button" className="check-msg" disabled={!issue.selection} onClick={() => issue.selection && setSelection(issue.selection)}>
-                              <span className="check-sev">{issue.severity === 'planning' ? 'Planning' : issue.severity === 'error' ? 'Error' : 'Warning'}</span>
+                              <span className="check-sev">
+                                <PhaseIcon phase={issue.step} />
+                                {issue.severity === 'planning' ? 'Planning' : issue.severity === 'error' ? 'Error' : 'Warning'}
+                              </span>
                               <span>{issue.message}</span>
                             </button>
-                            {(issue.fix.kind === 'duct' || issue.fix.kind === 'hop') && (
+                            {(issue.fix.kind === 'duct' || issue.fix.kind === 'hop' || issue.fix.kind === 'items' || issue.fix.kind === 'room' || issue.fix.kind === 'thermostat') && (
                               <button type="button" className="panel-btn" onClick={() => runFix(issue)}>
                                 {issue.fixLabel}
                               </button>
@@ -1329,10 +1601,38 @@ export function Studio({
                       </ul>
                     )}
                   </section>
+                  {(airBalance.outdoorM3s > 0 || airBalance.exhaustM3s > 0) && (
+                    <section className="panel-section">
+                      <header className="panel-head">
+                        <h3>
+                        <PhaseIcon phase="systems" />
+                        Air balance
+                      </h3>
+                        <span className="panel-meta">Planning values</span>
+                      </header>
+                      <dl className="totals">
+                        <div>
+                          <dt>Outdoor air</dt>
+                          <dd>{formatFlow(airBalance.outdoorM3s, project.units)}</dd>
+                        </div>
+                        <div>
+                          <dt>Exhaust</dt>
+                          <dd>{formatFlow(airBalance.exhaustM3s, project.units)}</dd>
+                        </div>
+                        <div>
+                          <dt>Building</dt>
+                          <dd>{balanceWord(airBalance.outdoorM3s - airBalance.exhaustM3s, project.units)}</dd>
+                        </div>
+                      </dl>
+                    </section>
+                  )}
                   <section className="panel-section">
                     <header className="panel-head">
-                      <h3>Internal loads</h3>
-                      <span className="panel-meta">{heatLoads(project.loads ?? []).length} items</span>
+                      <h3>
+                      <PhaseIcon phase="loads" />
+                      Internal loads
+                    </h3>
+                      <span className="panel-meta">{plural(heatLoads(project.loads ?? []).length, 'item')}</span>
                     </header>
                     <dl className="totals">
                       <div>
@@ -1343,59 +1643,85 @@ export function Studio({
                         <dt>Latent</dt>
                         <dd>{formatPower(loadTotals.latentW, project.units)}</dd>
                       </div>
-                      <div>
-                        <dt>Moisture</dt>
-                        <dd>{formatNumber(loadTotals.moistureGh / 1000, 2)} kg/h</dd>
-                      </div>
-                      <div>
-                        <dt>CO₂</dt>
-                        <dd>{formatNumber(loadTotals.co2Ls, 3)} L/s</dd>
-                      </div>
-                      <div>
-                        <dt>CO</dt>
-                        <dd>{loadTotals.coMgS == null ? 'Not entered' : `${formatNumber(loadTotals.coMgS, 2)} mg/s`}</dd>
-                      </div>
+                      {!!loadTotals.coMgS && (
+                        <div>
+                          <dt>CO</dt>
+                          <dd>{showNumber(loadTotals.coMgS, 2)} mg/s</dd>
+                        </div>
+                      )}
                     </dl>
                   </section>
                 </>
               )}
               {sidePanel === 'catalog' && step === 'check' && (
                 <section className="panel-section">
-                  <p className="panel-empty">Nothing to place in Check. Use the Catalogue tab on Spaces, Loads, Equipment, or Ducts.</p>
+                  <p className="panel-empty">Check has nothing to place. Open the Catalogue of another phase:</p>
+                  <div className="panel-actions">
+                    {steps.filter(item => item.id !== 'check').map(item => (
+                      <button key={item.id} type="button" className="panel-btn" onClick={() => changeStep(item.id)}>
+                        <PhaseIcon phase={item.id} />
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
                 </section>
               )}
               {sidePanel === 'catalog' && step === 'spaces' && (
                 <section className="panel-section">
                   <header className="panel-head">
-                    <h3>Construction, fixtures and site</h3>
+                    <h3>
+                      <PhaseIcon phase="spaces" />
+                      {project.fixturesPhase ? 'Construction and site' : 'Construction, fixtures and site'}</h3>
                   </header>
-                  <input className="panel-search" placeholder="Search construction, fixtures and site" aria-label="Search construction, fixtures and site" value={spaceQuery} onChange={event => setSpaceQuery(event.target.value)} />
-                  <SpaceCatalogTree query={spaceQuery} tool={tool} onArmOutdoor={armOutdoor} />
+                  <SearchBox label={project.fixturesPhase ? 'Search construction and site' : 'Search construction, fixtures and site'} value={spaceQuery} onChange={setSpaceQuery} />
+                  {fromFilter('materials and stackups', item => item.assemblies.length)}
+                  <SpaceCatalogTree query={spaceQuery} source={catalogSource} withFixtures={!project.fixturesPhase} tool={tool} onArmOutdoor={armOutdoor} />
+                  {otherPhases('spaces', spaceQuery)}
+                </section>
+              )}
+              {sidePanel === 'catalog' && step === 'fixtures' && (
+                <section className="panel-section">
+                  <header className="panel-head">
+                    <h3>
+                      <PhaseIcon phase="fixtures" />
+                      Fixtures and furniture
+                    </h3>
+                  </header>
+                  <SearchBox label="Search fixtures and furniture" value={fixtureQuery} onChange={setFixtureQuery} />
+                  <FixtureCatalogTree query={fixtureQuery} />
+                  {otherPhases('fixtures', fixtureQuery)}
                 </section>
               )}
               {sidePanel === 'catalog' && step === 'loads' && (
                 <section className="panel-section">
                   <header className="panel-head">
-                    <h3>Loads</h3>
+                    <h3>
+                      <PhaseIcon phase="loads" />
+                      Loads
+                    </h3>
                   </header>
-                  <input className="panel-search" placeholder="Search loads" aria-label="Search loads" value={loadQuery} onChange={event => setLoadQuery(event.target.value)} />
+                  <SearchBox label="Search loads" value={loadQuery} onChange={setLoadQuery} />
                   <div className="chip-row" role="group" aria-label="Load category">
-                    {(['all', ...LOAD_CATEGORY_ORDER] as const).map(id => (
+                    {(['all', ...LOAD_CATEGORY_ORDER.filter(id => id !== 'fixtures' || !project.fixturesPhase)] as const).map(id => (
                       <button key={id} type="button" className={loadCategory === id ? 'active' : ''} aria-pressed={loadCategory === id} onClick={() => setLoadCategory(id)}>
                         {id === 'all' ? 'All' : LOAD_CATEGORY_LABEL[id]}
                       </button>
                     ))}
                   </div>
-                  <LoadCatalogTree query={loadQuery} category={loadCategory} units={project.units} />
+                  <LoadCatalogTree query={loadQuery} category={project.fixturesPhase && loadCategory === 'fixtures' ? 'all' : loadCategory} units={project.units} withFixtures={!project.fixturesPhase} />
+                  {otherPhases('loads', loadQuery)}
                   <p className="panel-note">Drag a load into a space. The heat beside each is sensible and latent together. Defaults are from ASHRAE Handbook—Fundamentals 2025, Ch. 18.</p>
                 </section>
               )}
               {sidePanel === 'catalog' && step === 'systems' && (
                 <section className="panel-section">
                   <header className="panel-head">
-                    <h3>Equipment and ducts</h3>
+                    <h3>
+                      <PhaseIcon phase="systems" />
+                      Equipment and ducts
+                    </h3>
                   </header>
-                  <input className="panel-search" placeholder="Search equipment, templates, ducts" aria-label="Search equipment and ducts" value={query} onChange={event => setQuery(event.target.value)} />
+                  <SearchBox label="Search equipment, templates, ducts" value={query} onChange={setQuery} />
                   <div className="chip-row" role="group" aria-label="Equipment family">
                     {(['all', ...FAMILY_ORDER] as const).map(id => (
                       <button key={id} type="button" className={catalogFamily === id ? 'active' : ''} aria-pressed={catalogFamily === id} onClick={() => setCatalogFamily(id)}>
@@ -1403,23 +1729,50 @@ export function Studio({
                       </button>
                     ))}
                   </div>
+                  {fromFilter('equipment', item => item.products.length)}
                   <CatalogTree
                     query={query}
+                    source={catalogSource}
                     family={catalogFamily}
                     category="all"
-                    armedId={null}
                     showDucts={catalogFamily === 'all'}
                     ductsOnly={false}
-                    onArm={() => {}}
-                    onArmDuct={() => {}}
+                    units={project.units}
                   />
+                  {otherPhases('systems', query)}
                   <p className="panel-note">Drag equipment or a template onto the plan. Drag a duct to start a run, then click to bend.</p>
                 </section>
               )}
+              {sidePanel === 'catalog' && step === 'controls' && (
+                <section className="panel-section">
+                  <header className="panel-head">
+                    <h3>
+                      <PhaseIcon phase="controls" />
+                      Sensors and valves
+                    </h3>
+                  </header>
+                  <SearchBox label="Search sensors and valves" value={controlQuery} onChange={setControlQuery} />
+                  <ControlCatalogTree query={controlQuery} />
+                  {otherPhases('controls', controlQuery)}
+                </section>
+              )}
             </div>
+            <div className="side-grip" {...side.grip} />
           </aside>
+          </CatalogPick.Provider>
         )}
         <section className="stage">
+          {editNotice && (
+            <div className="edit-notice" role="status">
+              <span>{editNotice}</span>
+              <button type="button" className="btn" onClick={undo}>
+                Undo
+              </button>
+              <button type="button" className="btn ghost icon" aria-label="Close" onClick={() => setEditNotice(null)}>
+                ×
+              </button>
+            </div>
+          )}
           {view === 'model' && (
             <>
               <div className={`stage-canvas${walk ? ' is-walking' : ''}${walk?.full ? ' is-full' : ''}`}>
@@ -1437,7 +1790,7 @@ export function Studio({
                     onToggleInternals={toggleInternals}
                     onSelect={chooseView}
                     onDrawRoom={rect => {
-                      const room = buildDrawnRoom(rect, project.rooms.length);
+                      const room = buildDrawnRoom(rect, project.rooms.length, project.units);
                       edit({ ...project, rooms: [...project.rooms, room] });
                       select({ kind: 'room', id: room.id });
                     }}
@@ -1457,20 +1810,15 @@ export function Studio({
                       if (created) select({ kind: 'duct', id: created.id });
                     }}
                     onCloseSpace={points => {
-                      const room = buildOutlineRoom(points, project.rooms.length);
+                      const room = buildOutlineRoom(points, project.rooms.length, project.units);
                       if (!room) return;
                       edit({ ...project, rooms: [...project.rooms, room] });
                       select({ kind: 'room', id: room.id });
                       setTool({ kind: 'select' });
                     }}
-                    onPlaceOpening={(spot, kind) => {
+                    onPlaceOpening={(spot, kind, assemblyId) => {
                       if (spot.roomId && spot.face) {
-                        const next = placeOpeningOnRoom(project, spot.roomId, kind, spot.face, spot.offsetM);
-                        if (next === project) return;
-                        const room = next.rooms.find(item => item.id === spot.roomId);
-                        const created = room?.openings[room.openings.length - 1];
-                        edit(next);
-                        if (created) select({ kind: 'opening', roomId: spot.roomId, id: created.id });
+                        placeOpening(spot.roomId, kind, openingWall(spot), spot.offsetM, assemblyId);
                         return;
                       }
                       if (!spot.wallId) return;
@@ -1486,9 +1834,12 @@ export function Studio({
                     onPlaceLoad={placeLoad}
                     onPlaceOutdoor={placeOutdoor}
                     onChangeOutdoor={(id, patch) => edit(updateOutdoor(project, id, patch))}
+                    onPlaceControl={placeControl}
+                    onMovePoint={(id, to) => edit(moveControlPoint(project, id, to))}
                     onBeginDuct={beginDuctAt}
                     describeDrop={describeDrop}
                     onPaintWall={paintWall}
+                    onDropStackup={dropStackup}
                     onMoveLoad={(id, xM, yM) => edit(updateLoad(project, id, { xM, yM }))}
                     onMoveLight={(id, lights) => edit(updateLoad(project, id, { lights }))}
                     onRotateLoad={(id, yawDeg) => edit(updateLoad(project, id, { yawDeg }))}
@@ -1496,13 +1847,18 @@ export function Studio({
                     onRoomsChange={rooms => edit({ ...project, rooms })}
                     onNorthChange={deg => edit({ ...project, northDeg: deg === 0 ? undefined : deg })}
                     onMoveSpace={(roomId, dx, dy) => {
-                      const shift = <T extends { xM: number; yM: number }>(item: T): T => ({ ...item, xM: Number((item.xM + dx).toFixed(3)), yM: Number((item.yM + dy).toFixed(3)) });
+                      const shift = <T extends { xM: number; yM: number }>(item: T): T => ({ ...item, xM: Number((item.xM + dx).toFixed(4)), yM: Number((item.yM + dy).toFixed(4)) });
                       edit(
                         syncDuctPorts({
                           ...project,
                           rooms: project.rooms.map(room => (room.id === roomId ? translateRoom(room, dx, dy) : room)),
                           equipment: project.equipment.map(item => (item.roomId === roomId ? shift(item) : item)),
                           loads: (project.loads ?? []).map(item => (item.roomId === roomId ? shift(item) : item)),
+                          controlPoints: (project.controlPoints ?? []).map(point =>
+                            point.location.kind === 'room' && point.location.roomId === roomId && point.location.xM != null && point.location.yM != null
+                              ? { ...point, location: shift({ ...point.location, xM: point.location.xM, yM: point.location.yM }) }
+                              : point,
+                          ),
                         })
                       );
                     }}
@@ -1551,13 +1907,16 @@ export function Studio({
                       }}
                       onSelect={chooseView}
                       onDrawRoom={rect => {
-                        const room = buildDrawnRoom(rect, project.rooms.length);
+                        const room = buildDrawnRoom(rect, project.rooms.length, project.units);
                         edit({ ...project, rooms: [...project.rooms, room] });
                         select({ kind: 'room', id: room.id });
                       }}
                       onPlace={placeEquipment}
                       onPlaceLoad={placeLoad}
                       onPlaceOutdoor={placeOutdoor}
+                      onPaintWall={paintWall}
+                      onDropStackup={dropStackup}
+                      onPlaceControl={placeControl}
                       onContextMenu={openMenu}
                       walk={walk}
                       simulation={simulating === 'off' ? null : simulationShown}
@@ -1575,7 +1934,7 @@ export function Studio({
                       className={activeTool(kind) ? 'active' : ''}
                       aria-pressed={activeTool(kind)}
                       disabled={kind === 'place' && !lastProductId}
-                      title={kind === 'place' && !lastProductId ? 'Pick equipment in the catalog first' : TOOL_LABEL[kind]}
+                      title={kind === 'place' && !lastProductId ? 'Pick equipment in the Catalogue first' : TOOL_LABEL[kind]}
                       onClick={() => pickTool(kind)}
                     >
                       <DrawIcon kind={kind} />
@@ -1685,6 +2044,15 @@ export function Studio({
                     </button>
                   </span>
                 )}
+                {step === 'controls' && (
+                  <div className="chip-row layer-chips" role="group" aria-label="Controls layers">
+                    {SYSTEM_LAYERS.map(entry => (
+                      <button key={entry.key} type="button" className={layers[entry.key] ? 'active' : ''} aria-pressed={layers[entry.key]} title={entry.hint} onClick={() => setLayers(current => ({ ...current, [entry.key]: !current[entry.key] }))}>
+                        {entry.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {step === 'systems' &&
                   (tool.kind === 'duct' ? (
                     <DuctBar project={project} tool={tool} showSize={layers.ductWidth} onShowSize={show => setLayers(current => ({ ...current, ductWidth: show }))} onChange={setTool} />
@@ -1738,22 +2106,39 @@ export function Studio({
               </div>
             </>
           )}
-          {view === 'schedule' && <SchedulePanel project={project} assemblies={assemblies} materials={materials} />}
-          {view === 'library' && <LibraryPanel added={addedMaterials} onChange={onLibraryChange} addedAssemblies={addedAssemblies} onAssembliesChange={onAssembliesChange} />}
-          {view === 'boundary' && <BoundaryPanel project={project} />}
+          {view === 'schedule' && (
+            <SchedulePanel
+              project={project}
+              assemblies={assemblies}
+              materials={materials}
+              checks={checks}
+              selection={selection}
+              inspector={<Inspector project={project} selection={selection} materials={materials} assemblies={assemblies} onChange={edit} onSelect={setSelection} onDeleteProject={() => setDeleteAsked(true)} nameFocus={nameFocus} expandedUnits={expandedUnits} internalsLayer={layers.internals} onToggleInternals={toggleInternals} />}
+              printRequest={printRequest}
+              onSelect={setSelection}
+              onShow={(next, to) => {
+                setCameraPose(to === '3d' ? 'orbit' : 'top');
+                setScene(to);
+                setView('model');
+                select(next);
+              }}
+              onGo={changeStep}
+            />
+          )}
+          {view === 'library' && <LibraryPanel projects={projects} onShowInCatalogue={showDatabase} />}
         </section>
         {view === 'model' && (
-          <Inspector project={project} selection={selection} materials={materials} assemblies={assemblies} onChange={edit} onSelect={select} onDeleteProject={onDeleteProject} nameFocus={nameFocus} expandedUnits={expandedUnits} internalsLayer={layers.internals} onToggleInternals={toggleInternals} />
+          <Inspector project={project} selection={selection} materials={materials} assemblies={assemblies} onChange={edit} onSelect={select} onDeleteProject={() => setDeleteAsked(true)} nameFocus={nameFocus} expandedUnits={expandedUnits} internalsLayer={layers.internals} onToggleInternals={toggleInternals} />
         )}
       </div>
       <footer className="statusbar">
         <SettingsButton />
-        <span>{project.buildingType}{project.subtype ? ` · ${project.subtype}` : ''}</span>
-        <span>{project.units === 'IP' ? 'IP display' : 'SI display'}</span>
+        <span>{BUILDING_TYPES.find(item => item.id === project.buildingType)?.label}{project.subtype ? ` · ${project.subtype}` : ''}</span>
+        <span>{project.units === 'IP' ? 'Feet and °F' : 'Metres and °C'}</span>
         <span>
-          {project.rooms.length} spaces · {project.equipment.length} items · {project.systems.length} systems
+          {plural(project.rooms.length, 'space')} · {plural(project.equipment.length, 'item')} · {plural(project.systems.length, 'system')}
         </span>
-        <span>solver not connected</span>
+        <span title="Every number is a planning assumption, to be checked by an engineer">Planning estimates</span>
       </footer>
       {templateOpen && (
         <form
@@ -1779,8 +2164,32 @@ export function Studio({
           </div>
         </form>
       )}
+      {deleteAsked && <DeleteProject project={project} onConfirm={onDeleteProject} onClose={() => setDeleteAsked(false)} />}
       {menu && <ContextMenu x={menu.x} y={menu.y} title={menu.title} items={menu.items} onClose={() => setMenu(null)} />}
     </div>
+  );
+}
+
+/** One undo step for a new name, not one for each letter. */
+function ProjectName({ name, onRename }: { name: string; onRename: (name: string) => void }) {
+  const [text, setText] = useState(name);
+  useEffect(() => setText(name), [name]);
+  const keep = () => {
+    const next = text.trim();
+    if (!next) setText(name);
+    else if (next !== name) onRename(next);
+  };
+  return (
+    <input
+      className="name-input"
+      aria-label="Project name"
+      value={text}
+      onChange={event => setText(event.target.value)}
+      onBlur={keep}
+      onKeyDown={event => {
+        if (event.key === 'Enter') event.currentTarget.blur();
+      }}
+    />
   );
 }
 
@@ -1788,22 +2197,21 @@ const TREE_CATALOG_KEY = 'hvac-tree-catalog';
 
 function CatalogTree({
   query,
+  source,
   family,
   category,
-  armedId,
   showDucts,
   ductsOnly,
-  onArm,
-  onArmDuct,
+  units,
 }: {
   query: string;
+  /** Database whose items are listed: 'all', 'builtin', or a user database's id. */
+  source: string;
   family: EquipmentFamily | 'ducts' | 'all';
   category: EquipmentCategory | 'all';
-  armedId: string | null;
   showDucts: boolean;
   ductsOnly: boolean;
-  onArm: (catalogId: string) => void;
-  onArmDuct: (catalogId: string) => void;
+  units: Project['units'];
 }) {
   const tree = useExpanded(TREE_CATALOG_KEY);
   const { toggle, open } = tree;
@@ -1814,12 +2222,19 @@ function CatalogTree({
     if (family !== 'all' && family !== 'ducts') open([family, ...FAMILY_CATEGORIES[family]]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [family]);
-  const needle = query.trim().toLowerCase();
+  // Picking one of the user's databases opens what it holds.
+  useItemDatabases();
+  useEffect(() => {
+    if (source === 'all' || source === 'builtin') return;
+    const shelves = [...new Set(listProducts().filter(product => product.database?.id === source).map(shelfOf))];
+    open([...FAMILY_ORDER.filter(item => shelves.some(shelf => FAMILY_CATEGORIES[item].includes(shelf))), ...shelves]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [source]);
   const families = ductsOnly ? [] : FAMILY_ORDER.filter(item => family === 'all' || item === family);
-  const ductNeedle = query.trim().toLowerCase();
-  const ductProducts = DUCT_CATALOG.filter(product => `${product.name} ${product.manufacturer} ${product.model} ${product.supplier} ${product.group}`.toLowerCase().includes(ductNeedle));
+  const builtin = source === 'all' || source === 'builtin';
+  const ductProducts = DUCT_CATALOG.filter(product => matchesSearch(query, ductSearchText(product)));
   const allPackages = useSystemPackages();
-  const packages = allPackages.filter(item => `${item.name} ${item.description}`.toLowerCase().includes(needle));
+  const packages = builtin ? allPackages.filter(item => matchesSearch(query, packageSearchText(item))) : [];
   if (ductsOnly) {
     return (
       <ul className="tn-tree">
@@ -1827,27 +2242,27 @@ function CatalogTree({
         {ductProducts.map(product => (
           <TreeNode
             key={product.id}
-            active={armedId === product.id}
             dragId={catalogToken({ kind: 'duct', id: product.id })}
             title={`${product.name} — ${product.manufacturer}`}
-            onSelect={() => onArmDuct(product.id)}
-            content={<><DuctPicture product={product} /><span className="tree-label">{product.name}</span><span className="tree-meta">{product.manufacturer}</span></>}
+            content={<><DuctPicture product={product} /><span className="tree-label"><span>{product.name}</span><small>{product.manufacturer}</small></span></>}
           />
         ))}
       </ul>
     );
   }
+  const products = listProducts().filter(product => (source === 'all' || (product.database?.id ?? 'builtin') === source) && matchesSearch(query, equipmentSearchText(product)));
+  if (searching && packages.length === 0 && !(showDucts && builtin && ductProducts.length > 0) && !products.some(product => families.some(item => FAMILY_CATEGORIES[item].includes(shelfOf(product)))))
+    return <p className="panel-empty">Nothing in Systems matches.</p>;
   return (
     <ul className="tn-tree">
-      {!ductsOnly && (
+      {packages.length > 0 && (
         <TreeNode
           collapsed={closed('packages')}
           toggleLabel="System templates"
           onToggle={() => toggle('packages')}
           onSelect={() => toggle('packages')}
-          content={<><span className="tree-label">System templates</span><span className="tree-meta">{packages.length}</span></>}
+          content={<><LineIcon name="templates" /><span className="tree-label">System templates</span><span className="tree-meta">{packages.length}</span></>}
         >
-          {packages.length === 0 && <li className="tree-empty">No system templates match.</li>}
           {PACKAGE_GROUPS.map(group => {
             const rows = packages.filter(item => item.group === group);
             if (rows.length === 0) return null;
@@ -1858,14 +2273,13 @@ function CatalogTree({
                 toggleLabel={group}
                 onToggle={() => toggle(`packages:${group}`)}
                 onSelect={() => toggle(`packages:${group}`)}
-                content={<><span className="tree-label">{group}</span><span className="tree-meta">{rows.length}</span></>}
+                content={<><PackagePicture item={rows[0]} /><span className="tree-label">{group}</span><span className="tree-meta">{rows.length}</span></>}
               >
                 {rows.map(item => (
                   <TreeNode
                     key={item.id}
                     dragId={catalogToken({ kind: 'package', id: item.id })}
                     title={`${item.description}\n${packageSummary(item)}`}
-                    onSelect={() => {}}
                     content={<><PackagePicture item={item} /><span className="tree-label">{item.name}</span></>}
                   />
                 ))}
@@ -1874,23 +2288,20 @@ function CatalogTree({
           })}
         </TreeNode>
       )}
-      {showDucts && (
+      {showDucts && builtin && ductProducts.length > 0 && (
         <TreeNode
           collapsed={closed('ducts')}
           toggleLabel="Ducts"
           onToggle={() => toggle('ducts')}
           onSelect={() => toggle('ducts')}
-          content={<><span className="tree-label">Ducts</span><span className="tree-meta">{ductProducts.length}</span></>}
+          content={<><LineIcon name="ducts" /><span className="tree-label">Ducts</span><span className="tree-meta">{ductProducts.length}</span></>}
         >
-          {ductProducts.length === 0 && <li className="tree-empty">No ducts match.</li>}
           {ductProducts.map(product => (
             <TreeNode
               key={product.id}
-              active={armedId === product.id}
               dragId={catalogToken({ kind: 'duct', id: product.id })}
               title={product.model}
-              onSelect={() => onArmDuct(product.id)}
-              content={<><DuctPicture product={product} /><span className="tree-label">{product.name}</span><span className="tree-meta">{product.manufacturer}</span></>}
+              content={<><DuctPicture product={product} /><span className="tree-label"><span>{product.name}</span><small>{product.manufacturer}</small></span></>}
             />
           ))}
         </TreeNode>
@@ -1901,15 +2312,12 @@ function CatalogTree({
           .map(item => ({
             id: item,
             label: CATEGORY_LABEL[item],
-            products: CATALOG.filter(
-              product =>
-                product.category === item &&
-                `${product.name} ${product.manufacturer} ${product.model} ${product.supplier}`.toLowerCase().includes(needle)
-            ),
+            // Units of one name go up by size.
+            products: products.filter(product => shelfOf(product) === item).sort((a, b) => (item === 'system-equipment' ? (a.airflow?.valueM3s ?? 0) - (b.airflow?.valueM3s ?? 0) : 0)),
           }))
-          .filter(group => group.products.length > 0 || !needle);
+          .filter(group => group.products.length > 0);
         const total = groups.reduce((sum, group) => sum + group.products.length, 0);
-        if (needle && total === 0) return null;
+        if (total === 0) return null;
         return (
           <TreeNode
             key={familyId}
@@ -1919,12 +2327,12 @@ function CatalogTree({
             onSelect={() => toggle(familyId)}
             content={
               <>
+                <LineIcon name={FAMILY_ICON[familyId]} />
                 <span className="tree-label">{FAMILY_LABEL[familyId]}</span>
                 <span className="tree-meta">{total}</span>
               </>
             }
           >
-            {groups.length === 0 && <li className="tree-empty">No products match.</li>}
             {groups.map(group => (
               <TreeNode
                 key={group.id}
@@ -1940,21 +2348,18 @@ function CatalogTree({
                   </>
                 }
               >
-                {group.products.length === 0 && <li className="tree-empty">None yet — ready for new types.</li>}
                 {group.products.map(product => {
-                  const spec = [product.airflow?.stated, product.cooling?.stated, product.heating?.stated].filter(Boolean).join(' · ');
+                  const size = plainSize(product, units);
                   return (
                     <TreeNode
                       key={product.id}
-                      active={armedId === product.id}
                       dragId={catalogToken({ kind: 'equipment', id: product.id })}
-                      title={product.model}
-                      onSelect={() => onArm(product.id)}
+                      title={`${product.name}\n${product.manufacturer} ${product.model}${size ? `\n${product.airflow?.stated ?? product.cooling?.stated ?? product.heating?.stated}` : ''}`}
                       content={
                         <>
                           <ProductSymbol product={product} />
-                          <span className="tree-label">{product.name}</span>
-                          {spec ? <span className="tree-meta">{spec}</span> : null}
+                          <span className="tree-label"><span>{plainName(product)}</span><small>{plainMaker(product, units)}</small></span>
+                          {size ? <span className="tree-meta">{size}</span> : null}
                         </>
                       }
                     />
@@ -1977,7 +2382,7 @@ function SiteTree({ project, selection, onSelect, onContextMenu }: { project: Pr
   useEffect(() => {
     if (chosen) setOpen(current => (current.has(chosen.kind) ? current : new Set(current).add(chosen.kind)));
   }, [chosen?.id, chosen?.kind]);
-  const row = (item: OutdoorItem, dot = false) => (
+  const row = (item: OutdoorItem) => (
     <TreeNode
       key={item.id}
       active={chosen?.id === item.id}
@@ -1986,7 +2391,7 @@ function SiteTree({ project, selection, onSelect, onContextMenu }: { project: Pr
       content={
         <>
           <strong>
-            {dot && <i className="room-dot" style={{ background: outdoorSwatch(item.kind) }} />}
+            <OutdoorPicture item={item} w={TREE_W} h={TREE_H} />
             <span>{outdoorName(item)}</span>
           </strong>
           <span className="tree-meta">
@@ -2002,7 +2407,7 @@ function SiteTree({ project, selection, onSelect, onContextMenu }: { project: Pr
     <ul className="tn-tree">
       {OUTDOOR_CATALOG.map(product => {
         const mine = items.filter(item => item.kind === product.id);
-        if (mine.length < 2) return mine.map(item => row(item, true));
+        if (mine.length < 2) return mine.map(row);
         const closed = !open.has(product.id);
         const toggle = () =>
           setOpen(current => {
@@ -2020,14 +2425,14 @@ function SiteTree({ project, selection, onSelect, onContextMenu }: { project: Pr
             content={
               <>
                 <strong>
-                  <i className="room-dot" style={{ background: outdoorSwatch(product.id) }} />
+                  <OutdoorPicture item={mine[0]} w={TREE_W} h={TREE_H} />
                   <span>{product.name}</span>
                 </strong>
                 <span className="tree-meta">{mine.length}</span>
               </>
             }
           >
-            {mine.map(item => row(item))}
+            {mine.map(row)}
           </TreeNode>
         );
       })}
@@ -2074,12 +2479,7 @@ function ProjectTree({
     () => (scope === 'spaces' ? [] : systemOutline(project, { show, clashRuns })),
     [project, scope, show, clashRuns],
   );
-  const opened = useRef(false);
   useEffect(() => {
-    if (!opened.current) {
-      opened.current = true;
-      return;
-    }
     setExpanded(current => {
       const next = new Set(current);
       let changed = false;
@@ -2096,7 +2496,7 @@ function ProjectTree({
           const room = project.rooms.find(item => item.id === roomId);
           const opening = room?.openings.find(item => item.id === selection.id);
           if (opening) {
-            open(`wall:${roomId}:${opening.face}`);
+            open(opening.edge != null ? `edge:${roomId}:${opening.edge}` : `wall:${roomId}:${opening.face}`);
             const shared = room ? interfaceForOpening(room, opening, project.rooms) : null;
             if (shared) open(`interface:${shared.key}`);
           }
@@ -2131,6 +2531,7 @@ function ProjectTree({
         const startOf = (target: (typeof targets)[number]) => target.sides.find(side => side.roomId === roomId && side.anchor === anchor)?.startM ?? 0;
         return startOf(a) - startOf(b);
       });
+  const wallPicture = (constructionId: string | null | undefined) => <WallPicture id={wallKindFor(constructionId)} assemblyId={constructionId} w={TREE_W} h={TREE_H} />;
   const roomNodes = project.rooms.map(room => {
         const roomKey = `room:${room.id}`;
         const roomClosed = closed(roomKey);
@@ -2147,14 +2548,14 @@ function ProjectTree({
             content={
               <>
                 <strong>
-                  <i className="room-dot" style={{ background: wash(roomFill(room.use)) }} />
+                  <RoomPicture room={room} />
                   <span>{room.name}</span>
                   {room.assumption && <i className="dot" title="Assumption" />}
                 </strong>
                 <span className="tree-meta">
                   {room.outline && room.outline.length >= 3
                     ? formatArea(polygonArea(room.outline), project.units)
-                    : `${formatNumber(mToLength(room.lengthM, project.units), 1)} × ${formatNumber(mToLength(room.widthM, project.units), 1)} ${unit}`}
+                    : `${formatNumber(mToLength(room.lengthM, project.units), 2)} × ${formatNumber(mToLength(room.widthM, project.units), 2)} ${unit}`}
                   {hosted.length > 0 ? ` · ${hosted.length}` : ''}
                 </span>
               </>
@@ -2165,70 +2566,56 @@ function ProjectTree({
                     key={face.id}
                     active={selection.kind === 'surface' && selection.roomId === room.id && selection.face === face.id}
                     onSelect={() => onSelect({ kind: 'surface', roomId: room.id, face: face.id })}
-                    content={face.label}
+                    content={<>{face.id !== 'walls' && <FacePicture face={face.id} />}<span className="tree-label">{face.label}</span></>}
                   />
                 ))}
-                {room.outline && room.outline.length >= 3 && room.outline.map((point, index) => {
-                  const next = room.outline![(index + 1) % room.outline!.length];
-                  const length = Math.hypot(next.x - point.x, next.y - point.y);
-                  const wallKey = `edge:${room.id}:${index}`;
-                  const interfaces = wallInterfaces(room.id, `e:${index}`);
-                  const shown = interfaces.length > 1 ? interfaces : [];
+                {wallsOf(room).map(wall => {
+                  const anchor = wallAnchor(wall);
+                  const wallKey = 'edge' in wall ? `edge:${room.id}:${wall.edge}` : `wall:${room.id}:${wall.face}`;
                   const wallClosed = closed(wallKey);
-                  const soleKey = interfaces.length === 1 ? interfaces[0].key : null;
-                  return (
-                    <TreeNode
-                      key={`edge-${index}`}
-                      active={
-                        (selection.kind === 'surface' && selection.roomId === room.id && selection.face === 'walls' && selection.edge === index) ||
-                        (selection.kind === 'interface' && selection.key === soleKey)
-                      }
-                      title={portionSummary(edgePortions(room, index, project.rooms))}
-                      collapsed={shown.length > 0 ? wallClosed : undefined}
-                      toggleLabel={shown.length > 0 ? `${wallClosed ? 'Expand' : 'Collapse'} ${wallName(room, { edge: index }, project.rooms, project.northDeg)}` : undefined}
-                      onToggle={shown.length > 0 ? () => toggle(wallKey) : undefined}
-                      onSelect={() => onSelect({ kind: 'surface', roomId: room.id, face: 'walls', edge: index })}
-                      content={<><span className="tree-label">{wallName(room, { edge: index }, project.rooms, project.northDeg)}</span><span className="tree-meta">{formatLength(length, project.units, 2)}</span></>}
-                    >
-                      {shown.map(target => {
-                        const role = wallRoleLabel(project.interfaceWalls?.[target.key]?.constructionId);
-                        const other = interfacePartyName(target.sides, room.id);
-                        return (
-                          <TreeNode key={target.key} active={selection.kind === 'interface' && selection.key === target.key} onSelect={() => onSelect({ kind: 'interface', key: target.key })} content={<><span className="tree-label">Interface · {other}</span><span className="tree-meta">{formatLength(target.lengthM, project.units, 2)}{role !== 'Unassigned' ? ` · ${role}` : ''}</span></>} />
-                        );
-                      })}
-                    </TreeNode>
-                  );
-                })}
-                {!(room.outline && room.outline.length >= 3) && WALL_FACES.map(face => {
-                  const wallKey = `wall:${room.id}:${face.id}`;
-                  const wallClosed = closed(wallKey);
-                  const openings = room.openings.filter(opening => opening.face === face.id);
-                  const interfaces = wallInterfaces(room.id, `f:${face.id}`);
+                  const name = wallName(room, wall, project.rooms, project.northDeg);
+                  const openings = openingsOn(room, wall);
+                  const interfaces = wallInterfaces(room.id, anchor);
                   const shown = interfaces.length > 1 ? interfaces : [];
                   const children = openings.length + shown.length;
                   const soleKey = interfaces.length === 1 ? interfaces[0].key : null;
+                  const here = wallSelection(room.id, wall);
                   const wallActive =
-                    (selection.kind === 'surface' && selection.roomId === room.id && selection.face === 'walls' && selection.wallFace === face.id) ||
+                    (selection.kind === 'surface' && selection.roomId === room.id && selection.face === 'walls' && ('edge' in wall ? selection.edge === wall.edge : selection.wallFace === wall.face)) ||
                     (selection.kind === 'interface' && selection.key === soleKey);
-                  const role = wallRoleLabel(interfaces.length === 1 ? project.interfaceWalls?.[interfaces[0].key]?.constructionId : room.surfaces.walls[face.id].constructionId);
+                  const own = 'edge' in wall ? room.edgeWalls?.[wall.edge] : room.surfaces.walls[wall.face];
+                  const constructionId = soleKey ? project.interfaceWalls?.[soleKey]?.constructionId : own?.constructionId;
+                  const role = wallRoleLabel(constructionId);
+                  const openingNode = (opening: Opening) => (
+                    <TreeNode
+                      key={opening.id}
+                      active={selection.kind === 'opening' && selection.id === opening.id}
+                      onSelect={() => onSelect({ kind: 'opening', roomId: room.id, id: opening.id })}
+                      onMenu={event => onContextMenu({ kind: 'opening', roomId: room.id, id: opening.id }, event.clientX, event.clientY)}
+                      content={<><OpeningPicture kind={opening.kind} w={TREE_W} h={TREE_H} /><span className="tree-label">{opening.kind === 'door' ? 'Door' : opening.kind === 'window' ? 'Window' : 'Opening'}</span><span className="tree-meta">{formatLength(opening.widthM, project.units, 2)}</span></>}
+                    />
+                  );
+                  const inside = (opening: Opening, target: (typeof targets)[number]) => {
+                    const side = target.sides.find(item => item.roomId === room.id && item.anchor === anchor);
+                    return side ? openingInside(opening, side.startM, side.endM) : false;
+                  };
+                  const meta = 'edge' in wall ? formatLength(wallLineOf(room, wall)?.length ?? 0, project.units, 2) : role !== 'Unassigned' ? role : '';
                   return (
                     <TreeNode
-                      key={face.id}
+                      key={anchor}
                       active={wallActive}
-                      title={`${wallPlaceLabel(room, face.id, project.rooms, project.northDeg)} · ${role}`}
+                      title={`${wallPlaceLabel(room, wall, project.rooms, project.northDeg)} · ${role}`}
                       collapsed={children > 0 ? wallClosed : undefined}
-                      toggleLabel={children > 0 ? `${wallClosed ? 'Expand' : 'Collapse'} ${wallName(room, { face: face.id }, project.rooms, project.northDeg)}` : undefined}
+                      toggleLabel={children > 0 ? `${wallClosed ? 'Expand' : 'Collapse'} ${name}` : undefined}
                       onToggle={children > 0 ? () => toggle(wallKey) : undefined}
-                      onSelect={() => onSelect({ kind: 'surface', roomId: room.id, face: 'walls', wallFace: face.id })}
-                      onMenu={event => onContextMenu({ kind: 'surface', roomId: room.id, face: 'walls', wallFace: face.id }, event.clientX, event.clientY)}
-                      content={<><span className="tree-label">{wallName(room, { face: face.id }, project.rooms, project.northDeg)}</span>{role !== 'Unassigned' && <span className="tree-meta">{role}</span>}</>}
+                      onSelect={() => onSelect(here)}
+                      onMenu={event => onContextMenu(here, event.clientX, event.clientY)}
+                      content={<>{wallPicture(constructionId)}<span className="tree-label">{name}</span>{meta && <span className={'edge' in wall ? 'tree-meta' : 'tree-meta is-note'}>{meta}</span>}</>}
                     >
                       {shown.map(target => {
                         const interfaceRole = wallRoleLabel(project.interfaceWalls?.[target.key]?.constructionId);
                         const other = interfacePartyName(target.sides, room.id);
-                        const side = target.sides.find(item => item.roomId === room.id && item.anchor === `f:${face.id}`);
-                        const nested = side ? openings.filter(opening => openingInside(opening, side.startM, side.endM)) : [];
+                        const nested = openings.filter(opening => inside(opening, target));
                         const interfaceKey = `interface:${target.key}`;
                         const interfaceClosed = closed(interfaceKey);
                         return (
@@ -2239,32 +2626,14 @@ function ProjectTree({
                             toggleLabel={nested.length > 0 ? `${interfaceClosed ? 'Expand' : 'Collapse'} Interface · ${other}` : undefined}
                             onToggle={nested.length > 0 ? () => toggle(interfaceKey) : undefined}
                             onSelect={() => onSelect({ kind: 'interface', key: target.key })}
-                            content={<><span className="tree-label">Interface · {other}</span><span className="tree-meta">{formatLength(target.lengthM, project.units, 2)}{interfaceRole !== 'Unassigned' ? ` · ${interfaceRole}` : ''}</span></>}
+                            onMenu={event => onContextMenu({ kind: 'interface', key: target.key }, event.clientX, event.clientY)}
+                            title={`Interface · ${other} · ${interfaceRole}`} content={<>{wallPicture(project.interfaceWalls?.[target.key]?.constructionId)}<span className="tree-label">Interface · {other}</span><span className="tree-meta is-note">{formatLength(target.lengthM, project.units, 2)}{interfaceRole !== 'Unassigned' ? ` · ${interfaceRole}` : ''}</span></>}
                           >
-                            {nested.map(opening => (
-                              <TreeNode
-                                key={opening.id}
-                                active={selection.kind === 'opening' && selection.id === opening.id}
-                                onSelect={() => onSelect({ kind: 'opening', roomId: room.id, id: opening.id })}
-                                onMenu={event => onContextMenu({ kind: 'opening', roomId: room.id, id: opening.id }, event.clientX, event.clientY)}
-                                content={<><span className="tree-label">{opening.kind === 'door' ? 'Door' : opening.kind === 'window' ? 'Window' : 'Opening'}</span><span className="tree-meta">{formatLength(opening.widthM, project.units, 2)}</span></>}
-                              />
-                            ))}
+                            {nested.map(openingNode)}
                           </TreeNode>
                         );
                       })}
-                      {openings.filter(opening => !shown.some(target => {
-                        const side = target.sides.find(item => item.roomId === room.id && item.anchor === `f:${face.id}`);
-                        return side ? openingInside(opening, side.startM, side.endM) : false;
-                      })).map(opening => (
-                        <TreeNode
-                          key={opening.id}
-                          active={selection.kind === 'opening' && selection.id === opening.id}
-                          onSelect={() => onSelect({ kind: 'opening', roomId: room.id, id: opening.id })}
-                          onMenu={event => onContextMenu({ kind: 'opening', roomId: room.id, id: opening.id }, event.clientX, event.clientY)}
-                          content={<><span className="tree-label">{opening.kind === 'door' ? 'Door' : opening.kind === 'window' ? 'Window' : 'Opening'}</span><span className="tree-meta">{formatLength(opening.widthM, project.units, 2)}</span></>}
-                        />
-                      ))}
+                      {openings.filter(opening => !shown.some(target => inside(opening, target))).map(openingNode)}
                     </TreeNode>
                   );
                 })}
@@ -2278,7 +2647,7 @@ function ProjectTree({
                       onMenu={event => onContextMenu({ kind: 'equipment', id: item.id }, event.clientX, event.clientY)}
                       content={
                         <>
-                          {product ? <ProductSymbol product={product} item={item} w={24} h={18} /> : null}
+                          {product ? <ProductSymbol product={product} item={item} w={TREE_W} h={TREE_H} /> : null}
                           <span className="tree-label">{equipmentTag(item)}</span>
                           <span className="tree-kind">{tagKind(product).kind}</span>
                           {item.quantity > 1 && <span className="tree-meta">× {item.quantity}</span>}
@@ -2290,11 +2659,24 @@ function ProjectTree({
           </TreeNode>
         );
       });
+  const equipmentById = new Map(project.equipment.map(item => [item.id, item]));
+  const ductById = new Map((project.ducts ?? []).map(run => [run.id, run]));
+  const roomById = new Map(project.rooms.map(room => [room.id, room]));
   const renderOutline = (node: OutlineNode, depth = 0): ReactNode => {
     const branch = (node.children?.length ?? 0) > 0;
     const isClosed = closed(node.key);
     const target = node.selection;
     const label = <span className="tree-label">{node.label}</span>;
+    const item = node.equipmentId ? equipmentById.get(node.equipmentId) : undefined;
+    const product = item && getProduct(item.catalogId);
+    const run = node.ductId ? ductById.get(node.ductId) : undefined;
+    const room = node.roomId ? roomById.get(node.roomId) : undefined;
+    const picture =
+      item && product ? <ProductSymbol product={product} item={item} w={TREE_W} h={TREE_H} />
+      : run ? <DuctRunPicture run={run} />
+      : room ? <RoomPicture room={room} />
+      : node.roomId === '' ? <FacePicture face="outside" />
+      : null;
     return (
       <TreeNode
         key={node.key}
@@ -2302,16 +2684,17 @@ function ProjectTree({
         collapsed={branch ? isClosed : undefined}
         toggleLabel={branch ? `${isClosed ? 'Expand' : 'Collapse'} ${node.label}` : undefined}
         onToggle={branch ? () => toggle(node.key) : undefined}
+        title={[node.label, node.kind, node.meta].filter(Boolean).join(' · ')}
         onSelect={() => (target ? onSelect(target) : toggle(node.key))}
         onMenu={target ? event => onContextMenu(target, event.clientX, event.clientY) : undefined}
         content={
           <>
-            {node.productId ? <ProductSymbol product={getProduct(node.productId)!} w={24} h={18} /> : null}
+            {picture}
             {node.service ? <i className="tree-air" style={{ background: ink(SERVICE_COLOR[node.service]) }} aria-hidden="true" /> : null}
             {depth === 0 ? <strong>{label}</strong> : label}
             {node.kind ? <span className="tree-kind">{node.kind}</span> : null}
             {node.warn ? <span className="tree-warn" title="Clash: see Check" aria-label="Clash">!</span> : null}
-            {node.meta ? <span className="tree-meta">{node.meta}</span> : null}
+            {node.meta ? <span className={`tree-meta${target?.kind === 'duct' ? ' is-note' : ''}`}>{node.meta}</span> : null}
           </>
         }
       >
@@ -2361,7 +2744,7 @@ function DimensionForm({
   const toM = (value: number) => (units === 'IP' ? value * 0.3048 : value);
   const [length, setLength] = useState(units === 'IP' ? '20' : '6');
   const [width, setWidth] = useState(units === 'IP' ? '15' : '4.5');
-  const [height, setHeight] = useState(units === 'IP' ? '10' : '3.05');
+  const [height, setHeight] = useState(units === 'IP' ? '10' : '3');
   return (
     <form
       className="dim-form"
@@ -2441,6 +2824,7 @@ function ContextMenu({
           type="button"
           role="menuitem"
           className={item.danger ? 'danger' : undefined}
+          disabled={item.disabled}
           onClick={() => {
             item.run();
             onClose();
@@ -2458,14 +2842,6 @@ function loopSwatch(loop: { fluid: string; supplyC: number | null }): string {
   if (loop.fluid === 'co2' || loop.fluid === 'refrigerant') return '#7b4f9e';
   if (loop.fluid === 'steam' || (loop.supplyC != null && loop.supplyC >= 30)) return '#c0492f';
   return '#2f6fb0';
-}
-
-function pointPlace(project: Project, point: NonNullable<Project['controlPoints']>[number]): string {
-  const location = point.location;
-  if (location.kind === 'room') return project.rooms.find(room => room.id === location.roomId)?.name ?? 'Space';
-  const item = project.equipment.find(entry => entry.id === location.equipmentId);
-  const section = item ? unitSections(item).find(entry => entry.id === location.sectionId) : undefined;
-  return `${item ? getProduct(item.catalogId)?.model ?? 'Unit' : 'Unit'}${section ? ` · ${SECTION_LABEL[section.kind]}` : ''}`;
 }
 
 const LOCK_KEY = 'hvac-plan-positions-locked';
@@ -2613,9 +2989,9 @@ function LayersMenu({
       {row('equipment', 'Equipment')}
       {row('ducts', 'Ducts')}
       {row('site', 'Site')}
-      {/* Piping, sensors, unit internals, duct widths and clearances are drawn on the plan only. */}
+      {/* Piping, unit internals, duct widths and clearances are drawn on the plan only. */}
       {scene === 'plan' && row('piping', 'Piping')}
-      {scene === 'plan' && row('controls', 'Room sensors')}
+      {row('controls', 'Sensors and valves')}
       {scene === 'plan' && row('internals', 'Unit internals')}
       <p className="layers-title">Detail</p>
       {scene === 'plan' && row('ductWidth', 'Duct widths')}

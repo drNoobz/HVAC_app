@@ -1,3 +1,6 @@
+import type { CatalogProduct } from './catalog';
+import type { KeptConstructions } from './constructionLibrary';
+
 export type BuildingType = 'restaurant' | 'commercial' | 'residential' | 'other';
 
 export type UnitSystem = 'SI' | 'IP';
@@ -42,8 +45,11 @@ export interface SurfaceAssignment {
 export interface Opening {
   id: string;
   kind: OpeningKind;
+  /** The wall it is on in a box room; in a drawn room, the way its edge faces, nearly. */
   face: WallFace;
-  /** Distance along the wall from the minimum X or Y corner, meters. */
+  /** In a drawn room: the edge of the outline it is on. */
+  edge?: number;
+  /** Distance along the wall, meters: from the minimum X or Y corner, or from the edge's first corner. */
   offsetM: number;
   widthM: number;
   heightM: number;
@@ -83,6 +89,8 @@ export interface Room {
   edgeWalls?: SurfaceAssignment[];
   /** True when the room came from a template or sample and has not been confirmed. */
   assumption: boolean;
+  /** People the space is ventilated for. Missing or null uses the people placed in it, or its use's usual number. */
+  occupants?: number | null;
   /** Air changes per hour. Missing or null uses the site default. */
   infiltrationAch?: number | null;
 }
@@ -206,18 +214,22 @@ export interface CoilValve {
   note?: string;
 }
 
-export type SensorKind = 'temperature' | 'humidity' | 'co2' | 'pressure' | 'static-pressure' | 'airflow';
+export type SensorKind = 'temperature' | 'humidity' | 'co2' | 'pressure' | 'static-pressure' | 'airflow' | 'occupancy' | 'smoke';
 
-/** Where a sensor sits: after a unit section, or in a room. */
+/** Where a sensor sits: after a unit section, in a room (with its place on the plan, when it was dropped there), or on a system's ducts. */
 export type SensorLocation =
   | { kind: 'station'; equipmentId: string; sectionId: string }
-  | { kind: 'room'; roomId: string; equipmentId: string | null };
+  | { kind: 'room'; roomId: string; equipmentId: string | null; xM?: number; yM?: number }
+  /** On the system's nearest run, so it stays when runs are split, joined or moved. */
+  | { kind: 'duct'; systemId: string; service: DuctService; xM: number; yM: number };
 
 /** Sensor point for controls. Tagged as on the drawings, such as TAF or HR. */
 export interface ControlPoint {
   id: string;
   tag: string;
   sensor: SensorKind;
+  /** The Catalogue item it was placed as (`controlCatalog.ts`). */
+  controlId?: string;
   location: SensorLocation;
   note?: string;
 }
@@ -470,9 +482,15 @@ export interface Project {
   /** Sensors for controls. Valves sit on coil sections; damper actuators and fans come from the sections. */
   controlPoints?: ControlPoint[];
   loads?: LoadItem[];
+  /** The optional Fixtures and furniture phase, between Spaces and Loads. Missing means off: fixtures are then placed in Spaces. */
+  fixturesPhase?: boolean;
   site?: SiteClimate;
   /** The site around the building: lawn, roads, trees, neighbouring buildings. Missing means none. */
   outdoor?: OutdoorItem[];
+  /** Copies of the imported products this project uses, by id, so it opens without their database. */
+  products?: Record<string, CatalogProduct>;
+  /** Copies of the user's materials and components this project uses, for the same reason. */
+  constructions?: KeptConstructions;
   /** One stack per interface stretch, shared or outside air. The adapter checks the envelope and does not write these stacks into GeometryDocument. */
   interfaceWalls?: Record<string, SurfaceAssignment>;
   /** Stage 1 projects stay preliminary. Solver sizing is not available. */
@@ -509,7 +527,9 @@ export type Selection =
   /** One section inside a unit, picked on the plan's unit internals or the unit inspector. */
   | { kind: 'section'; equipmentId: string; id: string }
   /** One duct inside a unit, between two of its sections or a section and a casing connection. */
-  | { kind: 'unit-duct'; equipmentId: string; id: string };
+  | { kind: 'unit-duct'; equipmentId: string; id: string }
+  /** A row of the Catalogue (its drag token), which is not in the project. */
+  | { kind: 'catalog'; token: string };
 
 export type EditorTool =
   | { kind: 'select' }
@@ -552,6 +572,3 @@ export const WALL_FACES: { id: WallFace; label: string }[] = [
   { id: 'py', label: 'Top wall' },
   { id: 'ny', label: 'Bottom wall' },
 ];
-
-export const DISCLAIMER =
-  'Preliminary planning information. Selections are not sized or checked by a thermal solver, and they are not a code-compliant design. Values marked assumption or not stated need confirmation.';

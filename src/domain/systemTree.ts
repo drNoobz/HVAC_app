@@ -28,8 +28,10 @@ export interface OutlineNode {
   meta?: string;
   /** What a click selects. Groups without one open and close on click. */
   selection?: Selection;
-  /** Equipment rows: the catalogue product, for the icon. */
-  productId?: string;
+  /** Whose symbol the row shows: a placed item (for a system, the one at its head), a duct run, or a space. */
+  equipmentId?: string;
+  ductId?: string;
+  roomId?: string;
   /** Air groups: the air type, for the colour dot. */
   service?: DuctService;
   /** Marked with a red "!" (a duct in a clash, or a group holding one). */
@@ -63,7 +65,7 @@ function terminalWord(items: PlacedEquipment[]): [string, string] {
   return ['terminal', 'terminals'];
 }
 
-function itemFlow(item: PlacedEquipment): number | null {
+export function itemFlow(item: PlacedEquipment): number | null {
   const product = getProduct(item.catalogId);
   if (product?.unit) return unitFlows(item).supply ?? designFlow(item);
   return designFlow(item);
@@ -82,7 +84,7 @@ function sumFlow(items: PlacedEquipment[], linked: Map<string, Connected>): numb
 }
 
 /** Natural order of tags: SD-2 before SD-10. */
-function byTag(a: PlacedEquipment, b: PlacedEquipment): number {
+export function byTag(a: PlacedEquipment, b: PlacedEquipment): number {
   return equipmentTag(a).localeCompare(equipmentTag(b), undefined, { numeric: true });
 }
 
@@ -90,12 +92,12 @@ function byTag(a: PlacedEquipment, b: PlacedEquipment): number {
  * The ducts touching each item, and the air they carry. A pass-through terminal (a roof hood or louver with no design
  * airflow of its own) shows the air its duct carries, not its catalogue maximum, and joins that duct's air group.
  */
-interface Connected {
+export interface Connected {
   service: DuctService;
   flowM3s: number | null;
 }
 
-function connections(project: Project): Map<string, Connected> {
+export function connections(project: Project): Map<string, Connected> {
   const flows = ductFlows(project);
   const result = new Map<string, Connected>();
   for (const run of project.ducts ?? []) {
@@ -108,7 +110,7 @@ function connections(project: Project): Map<string, Connected> {
   return result;
 }
 
-function terminalFlow(item: PlacedEquipment, linked: Map<string, Connected>): number | null {
+export function terminalFlow(item: PlacedEquipment, linked: Map<string, Connected>): number | null {
   if (item.designFlowM3s == null) {
     const flow = linked.get(item.id)?.flowM3s;
     if (flow != null && flow > 0) return flow;
@@ -126,7 +128,7 @@ function equipmentNode(project: Project, item: PlacedEquipment, linked?: Map<str
     kind: tagKind(product).kind,
     meta: bits.join(' · ') || undefined,
     selection: { kind: 'equipment', id: item.id },
-    productId: product?.id,
+    equipmentId: item.id,
   };
 }
 
@@ -224,6 +226,7 @@ function ductRows(project: Project, runs: DuctRun[], heads: Set<string>, clashRu
         label,
         meta: [ductSizeLabel(run, project.units), flow != null && flow > 0 ? formatFlow(flow, project.units) : null].filter(Boolean).join(' · '),
         selection: { kind: 'duct', id: run.id },
+        ductId: run.id,
         warn: clashRuns.has(run.id),
       } satisfies OutlineNode,
     };
@@ -238,6 +241,7 @@ function ductsNode(project: Project, systemId: string, service: DuctService, run
     key: `ductwork:${systemId}:${service}`,
     label: DUCTS_LABEL[service],
     meta: ductTotals(project, runs),
+    ductId: children[0]?.ductId,
     warn: children.some(row => row.warn),
     children,
   };
@@ -300,6 +304,7 @@ export function systemOutline(project: Project, options: { show?: OutlineShow; c
         group.push({
           key: `airroom:${system.id}:${service}:${roomId}`,
           label: name,
+          roomId,
           meta: [String(items.length), flow != null ? formatFlow(flow, project.units) : null].filter(Boolean).join(' · '),
           children: items.map(item => equipmentNode(project, item, linked)),
         });
@@ -324,12 +329,14 @@ export function systemOutline(project: Project, options: { show?: OutlineShow; c
         key: `schematic:${system.id}`,
         label: 'Schematic ducts',
         meta: plural(schematic.length, 'run'),
+        ductId: schematic[0].id,
         warn: schematic.some(run => clashRuns.has(run.id)),
         children: schematic.map(run => ({
           key: `duct:${run.id}`,
           label: DUCT_SERVICE_LABEL[run.service],
           meta: ductSizeLabel(run, project.units),
           selection: { kind: 'duct', id: run.id } as Selection,
+          ductId: run.id,
           warn: clashRuns.has(run.id),
         })),
       });
@@ -347,6 +354,7 @@ export function systemOutline(project: Project, options: { show?: OutlineShow; c
       label: system.name,
       meta,
       selection: { kind: 'system', id: system.id } as Selection,
+      equipmentId: (heads.find(item => getProduct(item.catalogId)?.unit) ?? [...heads].sort(byTag)[0] ?? members[0])?.id,
       warn: children.some(child => child.warn),
       children,
     }];
@@ -376,6 +384,7 @@ function notInASystem(
     kind: DUCT_SERVICE_LABEL[run.service],
     meta: ductSizeLabel(run, project.units),
     selection: { kind: 'duct', id: run.id },
+    ductId: run.id,
     warn: clashRuns.has(run.id),
   }));
   return {

@@ -46,8 +46,3 @@ function resolve(css: string): { rgba: string; hex: number } {
 export function sceneColor(css: string): number {
   return resolve(css).hex;
 }
-
-/** A CSS colour as an `rgba()` string a canvas can draw with, in the current theme. */
-export function canvasColor(css: string): string {
-  return resolve(css).rgba;
-}

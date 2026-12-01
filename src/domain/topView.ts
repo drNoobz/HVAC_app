@@ -65,7 +65,7 @@ function outline(part: UnitPart): { shape: { k: 'ellipse'; x: number; y: number;
     const box: [number, number, number, number] = part.plane === 'xz' ? [lo, part.from, hi, part.to] : [part.from, lo, part.to, hi];
     return { shape: { k: 'polygon', points: [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]] }, z };
   }
-  if (part.k === 'tube' || part.k === 'leaves') return null;
+  if (part.k === 'tube' || part.k === 'leaves' || part.k === 'mesh') return null;
   const [x, y, z] = part.c;
   if (!part.rot) {
     if (part.k === 'ball') {

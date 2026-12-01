@@ -1038,6 +1038,210 @@ function lockers({ L, W, H }: Size): UnitPart[] {
   ];
 }
 
+/** A panel between two toilets, on feet, with its post at the front. */
+function partition({ L, W, H }: Size): UnitPart[] {
+  const t = Math.min(W, 0.03) / 2;
+  return [
+    slab('panel', [-L / 2, -t, 0.3], [L / 2, t, H], { bevel: 0.004, edge: true }),
+    ...[-1, 1].map(s => slab('stainless', [s * (L / 2 - 0.06), -t, 0], [s * (L / 2 - 0.1), t, 0.31])),
+    slab('stainless', [-L / 2, -W / 2, H - 0.03], [L / 2, W / 2, H]),
+  ];
+}
+
+/** Folded up against the wall, its lower edge about a metre off the floor. */
+function changingStation({ L, W, H }: Size): UnitPart[] {
+  const z0 = Math.max(0, H - 0.55);
+  return [
+    slab('white', [-L / 2, -W / 2 + 0.02, z0], [L / 2, W / 2, H], { bevel: 0.02, edge: true }),
+    slab('panel', [-L * 0.44, -W / 2, z0 + 0.06], [L * 0.44, -W / 2 + 0.03, H - 0.06], { bevel: 0.015, edge: true }),
+    slab('charcoal', [-L * 0.1, -W / 2 - 0.001, H - 0.14], [L * 0.1, -W / 2 + 0.01, H - 0.1]),
+  ];
+}
+
+function shower({ L, W, H }: Size): UnitPart[] {
+  const tray = Math.min(0.1, H * 0.1);
+  return [
+    slab('white', [-L / 2, -W / 2, 0], [L / 2, W / 2, tray * 0.6], { bevel: 0.015, edge: true }),
+    ...[-1, 1].map(s => slab('white', [s * (L / 2 - 0.05), -W / 2, 0], [(s * L) / 2, W / 2, tray], { bevel: 0.012 })),
+    slab('white', [-L / 2, -W / 2, 0], [L / 2, -W / 2 + 0.05, tray], { bevel: 0.012 }),
+    cyl('stainless', [0, 0, tray * 0.6 + 0.003], 0.05, 0.006),
+    // Tiled back, glass front with a gap to walk in.
+    slab('panel', [-L / 2, W / 2 - 0.02, tray], [L / 2, W / 2, H], { edge: true }),
+    slab('glazing', [-L / 2 + 0.01, -W / 2 + 0.015, tray], [L * 0.05, -W / 2 + 0.025, H]),
+    slab('stainless', [-L / 2, -W / 2 + 0.01, H - 0.03], [L / 2, -W / 2 + 0.03, H]),
+    slab('stainless', [L * 0.05, -W / 2 + 0.01, tray], [L * 0.05 + 0.02, -W / 2 + 0.03, H - 0.02]),
+    // Valve, riser and head.
+    cyl('stainless', [0, W / 2 - 0.04, 1.1], 0.06, 0.03, 'y'),
+    cyl('stainless', [0, W / 2 - 0.05, (1.1 + H * 0.96) / 2], 0.012, H * 0.96 - 1.1),
+    { k: 'limb', m: 'stainless', a: [0, W / 2 - 0.05, H * 0.96], b: [0, W / 2 - 0.3, H * 0.95], r: 0.012 },
+    cyl('stainless', [0, W / 2 - 0.3, H * 0.94], 0.1, 0.02),
+  ];
+}
+
+function bathtub({ L, W, H }: Size): UnitPart[] {
+  const rim = 0.07;
+  return [
+    ...[-1, 1].map(s => slab('white', [-L / 2, s * (W / 2 - rim), 0], [L / 2, (s * W) / 2, H], { bevel: 0.025 })),
+    ...[-1, 1].map(s => slab('white', [s * (L / 2 - rim * 1.5), -W / 2, 0], [(s * L) / 2, W / 2, H], { bevel: 0.025 })),
+    slab('white', [-L / 2 + 0.02, -W / 2 + 0.02, 0], [L / 2 - 0.02, W / 2 - 0.02, H * 0.3]),
+    cyl('stainless', [L * 0.3, 0, H * 0.3 + 0.004], 0.035, 0.008),
+    cyl('stainless', [L / 2 - rim, 0, H + 0.06], 0.02, 0.13),
+    { k: 'limb', m: 'stainless', a: [L / 2 - rim, 0, H + 0.11], b: [L / 2 - rim - 0.16, 0, H + 0.08], r: 0.016 },
+  ];
+}
+
+function wasteBin({ L, W, H }: Size): UnitPart[] {
+  const r = Math.min(L, W) / 2;
+  return [
+    { k: 'lathe', m: 'stainless', c: [0, 0, 0], profile: [[0, 0], [r * 0.86, 0], [r, H * 0.82], [0, H * 0.82]] },
+    { k: 'lathe', m: 'charcoal', c: [0, 0, 0], profile: [[r * 1.0, H * 0.82], [r * 0.96, H * 0.9], [r * 0.5, H], [0, H]] },
+  ];
+}
+
+function sideTable({ L, W, H }: Size): UnitPart[] {
+  const r = Math.min(L, W) / 2;
+  return [cyl('wood', [0, 0, H - 0.015], r, 0.03), cyl('iron', [0, 0, H / 2], 0.02, H - 0.04), cyl('iron', [0, 0, 0.012], r * 0.62, 0.024)];
+}
+
+function planterBox({ L, W, H }: Size): UnitPart[] {
+  const box = Math.min(0.45, H * 0.45);
+  const n = Math.max(1, Math.round(L / Math.max(0.2, W * 0.9)));
+  return [
+    slab('wood', [-L / 2, -W / 2, 0], [L / 2, W / 2, box], { bevel: 0.01, edge: true }),
+    slab('dark', [-L / 2 + 0.02, -W / 2 + 0.02, box - 0.002], [L / 2 - 0.02, W / 2 - 0.02, box + 0.004]),
+    ...range(n).flatMap(i => {
+      const x = ((i + 0.5) / n - 0.5) * (L - 0.06);
+      const r = Math.min(W, L / n) * 0.46;
+      return range(7).flatMap((k): UnitPart[] => {
+        const a = k * 2.4 + i;
+        const tip: V3 = [x + Math.cos(a) * r * 0.62, Math.sin(a) * r * 0.62, box + (H - box) * (0.4 + (((k * 3 + i * 2) % 6) / 6) * 0.48)];
+        return [{ k: 'limb', m: 'greens', a: [x, 0, box], b: tip, r: 0.006, r2: 0.01 }, { k: 'ball', m: 'greens', c: tip, r: r * 0.4, scale: [1, 1, 0.75] }];
+      });
+    }),
+  ];
+}
+
+function rug({ L, W, H }: Size): UnitPart[] {
+  const t = Math.max(0.006, Math.min(H, 0.03));
+  const in1 = Math.min(L, W) * 0.06;
+  return [
+    slab('sand', [-L / 2, -W / 2, 0], [L / 2, W / 2, t]),
+    slab('brick', [-L / 2 + in1, -W / 2 + in1, 0], [L / 2 - in1, W / 2 - in1, t + 0.002]),
+    slab('sand', [-L / 2 + in1 * 2.2, -W / 2 + in1 * 2.2, 0], [L / 2 - in1 * 2.2, W / 2 - in1 * 2.2, t + 0.004]),
+    slab('brick', [-L / 2 + in1 * 2.8, -W / 2 + in1 * 2.8, 0], [L / 2 - in1 * 2.8, W / 2 - in1 * 2.8, t + 0.006]),
+  ];
+}
+
+/** A picture or a mirror on the wall: the picture's top edge is at H, its own height two thirds of its length. */
+function framed({ L, W, H }: Size, mirror: boolean): UnitPart[] {
+  const z0 = mirror ? Math.min(0.15, H * 0.2) : Math.max(0, H - L * 0.67);
+  const f = frontAt(W / 2 - 0.006);
+  const edge = mirror ? 0.03 : 0.04;
+  return [
+    slab('wood', [-L / 2, -W / 2, z0], [L / 2, W / 2, H], { edge: true }),
+    onFace(frontAt(-W / 2), mirror ? 'aluminum' : 'linen', -L / 2 + edge, L / 2 - edge, z0 + edge, H - edge, 0.001),
+    ...(mirror
+      ? []
+      : [
+          onFace(frontAt(-W / 2), 'air', -L / 2 + edge * 2.2, L / 2 - edge * 2.2, z0 + (H - z0) * 0.46, H - edge * 2.2, 0.002),
+          onFace(frontAt(-W / 2), 'greens', -L / 2 + edge * 2.2, L / 2 - edge * 2.2, z0 + edge * 2.2, z0 + (H - z0) * 0.46, 0.002),
+        ]),
+    // Hung off the wall.
+    onFace(f, 'dark', -L * 0.3, L * 0.3, z0 + 0.04, H - 0.04, 0.001),
+  ];
+}
+
+function curtains({ L, W, H }: Size): UnitPart[] {
+  const folds = Math.max(3, Math.round((L * 0.36) / 0.09));
+  const side = L * 0.36;
+  return [
+    cyl('iron', [0, 0, H - 0.03], 0.014, L, 'x'),
+    ...[-1, 1].map((s): UnitPart => ({ k: 'ball', m: 'iron', c: [s * (L / 2 - 0.02), 0, H - 0.03], r: 0.026 })),
+    ...[-1, 1].flatMap(s => range(folds).map(i => cyl('linen', [s * (L / 2 - 0.03 - ((i + 0.5) * side) / folds), ((i % 2 ? 1 : -1) * W) / 12, (H - 0.04) / 2 + 0.01], Math.min(W * 0.4, side / folds / 1.6), H - 0.06))),
+  ];
+}
+
+function foldingScreen({ L, W, H }: Size): UnitPart[] {
+  const n = Math.max(3, Math.round(L / 0.46));
+  const run = L / n;
+  const a = Math.atan2(W * 0.8, run);
+  const long = Math.hypot(W * 0.8, run);
+  return range(n).flatMap((i): UnitPart[] => {
+    const x = -L / 2 + run * (i + 0.5);
+    const turn = i % 2 ? -a : a;
+    return [
+      { k: 'box', m: 'wood', c: [x, 0, H / 2 + 0.02], s: [long * 0.98, 0.024, H - 0.04], rot: [0, 0, turn], edge: true },
+      { k: 'box', m: 'linen', c: [x, 0, H / 2 + 0.04], s: [long * 0.82, 0.03, H * 0.84], rot: [0, 0, turn] },
+    ];
+  });
+}
+
+function coatStand({ L, W, H }: Size): UnitPart[] {
+  const r = Math.min(L, W) / 2;
+  return [
+    cyl('wood', [0, 0, H / 2], 0.022, H),
+    ...range(4).flatMap((i): UnitPart[] => {
+      const a = (i * Math.PI) / 2 + 0.4;
+      const at = (d: number, z: number): V3 => [Math.cos(a) * d, Math.sin(a) * d, z];
+      return [
+        { k: 'limb', m: 'wood', a: at(0.01, 0.24), b: at(r * 0.92, 0.02), r: 0.016 },
+        { k: 'limb', m: 'wood', a: at(0.01, H - 0.2), b: at(r * 0.6, H - 0.08), r: 0.012 },
+        { k: 'ball', m: 'wood', c: at(r * 0.6, H - 0.07), r: 0.022 },
+      ];
+    }),
+    // A coat on it.
+    { k: 'lathe', m: 'slate', c: [r * 0.42, 0, H - 0.95], profile: [[0, 0], [r * 0.5, 0], [r * 0.42, 0.6], [r * 0.16, 0.82], [0, 0.84]], scale: [0.7, 1, 1] },
+  ];
+}
+
+function bookcase({ L, W, H }: Size): UnitPart[] {
+  const tiers = Math.max(2, Math.round(H / 0.36));
+  const spines: UnitMaterial[] = ['brick', 'slate', 'sand', 'denim', 'greens', 'linen', 'charcoal'];
+  const z = (i: number) => 0.06 + ((H - 0.08) * i) / tiers;
+  return [
+    ...[-1, 1].map(s => slab('wood', [s * (L / 2 - 0.02), -W / 2, 0], [(s * L) / 2, W / 2, H], { edge: true })),
+    slab('wood', [-L / 2, W / 2 - 0.015, 0], [L / 2, W / 2, H]),
+    ...range(tiers + 1).map(i => slab('wood', [-L / 2 + 0.01, -W / 2 + 0.005, z(i)], [L / 2 - 0.01, W / 2, z(i) + 0.022], { edge: true })),
+    ...range(tiers).flatMap(i => {
+      const n = Math.max(4, Math.round(L / 0.055));
+      const room = z(i + 1) - z(i) - 0.05;
+      return range(n)
+        .filter(k => (k * 5 + i * 3) % 11 < 8)
+        .map(k => {
+          const x0 = -L / 2 + 0.03 + ((L - 0.06) * k) / n;
+          return slab(spines[(k * 3 + i * 5) % spines.length], [x0, -W * 0.28, z(i) + 0.022], [x0 + (L - 0.06) / n - 0.003, W / 2 - 0.02, z(i) + 0.022 + room * (0.66 + ((k * 7 + i) % 5) * 0.07)]);
+        });
+    }),
+  ];
+}
+
+/** The head is on the +y side, at the wall. */
+function bed({ L, W, H }: Size): UnitPart[] {
+  const top = Math.min(0.56, H * 0.6);
+  const pillows = L > 1.1 ? 2 : 1;
+  return [
+    slab('wood', [-L / 2, W / 2 - 0.06, 0], [L / 2, W / 2, H], { bevel: 0.015, edge: true }),
+    slab('wood', [-L / 2, -W / 2, 0.1], [L / 2, W / 2 - 0.05, 0.3], { bevel: 0.01, edge: true }),
+    ...legs(L, W, 0.12, 'wood', 0.03),
+    slab('linen', [-L / 2 + 0.03, -W / 2 + 0.03, 0.28], [L / 2 - 0.03, W / 2 - 0.06, top], { bevel: 0.06 }),
+    slab('slate', [-L / 2 + 0.015, -W / 2 + 0.02, 0.34], [L / 2 - 0.015, W * 0.16, top + 0.02], { bevel: 0.05 }),
+    ...range(pillows).map(i => slab('white', [-L / 2 + 0.1 + ((L - 0.2) * i) / pillows, W / 2 - 0.46, top - 0.01], [-L / 2 + 0.06 + ((L - 0.2) * (i + 1)) / pillows, W / 2 - 0.1, top + 0.1], { bevel: 0.045 })),
+  ];
+}
+
+function wardrobe({ L, W, H }: Size): UnitPart[] {
+  const f = frontAt(-W / 2 + 0.02);
+  return [
+    slab('wood', [-L / 2, -W / 2 + 0.02, 0.06], [L / 2, W / 2, H], { bevel: 0.008, edge: true }),
+    slab('charcoal', [-L / 2 + 0.03, -W / 2 + 0.05, 0], [L / 2 - 0.03, W / 2 - 0.02, 0.07]),
+    ...[-1, 1].flatMap(s => {
+      const a = s < 0 ? -L / 2 + 0.012 : 0.004;
+      const b = s < 0 ? -0.004 : L / 2 - 0.012;
+      return [onFace(f, 'wood', a, b, 0.08, H - 0.02, 0.014, { edge: true }), ...upright(s * 0.05, -W / 2 + 0.03, H * 0.42, H * 0.56, 'stainless', 0.008)];
+    }),
+  ];
+}
+
 function tower({ L, W, H }: Size): UnitPart[] {
   const f = frontAt(-W / 2 + 0.01);
   return [
@@ -1276,6 +1480,40 @@ function build(id: string, size: Size): UnitPart[] | null {
       return reception(size);
     case 'fix-plant':
       return pottedPlant(size);
+    case 'fix-partition':
+      return partition(size);
+    case 'fix-changing':
+      return changingStation(size);
+    case 'fix-shower':
+      return shower(size);
+    case 'fix-bathtub':
+      return bathtub(size);
+    case 'fix-bin':
+      return wasteBin(size);
+    case 'fix-armchair':
+      return sofa(size);
+    case 'fix-side-table':
+      return sideTable(size);
+    case 'fix-planter':
+      return planterBox(size);
+    case 'fix-rug':
+      return rug(size);
+    case 'fix-picture':
+      return framed(size, false);
+    case 'fix-mirror':
+      return framed(size, true);
+    case 'fix-curtains':
+      return curtains(size);
+    case 'fix-screen':
+      return foldingScreen(size);
+    case 'fix-coat-stand':
+      return coatStand(size);
+    case 'fix-bookcase':
+      return bookcase(size);
+    case 'fix-bed':
+      return bed(size);
+    case 'fix-wardrobe':
+      return wardrobe(size);
     case 'fix-desk':
       return [...shifted(furniture('desk-laptop', 0), 0, size.W / 2 - 0.36, 0), ...shifted(turned(officeChair()), 0, -size.W / 2 + 0.28, 0)];
     case 'fix-meeting':

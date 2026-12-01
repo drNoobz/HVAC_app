@@ -1,26 +1,31 @@
-import type { Room, WallFace, WallRun, WallRunOpening } from './types';
+import { openingsOn, wallFields, wallLineOf, wallsOf } from './openingWalls';
+import { snapStepM, snapTo } from './units';
+import type { OpeningKind, Project, Room, WallFace, WallRun, WallRunOpening } from './types';
 
-export const DOOR_WIDTH_M = 0.9;
-export const WINDOW_WIDTH_M = 1.2;
 export const WALL_THICK_M = 0.15;
 const REACH_M = 0.4;
-const JOIN_M = 0.3;
-const SNAP_M = 0.05;
 
 export const NO_WALL_RUNS: WallRun[] = [];
 
-export function openingWidth(kind: 'door' | 'window'): number {
-  return kind === 'door' ? DOOR_WIDTH_M : WINDOW_WIDTH_M;
+type OpeningSize = { widthM: number; heightM: number; sillM: number };
+
+/** A new door or window: round numbers in the units the project is read in. */
+export function openingSize(kind: OpeningKind, units: Project['units']): OpeningSize {
+  const foot = 0.3048;
+  if (kind === 'window') return units === 'IP' ? { widthM: 4 * foot, heightM: 4 * foot, sillM: 3 * foot } : { widthM: 1.2, heightM: 1.2, sillM: 0.9 };
+  const widthM = kind === 'door' ? (units === 'IP' ? 3 * foot : 0.9) : 1;
+  return { widthM, heightM: units === 'IP' ? 7 * foot : 2.1, sillM: 0 };
 }
 
-function snap(value: number): number {
-  return Math.round(value / SNAP_M) * SNAP_M;
+export function openingWidth(kind: 'door' | 'window', units: Project['units']): number {
+  return openingSize(kind, units).widthM;
 }
 
 export type OpeningSpot = {
   roomId?: string;
   wallId?: string;
   face: WallFace;
+  edge?: number;
   offsetM: number;
   widthM: number;
   x0: number;
@@ -49,26 +54,13 @@ type Seg = {
   x1: number;
   y1: number;
   face: WallFace;
+  edge?: number;
   roomId?: string;
   wallId?: string;
   openings: { offsetM: number; widthM: number }[];
   nx?: number;
   ny?: number;
 };
-
-function roomSeg(room: Room, face: WallFace): Seg {
-  const openings = room.openings.filter(opening => opening.face === face);
-  if (face === 'px') {
-    return { x0: room.xM + room.lengthM, y0: room.yM, x1: room.xM + room.lengthM, y1: room.yM + room.widthM, face, roomId: room.id, openings };
-  }
-  if (face === 'nx') {
-    return { x0: room.xM, y0: room.yM, x1: room.xM, y1: room.yM + room.widthM, face, roomId: room.id, openings };
-  }
-  if (face === 'py') {
-    return { x0: room.xM, y0: room.yM + room.widthM, x1: room.xM + room.lengthM, y1: room.yM + room.widthM, face, roomId: room.id, openings };
-  }
-  return { x0: room.xM, y0: room.yM, x1: room.xM + room.lengthM, y1: room.yM, face: 'ny', roomId: room.id, openings };
-}
 
 export function runGeom(run: { x0: number; y0: number; x1: number; y1: number }): RunGeom {
   const dx0 = run.x1 - run.x0;
@@ -92,7 +84,7 @@ function overlaps(start: number, width: number, openings: { offsetM: number; wid
   return openings.some(opening => start < opening.offsetM + opening.widthM - 0.02 && start + width > opening.offsetM + 0.02);
 }
 
-function spotOn(seg: Seg, point: { xM: number; yM: number }, width: number): { dist: number; spot: OpeningSpot } | null {
+function spotOn(seg: Seg, point: { xM: number; yM: number }, width: number, stepM: number): { dist: number; spot: OpeningSpot } | null {
   const dx0 = seg.x1 - seg.x0;
   const dy0 = seg.y1 - seg.y0;
   const len = Math.hypot(dx0, dy0);
@@ -105,7 +97,7 @@ function spotOn(seg: Seg, point: { xM: number; yM: number }, width: number): { d
   const perp = Math.abs(vx * -dy + vy * dx);
   if (perp > REACH_M) return null;
   const max = len - width;
-  let start = snap(along - width / 2);
+  let start = snapTo(along - width / 2, stepM);
   if (start < 0) start = 0;
   if (start > max) start = max;
   if (overlaps(start, width, seg.openings)) return null;
@@ -115,6 +107,7 @@ function spotOn(seg: Seg, point: { xM: number; yM: number }, width: number): { d
       roomId: seg.roomId,
       wallId: seg.wallId,
       face: seg.face,
+      edge: seg.edge,
       offsetM: start,
       widthM: width,
       x0: seg.x0 + dx * start,
@@ -131,13 +124,18 @@ export function locateOpening(
   runs: readonly WallRun[],
   point: { xM: number; yM: number },
   kind: 'door' | 'window',
+  units: Project['units'],
 ): OpeningSpot | null {
-  const width = openingWidth(kind);
+  const width = openingWidth(kind, units);
+  const stepM = snapStepM(units);
   const found: { dist: number; spot: OpeningSpot }[] = [];
   for (const room of rooms) {
-    if (room.outline && room.outline.length >= 3) continue;
-    for (const face of ['px', 'nx', 'py', 'ny'] as const) {
-      const hit = spotOn(roomSeg(room, face), point, width);
+    for (const wall of wallsOf(room)) {
+      const at = wallLineOf(room, wall);
+      if (!at) continue;
+      // A door opens into the room it is dropped for.
+      const seg: Seg = { ...at, ...wallFields(room, wall), roomId: room.id, openings: openingsOn(room, wall), nx: -at.ox, ny: -at.oy };
+      const hit = spotOn(seg, point, width, stepM);
       if (hit) found.push(hit);
     }
   }
@@ -147,60 +145,12 @@ export function locateOpening(
       { x0: geom.x0, y0: geom.y0, x1: geom.x1, y1: geom.y1, face: faceFromNormal(geom.nx, geom.ny), wallId: run.id, openings: run.openings, nx: geom.nx, ny: geom.ny },
       point,
       width,
+      stepM,
     );
     if (hit) found.push(hit);
   }
   found.sort((a, b) => a.dist - b.dist);
   return found[0]?.spot ?? null;
-}
-
-export function snapStart(x: number, y: number, rooms: readonly Room[], runs: readonly WallRun[]): { x0: number; y0: number } {
-  let x0 = snap(x);
-  let y0 = snap(y);
-  let best = JOIN_M;
-  const consider = (vx: number, vy: number) => {
-    const distance = Math.hypot(vx - x, vy - y);
-    if (distance < best) {
-      best = distance;
-      x0 = vx;
-      y0 = vy;
-    }
-  };
-  for (const room of rooms) {
-    for (const vx of [room.xM, room.xM + room.lengthM]) {
-      for (const vy of [room.yM, room.yM + room.widthM]) consider(vx, vy);
-    }
-  }
-  for (const run of runs) {
-    consider(run.x0, run.y0);
-    consider(run.x1, run.y1);
-  }
-  return { x0, y0 };
-}
-
-export function snapWallEnd(x0: number, y0: number, x: number, y: number, rooms: readonly Room[], runs: readonly WallRun[]): { x1: number; y1: number } {
-  let x1 = snap(x);
-  let y1 = snap(y);
-  let best = JOIN_M;
-  const consider = (vx: number, vy: number) => {
-    if (Math.hypot(vx - x0, vy - y0) < 0.02) return;
-    const distance = Math.hypot(vx - x, vy - y);
-    if (distance < best) {
-      best = distance;
-      x1 = vx;
-      y1 = vy;
-    }
-  };
-  for (const room of rooms) {
-    for (const vx of [room.xM, room.xM + room.lengthM]) {
-      for (const vy of [room.yM, room.yM + room.widthM]) consider(vx, vy);
-    }
-  }
-  for (const run of runs) {
-    consider(run.x0, run.y0);
-    consider(run.x1, run.y1);
-  }
-  return { x1, y1 };
 }
 
 export function wallQuad(x0: number, y0: number, x1: number, y1: number, thick = WALL_THICK_M): string {
@@ -349,7 +299,12 @@ export function outlinesOverlap(a: readonly DrawPoint[], b: readonly DrawPoint[]
     }
   }
   const inside = (point: DrawPoint, loop: readonly DrawPoint[]) => pointInOutline(loop, point.x, point.y) && !nearEdge(loop, point.x, point.y);
-  return a.some(point => inside(point, b)) || b.some(point => inside(point, a));
+  // Corners alone miss one room slid along another's walls: the middles of the edges, and of the rooms, catch it.
+  const marks = (loop: readonly DrawPoint[]) => {
+    const centre = outlineCentroid(loop);
+    return [...loop, ...loop.map((point, index) => ({ x: (point.x + loop[(index + 1) % loop.length].x) / 2, y: (point.y + loop[(index + 1) % loop.length].y) / 2 })), ...(inside(centre, loop) ? [centre] : [])];
+  };
+  return marks(a).some(point => inside(point, b)) || marks(b).some(point => inside(point, a));
 }
 
 export function snapDrawPoint(
@@ -359,6 +314,7 @@ export function snapDrawPoint(
   runs: readonly WallRun[],
   chain: readonly DrawPoint[],
   pxPerM: number,
+  stepM: number,
 ): WallSnap {
   const reach = Math.max(12 / Math.max(pxPerM, 1), 0.08);
   const marks: { x: number; y: number; role: 'vertex' | 'mid' | 'start' }[] = [];
@@ -385,6 +341,8 @@ export function snapDrawPoint(
     if (index > 0) addEdge(chain[index - 1].x, chain[index - 1].y, point.x, point.y);
   });
   const origin = chain.length > 0 ? chain[chain.length - 1] : null;
+  const gridX = snapTo(x, stepM, origin?.x);
+  const gridY = snapTo(y, stepM, origin?.y);
   const away = (px: number, py: number) => !origin || Math.hypot(px - origin.x, py - origin.y) > 0.02;
   const guidesFor = (px: number, py: number): SnapGuide[] => {
     const guides: SnapGuide[] = [];
@@ -469,11 +427,11 @@ export function snapDrawPoint(
     }
   }
   if (snapX !== null || snapY !== null) {
-    const px = snapX ?? snap(x);
-    const py = snapY ?? snap(y);
+    const px = snapX ?? gridX;
+    const py = snapY ?? gridY;
     if (away(px, py)) return hit(px, py, 'align', false);
   }
-  return { x: snap(x), y: snap(y), kind: 'grid', close: false, guides: [] };
+  return { x: gridX, y: gridY, kind: 'grid', close: false, guides: [] };
 }
 
 export function runOpeningEnds(run: WallRun, opening: Pick<WallRunOpening, 'offsetM' | 'widthM'>): { x0: number; y0: number; x1: number; y1: number; nx: number; ny: number; face: WallFace } {

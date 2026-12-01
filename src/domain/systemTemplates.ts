@@ -1,3 +1,4 @@
+import { setTemplateProducts } from './catalog';
 import type { SystemPackage } from './systemPackages';
 
 const KEY = 'hvac-system-templates-v1';
@@ -9,22 +10,36 @@ export function loadUserPackages(): SystemPackage[] {
   try {
     const parsed = JSON.parse(window.localStorage.getItem(KEY) ?? '[]') as unknown;
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
+    const list = parsed.filter(
       (item): item is SystemPackage =>
         !!item && typeof item.id === 'string' && typeof item.name === 'string' && Array.isArray(item.systems) && Array.isArray(item.members) && Array.isArray(item.ducts),
-    ).map(item => ({ ...item, nodes: item.nodes ?? [], group: 'My templates', user: true }));
+    ).map(item => ({ ...item, nodes: item.nodes ?? [], group: 'My templates' as const, user: true }));
+    setTemplateProducts(list.flatMap(item => item.products ?? []));
+    return list;
   } catch {
     return [];
   }
 }
 
-function write(list: SystemPackage[]): void {
-  window.localStorage.setItem(KEY, JSON.stringify(list));
+/** False when the browser could not store them; nothing is changed then. */
+function write(list: SystemPackage[]): boolean {
+  try {
+    window.localStorage.setItem(KEY, JSON.stringify(list));
+  } catch {
+    return false;
+  }
   window.dispatchEvent(new Event(EVENT));
+  return true;
 }
 
-export function saveUserPackage(pack: SystemPackage): void {
-  write([...loadUserPackages().filter(item => item.id !== pack.id), pack]);
+export function saveUserPackage(pack: SystemPackage): boolean {
+  return write([...loadUserPackages().filter(item => item.id !== pack.id), pack]);
+}
+
+/** Add templates, replacing those with the same id. */
+export function saveUserPackages(packs: readonly SystemPackage[]): boolean {
+  const ids = new Set(packs.map(item => item.id));
+  return write([...loadUserPackages().filter(item => !ids.has(item.id)), ...packs]);
 }
 
 export function deleteUserPackage(id: string): void {

@@ -1,6 +1,10 @@
 # HVAC Project Planner
 
-Standalone planning workspace for HVAC engineers and contractors. The first project type is restaurants. Equipment schedules and bills of materials are preliminary: this stage does not size equipment or call a thermal solver.
+Planning workspace for the HVAC of small commercial buildings: draw the spaces, add what heats them, place units, ducts and controls on a
+plan and in 3D, check the design, and take out schedules.
+
+Every number is a planning assumption. The app works out hourly design loads (ASHRAE methods), ventilation rates and airflow sums. It does
+not size coils, units or ducts.
 
 ## Run
 
@@ -11,14 +15,16 @@ npm run dev
 
 Open http://localhost:3100.
 
-Projects and custom templates stay in this browser’s local storage. There is no sign-in provider.
+Projects, saved templates and the Library stay in this browser. There is no account and no server. **Export → Project file** and
+**Back up all** keep copies.
 
-## Boundary
+## Phases
 
-ThermoNode Lab does not publish an HTTP API for materials, geometry validation, or simulation. This app keeps projects, templates, the catalog, placements, and the BoM. It calls an in-app adapter at `/api/thermonode/v1`:
+Spaces, Fixtures (optional), Loads, Systems, Controls, Check. The **Schedule** tab has the tables; the **Library** holds your own equipment,
+materials and stackups. **Help** (top right) has the guides, also in [docs/tutorials](docs/tutorials/README.md).
 
-- `GET /materials` — reference constants copied from `thermocore/src/library_materials_data.inc`
-- `POST /models/validate` — geometry checks and a GeometryDocument v1 payload compatible with ThermoNode Lab’s extruded-rectangle schema
-- `POST /simulations` and `GET /simulations/:jobId` — asynchronous job shape; stage 1 returns `status: unavailable` and `upstream: not-connected`
+## For developers
 
-Gypsum, concrete, glass, and wood are not in that ThermoNode library snapshot, so those surfaces stay unassigned instead of receiving invented properties.
+Start with [CLAUDE.md](CLAUDE.md): the rules, where things are, and the guides in `docs/agents`.
+
+`src/thermonode`, `src/app/api/thermonode` and `BoundaryPanel.tsx` are kept for a later solver. Nothing in the app shows them.

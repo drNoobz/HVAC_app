@@ -6,9 +6,10 @@
  */
 import { equipmentSizeM, getProduct } from './catalog';
 import { ductViewOf } from './ducts';
-import { getLoadProduct, type LoadProduct } from './loadCatalog';
+import { isPassable, getLoadProduct, type LoadProduct } from './loadCatalog';
 import { loadPlanSize, roomAreaM2 } from './loads';
 import { PEOPLE_VARIANTS, type Fixture, type Furniture, type Outfit, type Pose } from './loadModels';
+import { openingLine, openingMid } from './openingWalls';
 import type { LoadItem, LoadSeating, Project, Room } from './types';
 import { pointInOutline, roomLoop } from './wallDraw';
 
@@ -101,20 +102,14 @@ function blocksOf(project: Project): { floor: Block[]; ceiling: Block[] } {
   const rooms = new Map(project.rooms.map(room => [room.id, room]));
   for (const item of project.loads ?? []) {
     const size = loadPlanSize(item);
-    if (size) floor.push({ x: item.xM, y: item.yM, ...reach(size.lengthM, size.widthM, item.yawDeg) });
+    if (size && !isPassable(item.loadId)) floor.push({ x: item.xM, y: item.yM, ...reach(size.lengthM, size.widthM, item.yawDeg) });
   }
   // Doors keep a clear metre on both sides, so nobody is seated in the way.
   for (const room of project.rooms) {
-    if ((room.outline?.length ?? 0) >= 3) continue;
     for (const opening of room.openings) {
       if (opening.kind === 'window' || opening.sillM > 0.3) continue;
-      const along = opening.offsetM + opening.widthM / 2;
-      const across = opening.face === 'px' || opening.face === 'nx';
-      const at = across
-        ? { x: room.xM + (opening.face === 'px' ? room.lengthM : 0), y: room.yM + along }
-        : { x: room.xM + along, y: room.yM + (opening.face === 'py' ? room.widthM : 0) };
-      const half = opening.widthM / 2 + 0.05;
-      floor.push({ ...at, hx: across ? DOOR_CLEAR_M : half, hy: across ? half : DOOR_CLEAR_M });
+      const wall = openingLine(room, opening);
+      floor.push({ ...openingMid(room, opening), ...reach(opening.widthM + 0.1, DOOR_CLEAR_M * 2, (Math.atan2(wall.dy, wall.dx) * 180) / Math.PI) });
     }
   }
   for (const item of project.equipment) {

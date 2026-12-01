@@ -1,8 +1,9 @@
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { isTransferGrille, terminalAirColor } from '@/domain/airColors';
 import { placedPorts, unitSections } from '@/domain/airUnits';
-import { equipmentSizeM, getProduct, type CatalogProduct } from '@/domain/catalog';
+import { equipmentSizeM, getProduct, isBuiltinProduct, prototypeOf, type CatalogProduct } from '@/domain/catalog';
 import { SERVICE_COLOR } from '@/domain/ductCatalog';
+import { choiceOf, pictureFileOf, type PictureFile } from '@/domain/itemFiles';
 import { ink, PLAN_COLOR } from '@/domain/theme';
 import type { DuctService, PlacedEquipment, UnitSection, UnitSectionKind } from '@/domain/types';
 import { unitLayout } from '@/domain/unitNetwork';
@@ -418,22 +419,23 @@ function RoofHood({ L, W, color }: SymbolBox) {
 
 function AirPath({ product, L, W, px, color, yaw }: SymbolBox & { product: CatalogProduct }) {
   const box = { x: 0, y: 0, h: W * 0.9, length: L * 0.5, color };
-  if (product.id.startsWith('damper')) return <ControlDamper {...box} operator="gravity" />;
-  if (product.id.startsWith('filter')) return <DuctFilter {...box} />;
-  if (product.id === 'coil-cool') return <Coil x={0} y={0} w={L * 0.5} h={W * 0.9} color={color} px={px} yaw={yaw} sign={-1} />;
-  if (product.id === 'coil-heat') return <Coil x={0} y={0} w={L * 0.5} h={W * 0.9} color={color} px={px} yaw={yaw} sign={1} />;
-  if (product.id.startsWith('fan')) return <Blower x={-L * 0.06} y={0} r={Math.min(L, W) * 0.36} color={color} dir={1} />;
+  const { id } = prototypeOf(product);
+  if (id.startsWith('damper')) return <ControlDamper {...box} operator="gravity" />;
+  if (id.startsWith('filter')) return <DuctFilter {...box} />;
+  if (id === 'coil-cool') return <Coil x={0} y={0} w={L * 0.5} h={W * 0.9} color={color} px={px} yaw={yaw} sign={-1} />;
+  if (id === 'coil-heat') return <Coil x={0} y={0} w={L * 0.5} h={W * 0.9} color={color} px={px} yaw={yaw} sign={1} />;
+  if (id.startsWith('fan')) return <Blower x={-L * 0.06} y={0} r={Math.min(L, W) * 0.36} color={color} dir={1} />;
   return null;
 }
 
 /** The symbol's drawing for a product, or null where the plan draws it another way (terminals) or not at all. */
 function symbolOf(item: Pick<PlacedEquipment, 'catalogId' | 'sections'>, product: CatalogProduct, box: SymbolBox): ReactNode {
-  const { id } = product;
+  const { id, name } = prototypeOf(product);
   if (product.unit) return <AirUnit item={item} {...box} />;
   if (id.startsWith('hood-intake') || id.startsWith('hood-relief')) return <RoofHood {...box} />;
   if (product.category === 'kitchen-hood') return <Hood {...box} kind={id.startsWith('hood-island') ? 'island' : id.startsWith('hood-type2') ? 'condensate' : 'wall'} />;
   if (product.category === 'bathroom-exhaust') return <CeilingFan {...box} />;
-  if (product.category === 'exhaust-fan') return /inline|mixed-flow|propeller/i.test(product.name) ? <InlineFan {...box} /> : <RoofFan {...box} />;
+  if (product.category === 'exhaust-fan') return /inline|mixed-flow|propeller/i.test(name) ? <InlineFan {...box} /> : <RoofFan {...box} />;
   if (id.startsWith('split')) return <HighWall {...box} />;
   if (id.startsWith('cu-')) return <Condensing {...box} fans={1} />;
   if (id.startsWith('boiler')) return <Boiler {...box} />;
@@ -443,21 +445,52 @@ function symbolOf(item: Pick<PlacedEquipment, 'catalogId' | 'sections'>, product
   return null;
 }
 
+/** The built-in item whose symbol the user picked for a product, or the product itself. */
+export function symbolProduct(product: CatalogProduct): CatalogProduct {
+  const picked = choiceOf(product.id)?.picture;
+  return (picked?.from === 'item' && isBuiltinProduct(picked.id) ? getProduct(picked.id) : undefined) ?? product;
+}
+
+/** The user's own picture, in the item's footprint. A line drawing takes the plan's colour. */
+export function OwnPicture({ file, L, W, color }: { file: PictureFile; L: number; W: number; color: string }) {
+  const id = useId();
+  const image = <image href={file.url} x={-L / 2} y={-W / 2} width={L} height={W} preserveAspectRatio="xMidYMid meet" />;
+  return (
+    <g transform="scale(1,-1)" pointerEvents="none">
+      {file.line ? (
+        <>
+          <mask id={id} style={{ maskType: 'alpha' }} maskUnits="userSpaceOnUse" x={-L / 2} y={-W / 2} width={L} height={W}>
+            {image}
+          </mask>
+          <rect x={-L / 2} y={-W / 2} width={L} height={W} fill={ink(color)} mask={`url(#${id})`} />
+        </>
+      ) : (
+        image
+      )}
+    </g>
+  );
+}
+
 export function UnitSymbol({ item, ...box }: SymbolBox & { item: Pick<PlacedEquipment, 'catalogId' | 'sections'> }) {
   const product = getProduct(item.catalogId);
   if (!product || Math.max(box.L, box.W) * box.px < LEAST_PX) return null;
-  return <>{symbolOf(item, product, box)}</>;
+  const own = pictureFileOf(product.id);
+  if (own) return <OwnPicture file={own} L={box.L} W={box.W} color={box.color} />;
+  const shown = symbolProduct(product);
+  return <>{symbolOf(shown === product ? item : { catalogId: shown.id }, shown, box)}</>;
 }
 
 /** Plan symbol of an air terminal (ASHRAE 134 / plan conventions). Everything else has its own, above. */
-export function terminalSymbol(product: CatalogProduct | null | undefined): PlanSymbolKind {
-  if (!product) return 'none';
-  if (product.category === 'air-terminal') {
-    if (isTransferGrille(product.id)) return 'none';
-    if (product.id.startsWith('diff')) return 'supply-outlet';
-    if (product.id.startsWith('grille-ret')) return 'return-inlet';
-    if (product.id.startsWith('grille')) return 'exhaust-inlet';
-    if (product.id.startsWith('louver')) return 'louver';
+export function terminalSymbol(product: CatalogProduct | null | undefined, plain = false): PlanSymbolKind {
+  if (!product || (!plain && pictureFileOf(product.id))) return 'none';
+  const shown = plain ? product : symbolProduct(product);
+  if (shown.category === 'air-terminal') {
+    const { id } = prototypeOf(shown);
+    if (isTransferGrille(id)) return 'none';
+    if (id.startsWith('diff')) return 'supply-outlet';
+    if (id.startsWith('grille-ret')) return 'return-inlet';
+    if (id.startsWith('grille')) return 'exhaust-inlet';
+    if (id.startsWith('louver')) return 'louver';
   }
   return 'none';
 }
@@ -468,26 +501,30 @@ export const ICON_H = 20;
 
 /**
  * The same symbol as a picture on its own, for the Catalogue, the Library and the inspector. A larger one shows more of
- * the unit's parts. `item` is a placed unit, with its own sections.
+ * the unit's parts. `item` is a placed unit, with its own sections; `plain` leaves out a picture the user picked.
  */
-export function ProductSymbol({ product, item, w = ICON_W, h = ICON_H }: { product: CatalogProduct; item?: Pick<PlacedEquipment, 'catalogId' | 'sections'>; w?: number; h?: number }) {
+export function ProductSymbol({ product, item, w = ICON_W, h = ICON_H, plain = false }: { product: CatalogProduct; item?: Pick<PlacedEquipment, 'catalogId' | 'sections'>; w?: number; h?: number; plain?: boolean }) {
   const size = equipmentSizeM(product);
   const L = Math.max(size.lengthM, 0.05);
   const W = Math.max(size.widthM, 0.05);
   // Port arrows reach a little past the outline of a unit, in proportion to it.
   const room = product.unit && w > ICON_W ? 0.86 : 1;
   const px = Math.min((w - 3) / L, (h - 3) / W) * room;
-  const terminal = terminalSymbol(product);
+  const terminal = terminalSymbol(product, plain);
   const color = terminalAirColor(product.id) ?? MARK_COLOR.equipment;
-  const transfer = isTransferGrille(product.id);
-  const drawn = terminal === 'none' ? symbolOf(item ?? { catalogId: product.id }, product, { L, W, px, color, yaw: 0 }) : <PlanSymbol kind={terminal} x0={-L / 2} x1={L / 2} y0={-W / 2} y1={W / 2} color={color} />;
+  const own = plain ? null : pictureFileOf(product.id);
+  const shown = plain ? product : symbolProduct(product);
+  const transfer = !own && isTransferGrille(shown.id);
+  const drawn = own ? (
+    <OwnPicture file={own} L={L} W={W} color={color} />
+  ) : terminal === 'none' ? symbolOf(shown === product && item ? item : { catalogId: shown.id }, shown, { L, W, px, color, yaw: 0 }) : <PlanSymbol kind={terminal} x0={-L / 2} x1={L / 2} y0={-W / 2} y1={W / 2} color={color} />;
   return (
     <svg className="product-symbol" width={w} height={h} viewBox={`${-w / 2} ${-h / 2} ${w} ${h}`} aria-hidden="true">
       {transfer ? (
         <TransferGrille w={w} h={h} color={color} />
       ) : (
         <g transform={`scale(${px} ${-px})`}>
-          <rect x={-L / 2} y={-W / 2} width={L} height={W} {...stroke(color, 1)} />
+          {!own && <rect x={-L / 2} y={-W / 2} width={L} height={W} {...stroke(color, 1)} />}
           {drawn}
         </g>
       )}

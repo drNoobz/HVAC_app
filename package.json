@@ -3,16 +3,21 @@
   "private": true,
   "version": "0.1.0",
   "scripts": {
+    "predev": "node scripts/copy-step-reader.mjs",
     "dev": "next dev -p 3100",
+    "prebuild": "node scripts/copy-step-reader.mjs",
     "build": "next build",
     "start": "next start -p 3100",
     "typecheck": "tsc --noEmit",
+    "models": "node scripts/make-stp-models.mjs",
+    "tutorial:docs": "node scripts/tutorial-docs.mjs",
     "tutorial:screenshots": "node scripts/tutorial-screenshots.mjs"
   },
   "dependencies": {
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
     "next": "^15.5.4",
+    "occt-import-js": "0.0.23",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
     "three": "^0.170.0"
