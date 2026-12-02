@@ -944,7 +944,7 @@ function MatchStep({ job, databases, onChange, onCancel, onNext }: { job: Job; d
 }
 
 const STATUS = { ready: 'Ready', look: 'Check', stop: 'Can’t be used' } as const;
-const EDITED: Record<ImportKind, string[]> = { equipment: ['airflow', 'cooling', 'heating', 'length', 'width', 'height'], materials: ['thickness', 'resistance', 'transmittance', 'conductivity', 'shgc'], stackups: [] };
+const EDITED: Record<ImportKind, string[]> = { equipment: ['airflow', 'cooling', 'heating', 'length', 'width', 'height'], materials: ['thickness', 'resistance', 'transmittance', 'conductivity', 'density', 'specificHeat', 'shgc'], stackups: [] };
 type Filter = 'all' | ImportRow['status'] | 'fresh' | 'changed' | 'same';
 
 function CheckStep({ job, databases, onBack, onChange, onAdd }: { job: Job; databases: readonly ItemDatabase[]; onBack: () => void; onChange: (job: Job) => void; onAdd: (rows: ImportRow[], table: RawTable) => Promise<void> }) {

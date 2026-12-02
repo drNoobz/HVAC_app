@@ -151,13 +151,15 @@ function leafKind(item: PlacedEquipment): 'room' | 'outdoor' | null {
   return null;
 }
 
-/**
- * Airflow on every run from the terminals. Each connected network is walked from its one unit or fan port.
- * Networks with no unit or fan, or with more than one, get no flows.
- */
-export function ductFlows(project: Project): { runs: Map<string, RunFlow>; sources: SourcePortFlow[] } {
-  const runs = new Map<string, RunFlow>();
-  const sources: SourcePortFlow[] = [];
+export interface DuctGraph {
+  /** Where a run's end sits: `e:<equipment>:<port>`, `n:<node>`, or `o:<run>:<end>` for an open end. */
+  key: (run: DuctRun, which: 'start' | 'end') => string;
+  adjacency: Map<string, { run: DuctRun; other: string }[]>;
+  byId: Map<string, PlacedEquipment>;
+}
+
+/** The plan ducts as a graph: ports, junctions and open ends joined by runs. */
+export function ductGraph(project: Project): DuctGraph {
   const byId = new Map(project.equipment.map(item => [item.id, item]));
   const key = (run: DuctRun, which: 'start' | 'end'): string => {
     const end = which === 'start' ? run.start : run.end;
@@ -177,6 +179,22 @@ export function ductFlows(project: Project): { runs: Map<string, RunFlow>; sourc
     link(a, b, run);
     link(b, a, run);
   }
+  return { key, adjacency, byId };
+}
+
+/** Is this placement a leaf of the air network (a terminal or a hood), and on which side of the building? */
+export function terminalSide(item: PlacedEquipment): 'room' | 'outdoor' | null {
+  return leafKind(item);
+}
+
+/**
+ * Airflow on every run from the terminals. Each connected network is walked from its one unit or fan port.
+ * Networks with no unit or fan, or with more than one, get no flows.
+ */
+export function ductFlows(project: Project): { runs: Map<string, RunFlow>; sources: SourcePortFlow[] } {
+  const runs = new Map<string, RunFlow>();
+  const sources: SourcePortFlow[] = [];
+  const { key, adjacency, byId } = ductGraph(project);
   const seen = new Set<string>();
   for (const startKey of adjacency.keys()) {
     if (seen.has(startKey)) continue;

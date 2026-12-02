@@ -53,9 +53,40 @@ Codes require a minimum of fresh air for the people and the floor area.
 
 You don’t have to work this out by hand: **Check** does it for every space, and the **Ventilation** table in **Schedule** shows the numbers. Both use these rates for the space’s **Use**.
 
-**Why 4 tons?** The room needs about 2.75 tons and the 300 CFM of outdoor air about one more. The unit’s gas heat (110 kBtu/h input, about 88 kBtu/h output) covers the room’s 32,300 Btu/h plus warming the outdoor air (about 24,000 Btu/h).
+**Why 4 tons?** The room needs about 2.5 tons and the 300 CFM of outdoor air about one more, so 4 tons leaves a little to spare: the next step shows the coil taking out about 45,400 Btu/h of its 48,000, the supply fan’s heat included. The unit’s gas heat (110 kBtu/h input, about 88 kBtu/h output) covers the room’s 32,300 Btu/h plus warming the outdoor air (about 24,000 Btu/h).
 
-## 5. Find things by their tag
+## 5. See the air through the unit
+
+With the design day set, the app works out the air through each unit at design: outdoor, return and mixed air, what the coil must do, and the supply the spaces need.
+
+![The rooftop unit’s Air at design block and the Air chart on the canvas](../../../public/tutorials/simple-office/14a-air-chart.webp)
+
+1. **Air at design**, below the airflows: for cooling, the hour the office needs most, the coil load (sensible **S**, latent **L** and the sensible heat ratio **SHR**) against the unit’s capacity, the supply and what the spaces need; then the same for heating.
+2. Click **Air chart**. It opens on the canvas and stays open while you work; select another unit and it shows that one.
+3. The chart: outdoor air (**OA**) and return air (**RA**) mix (**MA**), the coil takes the mixed air to **Off coil**, the supply fan warms it a little (**SA**), and the dotted line is the supply taking up the space’s heat and moisture. Point at a dot for its numbers; click it to open its section.
+4. **Cooling** and **Heating** switch the season.
+
+**Airflow for 55 °F supply** is the supply the spaces need; **Apply** sets the supply fan to it. Open a coil in **Sections** to see what enters and leaves it, its load, apparatus dew point (**ADP**) and condensate, with **Apply** buttons to use the load as its capacity or to keep the leaving condition.
+
+What you type wins: a leaving condition on a coil, or an outdoor or return condition on a damper, is used instead of the worked one. **How it is worked out** lists the planning values and what is left out, such as heat gained through duct walls. The **Air at design** table in **Schedule** lists every unit, and **Check** says when a coil is short of its load.
+
+**Reheat.** When a unit moves more air than its spaces need, its coil has to cool deeper to dry them, and the air must be warmed back up to the supply. The result says so, with how much. Either **Apply** the smaller airflow, or add a **Reheat coil** in **Sections** (**Add section**), after the cooling coil: **Refrigerant hot gas** reuses the unit’s own compressor heat. The reheat coil then shows the reheat load against its capacity, and the chart shows the step from **Off coil** to **SA**. The **Full-service restaurant** template’s rooftop has one.
+
+## 6. Size the ducts and the fan
+
+From the ducts you drew, the app works out the air in each run, the path that loses the most, and the static pressure the unit’s fan works against.
+
+![The rooftop unit’s Fan and ducts block, with its worst paths marked on the plan](../../../public/tutorials/simple-office/14c-ducts-fan.webp)
+
+1. **Fan and ducts**, below **Air at design**: the supply and return paths that lose the most, the terminal each ends at, then the unit’s own sections (filter, coil and so on), the **Fan static** and the fan’s power and heat.
+2. Click **Show worst paths**: the runs on those paths are marked in pink on the plan, and **Worst path** joins the key.
+3. The marked runs: the farthest diffuser and grille, through every bend and junction on the way.
+
+**Apply sizes** sets every run of the unit’s ducts to the size **equal friction** gives: 0.08 in. of water per 100 ft, at quiet air speeds. Click a duct to see its own **Worked out**: air speed, friction, fittings, its terminal and the size, with **Apply** for that run alone. Nothing changes until you apply it.
+
+The fan’s heat is in the air through the unit, so the coil cools a little deeper. Fittings, terminals and the unit’s sections lose planning amounts; replace them with the selections. The **Ducts** table in **Schedule** lists friction and the equal-friction size of every run, and **Equipment** the fan static of each unit and fan.
+
+## 7. Find things by their tag
 
 Every unit, diffuser and grille gets a tag, as on a drawing: RTU-1, SD-1, RG-1. The plan, the 3D view and the Systems tree all use it.
 
@@ -69,7 +100,7 @@ Every unit, diffuser and grille gets a tag, as on a drawing: RTU-1, SD-1, RG-1. 
 
 A red **!** on a system, air group or duct row means a clash; **Check** lists it. Anything that belongs to no system is listed under **Not in a system** at the bottom of the tree.
 
-## 6. Optional: branch a duct to a new diffuser
+## 8. Optional: branch a duct to a new diffuser
 
 You can build pieces yourself. Anything you drop joins the right system on its own.
 

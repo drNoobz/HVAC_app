@@ -20,6 +20,7 @@ export const CONSTRUCTION: TutorialSection = {
       ],
       after: [
         { kind: 'p', text: 'A material with none of those figures is kept, but a stackup that uses it has no R-value. A single glazing unit or door leaf also becomes a window or door you can drag.' },
+        { kind: 'p', text: 'A **Density** and a **Specific heat** say how much heat a layer stores, which delays the heat through a wall and back out of a room. Without them the app estimates both from how well the layer conducts.' },
         { kind: 'p', text: 'One JSON file can hold equipment, materials and stackups together: each part is checked in turn.' },
       ],
     },

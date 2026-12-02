@@ -14,7 +14,9 @@
       "shgc": null,
       "source": "Energy Code Ace layer table, heavyweight undried aggregate concrete, 4 in, R-0.32 (layer CC14).",
       "notes": "Layer resistance only. Heat loss from a slab-on-grade to the ground is an F-factor, not this R.",
-      "potentialSupplier": "Ready-mix concrete (regional NA producers)"
+      "potentialSupplier": "Ready-mix concrete (regional NA producers)",
+      "density": 2240,
+      "specificHeat": 900
     },
     {
       "id": "floor-tile",
@@ -42,7 +44,9 @@
       "shgc": null,
       "source": "Sum of tile R-0.05 and 4 in heavyweight undried concrete R-0.32.",
       "notes": "Air films, grout, and soil are not included. Tile thickness was not stated, so the stored thickness is the slab only.",
-      "potentialSupplier": "Dal-Tile finish on ready-mix slab"
+      "potentialSupplier": "Dal-Tile finish on ready-mix slab",
+      "density": 2240,
+      "specificHeat": 900
     },
     {
       "id": "floor-carpet-fibrous",
@@ -129,7 +133,9 @@
       "shgc": null,
       "source": "Building Material R-Values table, concrete masonry unit, 8 in, R-1.11.",
       "notes": "Uninsulated block. Grout, density, and interior finish are not included.",
-      "potentialSupplier": "Oldcastle / regional CMU producers (NA)"
+      "potentialSupplier": "Oldcastle / regional CMU producers (NA)",
+      "density": 1100,
+      "specificHeat": 900
     },
     {
       "id": "wall-cmu-12",
@@ -143,7 +149,9 @@
       "shgc": null,
       "source": "Building Material R-Values table, concrete masonry unit, 12 in, R-1.28.",
       "notes": "Uninsulated block. Grout, density, and interior finish are not included.",
-      "potentialSupplier": "Oldcastle / regional CMU producers (NA)"
+      "potentialSupplier": "Oldcastle / regional CMU producers (NA)",
+      "density": 950,
+      "specificHeat": 900
     },
     {
       "id": "wall-face-brick-4",
@@ -157,7 +165,9 @@
       "shgc": null,
       "source": "Building Material R-Values table, face brick, 4 in, R-0.44.",
       "notes": "One wythe only. Backup and insulation are separate.",
-      "potentialSupplier": "Glen-Gery / regional brick (NA)"
+      "potentialSupplier": "Glen-Gery / regional brick (NA)",
+      "density": 1920,
+      "specificHeat": 800
     },
     {
       "id": "wall-common-brick-4",
@@ -171,7 +181,9 @@
       "shgc": null,
       "source": "Building Material R-Values table, common brick, 4 in, R-0.80.",
       "notes": "One wythe only.",
-      "potentialSupplier": "Glen-Gery / regional brick (NA)"
+      "potentialSupplier": "Glen-Gery / regional brick (NA)",
+      "density": 1760,
+      "specificHeat": 800
     },
     {
       "id": "wall-gypsum-half",
@@ -185,7 +197,9 @@
       "shgc": null,
       "source": "Energy Code Ace layer GP01, gypsum board, 1/2 in, R-0.45.",
       "notes": "Finish layer only. The same row lists density 50 lb/ft³.",
-      "potentialSupplier": "USG Sheetrock"
+      "potentialSupplier": "USG Sheetrock",
+      "density": 750,
+      "specificHeat": 1090
     },
     {
       "id": "wall-metal-framed-zone5",
@@ -259,7 +273,9 @@
       "shgc": null,
       "source": "U.S. Cooler walk-in specification, cooler walls and ceiling, 4 in extruded polystyrene, minimum R-28.8.",
       "notes": "Manufacturer minimum, about R-7.2 per inch. Freezer panels on the same sheet are listed at R-32.",
-      "potentialSupplier": "U.S. Cooler"
+      "potentialSupplier": "U.S. Cooler",
+      "density": 35,
+      "specificHeat": 1400
     },
     {
       "id": "wall-walkin-freezer-xps",
@@ -273,7 +289,9 @@
       "shgc": null,
       "source": "U.S. Cooler walk-in specification, freezer walls and ceiling, 4 in extruded polystyrene, minimum R-32.",
       "notes": "Manufacturer minimum, about R-8 per inch.",
-      "potentialSupplier": "U.S. Cooler"
+      "potentialSupplier": "U.S. Cooler",
+      "density": 35,
+      "specificHeat": 1400
     },
     {
       "id": "ceiling-acoustic-half",
@@ -287,7 +305,9 @@
       "shgc": null,
       "source": "Energy Code Ace layer AC02, 1/2 in acoustic tile, R-1.26.",
       "notes": "Tile only. The roof or the plenum above is a separate assembly.",
-      "potentialSupplier": "Armstrong World Industries / USG ceilings"
+      "potentialSupplier": "Armstrong World Industries / USG ceilings",
+      "density": 290,
+      "specificHeat": 800
     },
     {
       "id": "ceiling-walkin-cooler-xps",
@@ -301,7 +321,9 @@
       "shgc": null,
       "source": "U.S. Cooler walk-in specification, cooler walls and ceiling, 4 in extruded polystyrene, minimum R-28.8.",
       "notes": "Same published minimum as the cooler wall panel.",
-      "potentialSupplier": "U.S. Cooler"
+      "potentialSupplier": "U.S. Cooler",
+      "density": 35,
+      "specificHeat": 1400
     },
     {
       "id": "ceiling-walkin-freezer-xps",
@@ -315,7 +337,9 @@
       "shgc": null,
       "source": "U.S. Cooler walk-in specification, freezer walls and ceiling, 4 in extruded polystyrene, minimum R-32.",
       "notes": "Same published minimum as the freezer wall panel.",
-      "potentialSupplier": "U.S. Cooler"
+      "potentialSupplier": "U.S. Cooler",
+      "density": 35,
+      "specificHeat": 1400
     },
     {
       "id": "roof-above-deck-zone5",
@@ -374,7 +398,9 @@
       "shgc": null,
       "source": "Energy Code Ace layer BR01, built-up roofing, 3/8 in, R-0.33.",
       "notes": "Membrane layer only. Insulation above the deck is a separate row.",
-      "potentialSupplier": "GAF / Carlisle (built-up / membrane systems)"
+      "potentialSupplier": "GAF / Carlisle (built-up / membrane systems)",
+      "density": 1120,
+      "specificHeat": 1460
     },
     {
       "id": "window-single-metal",
@@ -543,7 +569,9 @@
       "shgc": null,
       "source": "IECC commercial envelope sample names R-13 cavity insulation for the zone 5 metal-framed wall. A labeled R-13 batt is nominally 3.5 in.",
       "notes": "Labeled batt R, not the whole-wall U-factor. The same sample lists that wall class at a maximum U-0.064 when R-13 is combined with R-7.5 continuous insulation.",
-      "potentialSupplier": "Owens Corning EcoTouch / CertainTeed / Johns Manville"
+      "potentialSupplier": "Owens Corning EcoTouch / CertainTeed / Johns Manville",
+      "density": 14,
+      "specificHeat": 960
     },
     {
       "id": "insulation-polyiso-1",
@@ -557,7 +585,9 @@
       "shgc": null,
       "source": "Building Material R-Values table, foil-faced polyisocyanurate, 1 in, R-7.2.",
       "notes": "Labeled product R at 1 in. Aged R and mean temperature change it.",
-      "potentialSupplier": "Carlisle SynTec / Johns Manville / GAF polyiso"
+      "potentialSupplier": "Carlisle SynTec / Johns Manville / GAF polyiso",
+      "density": 35,
+      "specificHeat": 1470
     },
     {
       "id": "insulation-pur-1",
@@ -571,7 +601,9 @@
       "shgc": null,
       "source": "Building Material R-Values table, polyurethane foam foamed on site, 1 in, R-6.25.",
       "notes": "Labeled product R at 1 in.",
-      "potentialSupplier": "BASF / Huntsman (spray polyurethane foam systems)"
+      "potentialSupplier": "BASF / Huntsman (spray polyurethane foam systems)",
+      "density": 35,
+      "specificHeat": 1470
     },
     {
       "id": "insulation-xps-cooler-1",
@@ -585,7 +617,9 @@
       "shgc": null,
       "source": "U.S. Cooler walk-in specification, cooler extruded polystyrene, R-7.2 per inch.",
       "notes": "The same sheet lists freezer XPS at about R-8 per inch. This row is the cooler grade.",
-      "potentialSupplier": "U.S. Cooler / Owens Corning FOAMULAR (XPS)"
+      "potentialSupplier": "U.S. Cooler / Owens Corning FOAMULAR (XPS)",
+      "density": 35,
+      "specificHeat": 1400
     },
     {
       "uIp": null,
@@ -613,7 +647,9 @@
       "thicknessMm": 19.05,
       "rIp": 0.68,
       "source": "Building Material R-Values table, hardwood flooring, 3/4 in, R-0.68.",
-      "notes": "Finish layer only. Sleepers and the air space under a sports floor are not in this row."
+      "notes": "Finish layer only. Sleepers and the air space under a sports floor are not in this row.",
+      "density": 680,
+      "specificHeat": 1630
     },
     {
       "uIp": null,
@@ -627,7 +663,9 @@
       "thicknessMm": 19.05,
       "rIp": 0.94,
       "source": "Washington State Energy Code default table (WAC 51-11C-61015), wood subfloor, 0.75 in, R-0.94.",
-      "notes": "Other tables list 3/4 in plywood between R-0.93 and R-1.06."
+      "notes": "Other tables list 3/4 in plywood between R-0.93 and R-1.06.",
+      "density": 540,
+      "specificHeat": 1880
     },
     {
       "uIp": null,
@@ -641,7 +679,9 @@
       "thicknessMm": 12.7,
       "rIp": 0.63,
       "source": "Plywood scaled from the 3/4 in wood subfloor row (R-0.94, WAC 51-11C-61015) to 1/2 in.",
-      "notes": "OSB of the same thickness is close to this value."
+      "notes": "OSB of the same thickness is close to this value.",
+      "density": 540,
+      "specificHeat": 1880
     },
     {
       "uIp": null,
@@ -655,7 +695,9 @@
       "thicknessMm": 25.4,
       "rIp": 0.2,
       "source": "Engineering Toolbox insulation table, stucco, R-0.20 per inch.",
-      "notes": "Published stucco values disagree (one table lists R-0.02 per inch). The layer is thin either way; confirm before design use."
+      "notes": "Published stucco values disagree (one table lists R-0.02 per inch). The layer is thin either way; confirm before design use.",
+      "density": 1860,
+      "specificHeat": 840
     },
     {
       "uIp": null,
@@ -669,7 +711,9 @@
       "thicknessMm": 203.2,
       "rIp": 0.64,
       "source": "Heavyweight undried aggregate concrete at R-0.08 per inch (Energy Code Ace layer CC14, 4 in R-0.32), scaled to 8 in.",
-      "notes": "Solid panel. Sandwich panels with a foam core have their own published R."
+      "notes": "Solid panel. Sandwich panels with a foam core have their own published R.",
+      "density": 2240,
+      "specificHeat": 900
     },
     {
       "uIp": null,
@@ -683,7 +727,9 @@
       "thicknessMm": 139.7,
       "rIp": 21,
       "source": "Labeled R-21 high-density batt, nominal 5.5 in. The IECC zone 5 wood-framed wall option is R-20 cavity insulation.",
-      "notes": "Labeled value. The studs are a parallel path and are not in the layer sum."
+      "notes": "Labeled value. The studs are a parallel path and are not in the layer sum.",
+      "density": 14,
+      "specificHeat": 960
     }
   ]
 }

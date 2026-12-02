@@ -4,7 +4,7 @@ import { defaultAssemblyId } from './envelopeDefaults';
 import { openingWall, rehomed, wallAnchor } from './openingWalls';
 import { normalizeOutdoor } from './outdoor';
 import { spaceUseFill } from './spaceUses';
-import { LOAD_FIXTURES, LOAD_OUTFITS, LOAD_SEATINGS, type ControlPoint, type DuctNode, type DuctRun, type LoadFixture, type LoadItem, type LoadLights, type LoadOutfit, type LoadSeating, type PlantLoop, type Project, type Room, type SurfaceAssignment, type WallFace } from './types';
+import { INDOOR_KINDS, LOAD_FIXTURES, LOAD_OUTFITS, LOAD_SEATINGS, WINDOW_SHADES, type ControlPoint, type DuctNode, type DuctRun, type IndoorKind, type LoadFixture, type LoadItem, type LoadLights, type LoadOutfit, type LoadSeating, type Opening, type PlantLoop, type Project, type Room, type RoomIndoor, type SurfaceAssignment, type UseHours, type WallFace } from './types';
 
 export const WALL_FACE_IDS: WallFace[] = ['px', 'nx', 'py', 'ny'];
 
@@ -951,6 +951,26 @@ function normalizeLights(value: LoadItem['lights']): Pick<LoadItem, 'lights'> {
   return Object.keys(lights).length > 0 ? { lights } : {};
 }
 
+function normalizeHours(value: unknown): { hours?: UseHours } {
+  const { from, to } = (value && typeof value === 'object' ? value : {}) as Partial<UseHours>;
+  const ok = (hour: unknown): hour is number => typeof hour === 'number' && hour >= 0 && hour <= 24;
+  return ok(from) && ok(to) ? { hours: { from, to } } : {};
+}
+
+function normalizeIndoor(value: RoomIndoor | undefined): { indoor?: RoomIndoor } {
+  if (!value || typeof value !== 'object') return {};
+  const coolC = finiteOrNull(value.coolC);
+  const heatC = finiteOrNull(value.heatC);
+  const indoor: RoomIndoor = { ...(INDOOR_KINDS.includes(value.kind as IndoorKind) ? { kind: value.kind } : {}), ...(coolC != null ? { coolC } : {}), ...(heatC != null ? { heatC } : {}) };
+  return Object.keys(indoor).length > 0 ? { indoor } : {};
+}
+
+function normalizeShade(opening: Opening): Opening {
+  if (opening.shade === undefined || WINDOW_SHADES.includes(opening.shade)) return opening;
+  const { shade: _, ...rest } = opening;
+  return rest;
+}
+
 function normalizeLoads(value: Project['loads']): LoadItem[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap(item => {
@@ -981,6 +1001,7 @@ function normalizeLoads(value: Project['loads']): LoadItem[] {
       ...(LOAD_SEATINGS.includes(item.seating as LoadSeating) ? { seating: item.seating } : {}),
       ...(LOAD_OUTFITS.includes(item.outfit as LoadOutfit) ? { outfit: item.outfit } : {}),
       ...normalizeLights(item.lights),
+      ...normalizeHours(item.hours),
     }];
   });
 }
@@ -1008,11 +1029,14 @@ export function normalizeProject(project: Project, emptyNote: string): Project {
       const ach = finiteOrNull(room.infiltrationAch);
       const shaped = { ...room, outline };
       const occupants = typeof room.occupants === 'number' && room.occupants >= 0 ? Math.round(room.occupants) : null;
+      const { indoor, hours, ...kept } = room;
       return {
-        ...room,
+        ...kept,
+        ...normalizeIndoor(indoor),
+        ...normalizeHours(hours),
         ...(room.occupants != null ? { occupants } : {}),
         // Doors and windows put on a drawn room before its edges could hold them.
-        openings: (room.openings ?? []).map(opening => rehomed(shaped, opening) ?? opening),
+        openings: (room.openings ?? []).map(opening => normalizeShade(rehomed(shaped, opening) ?? opening)),
         infiltrationAch: ach != null && ach >= 0 ? ach : null,
         ...(outline ? { outline, edgeWalls } : { outline: undefined, edgeWalls: undefined }),
         surfaces: {

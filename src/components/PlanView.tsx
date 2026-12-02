@@ -705,11 +705,14 @@ export function PlanView({
   layers,
   expandedUnits,
   onToggleInternals,
+  pathRunIds,
 }: {
   project: Project;
   selection: Selection;
   tool: EditorTool;
   fitToken: number;
+  /** Runs on the worst duct paths of the selected unit or fan, marked on the plan. */
+  pathRunIds?: ReadonlySet<string>;
   onSelect: (selection: Selection) => void;
   onDrawRoom: (rect: { xM: number; yM: number; lengthM: number; widthM: number }) => void;
   onDrawWalls: (lines: { x0: number; y0: number; x1: number; y1: number }[]) => void;
@@ -2113,7 +2116,7 @@ export function PlanView({
           {loadsUnder && loadLayers}
           {(layers.ducts || tool.kind === 'duct') && (
             <g opacity={tool.kind === 'duct' ? 1 : fade.ducts}>
-              <DuctLayer project={project} selection={selection} tool={tool} fontM={font} pxPerM={pxPerM} showSize={showDuctSize} allLabels={layers.labels} systemId={shownSystemId} onSelect={onSelect} onContextMenu={onContextMenu} />
+              <DuctLayer project={project} selection={selection} tool={tool} fontM={font} pxPerM={pxPerM} showSize={showDuctSize} allLabels={layers.labels} systemId={shownSystemId} pathRunIds={pathRunIds} onSelect={onSelect} onContextMenu={onContextMenu} />
             </g>
           )}
           {layers.piping && showSystems && <g opacity={fade.equipment}><PipeLayer project={project} selection={selection} tool={tool} fontM={font} allLabels={layers.labels} onSelect={onSelect} /></g>}
@@ -2292,7 +2295,7 @@ export function PlanView({
           <span>{scale.label}</span>
         </div>
       </div>
-      {showSystems && layers.ducts && <AirKey entries={legendEntries} mixed={openUnitInView} />}
+      {showSystems && layers.ducts && <AirKey entries={legendEntries} mixed={openUnitInView} worstPaths={!!pathRunIds?.size} />}
       </div>
     </div>
   );
@@ -2316,7 +2319,7 @@ const AIR_KEY_COLLAPSED = 'hvac-air-key-collapsed';
  * Key for the ducts in view: each stream in its plan colour, single- or double-line as drawn right now.
  * A compact strip in the canvas corner; it folds down to colour dots.
  */
-export function AirKey({ entries, mixed }: { entries: readonly AirKeyEntry[]; mixed: boolean }) {
+export function AirKey({ entries, mixed, worstPaths = false }: { entries: readonly AirKeyEntry[]; mixed: boolean; worstPaths?: boolean }) {
   const [collapsed, setCollapsed] = useState(false);
   useEffect(() => {
     setCollapsed(window.localStorage.getItem(AIR_KEY_COLLAPSED) === '1');
@@ -2386,6 +2389,14 @@ export function AirKey({ entries, mixed }: { entries: readonly AirKeyEntry[]; mi
         </svg>
         Flow
       </span>
+      {worstPaths && (
+        <span>
+          <svg className="air-key-swatch" viewBox="0 0 20 8" aria-hidden="true">
+            <line x1="1" y1="4" x2="19" y2="4" stroke={PLAN_COLOR.path} strokeOpacity={0.4} strokeWidth="7" strokeLinecap="round" />
+          </svg>
+          Worst path
+        </span>
+      )}
       <button type="button" className="air-key-fold" onClick={toggle} title="Fold the air key" aria-label="Fold the air key">
         ×
       </button>
@@ -2719,6 +2730,7 @@ function DuctLayer({
   showSize,
   allLabels,
   systemId,
+  pathRunIds,
   onSelect,
   onContextMenu,
 }: {
@@ -2726,6 +2738,7 @@ function DuctLayer({
   selection: Selection;
   tool: EditorTool;
   fontM: number;
+  pathRunIds?: ReadonlySet<string>;
   pxPerM: number;
   showSize: boolean;
   allLabels: boolean;
@@ -2751,8 +2764,26 @@ function DuctLayer({
   const doubleLayers = [...new Set(doubleRuns.map(({ run }) => `${LAYER_ORDER.indexOf(run.service)}|${run.service}|${run.systemId ?? ''}`))]
     .sort((a, b) => Number(a.split('|')[0]) - Number(b.split('|')[0]))
     .map(key => ({ key, runs: doubleRuns.filter(({ run }) => `${LAYER_ORDER.indexOf(run.service)}|${run.service}|${run.systemId ?? ''}` === key) }));
+  const onPath = planRuns.filter(run => pathRunIds?.has(run.id));
   return (
     <g>
+      {/* The worst paths of the selected unit or fan: a wide band under their runs. */}
+      {onPath.length > 0 && (
+        <g pointerEvents="none" data-paths="worst">
+          {onPath.map(run => (
+            <polyline
+              key={`path-${run.id}`}
+              points={run.points.map(point => `${point.x},${point.y}`).join(' ')}
+              fill="none"
+              stroke={PLAN_COLOR.path}
+              strokeOpacity={0.4}
+              strokeWidth={Math.max(run.widthM, 0.15) + 14 / Math.max(pxPerM, 1)}
+              strokeLinejoin="round"
+              strokeLinecap="round"
+            />
+          ))}
+        </g>
+      )}
       {/* Duct walls: a wide stroke in the stream colour, then the inside over it, so joined runs share one outline.
           Each network (system and air type) is drawn as its own layer: where two networks cross, one passes over
           the other with its walls intact instead of the two merging into what looks like a junction. */}
@@ -3865,7 +3896,8 @@ function sectionColor(section: UnitSection, loops: readonly PlantLoop[]): string
   const loop = loops.find(entry => entry.id === section.loopId);
   if (loop) return pipeColor(loop);
   if (section.medium === 'co2-dx' || section.medium === 'dx') return '#7b4f9e';
-  if (section.kind === 'heating-coil') return '#c0492f';
+  if (section.medium === 'hot-gas') return '#7b4f9e';
+  if (section.kind === 'heating-coil' || section.kind === 'reheat-coil') return '#c0492f';
   if (section.kind === 'cooling-coil') return '#2f6fb0';
   return DIAGRAM_INK;
 }
@@ -3887,6 +3919,7 @@ function componentLength(kind: UnitSection['kind']): number {
       return 0.3;
     case 'cooling-coil':
     case 'heating-coil':
+    case 'reheat-coil':
       return 0.4;
     case 'supply-fan':
       return 0.8;
@@ -3946,6 +3979,7 @@ function ComponentSymbol({ component, px, py, h, length, color, piped }: { compo
       return <DuctFilter x={px} y={py} h={h} length={length} color={ink(color)} />;
     case 'cooling-coil':
     case 'heating-coil':
+    case 'reheat-coil':
       return <DuctCoil x={px} y={py} h={h} length={length} color={ink(color)} piped={piped} />;
     case 'supply-fan':
       return <CentrifugalFan x={px} y={py} h={h} color={ink(color)} dir={component.dir} />;
@@ -4163,8 +4197,8 @@ function UnitInternals({
         const hitY0 = spans || block ? cy + component.y0 : py - h / 2;
         const hitY1 = spans || block ? cy + component.y1 : py + h / 2;
         const condenser = layout.components.find(entry => entry.block);
-        const refrigerant = section.kind === 'cooling-coil' && (section.medium === 'dx' || section.medium === 'co2-dx') && condenser;
-        const coil = section.kind === 'cooling-coil' || section.kind === 'heating-coil';
+        const refrigerant = ((section.kind === 'cooling-coil' && (section.medium === 'dx' || section.medium === 'co2-dx')) || section.medium === 'hot-gas') && condenser;
+        const coil = section.kind === 'cooling-coil' || section.kind === 'heating-coil' || section.kind === 'reheat-coil';
         const piped = coil && !!section.loopId;
         const valves = section.valves ?? [];
         const valveSize = Math.min(along * 0.5, h * 0.18);

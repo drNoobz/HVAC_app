@@ -10,7 +10,7 @@ Build a 2,400 ft² office for 15 people, from an empty screen to a rooftop unit,
 2. [Spaces](simple-office/02-spaces.md): Add a room, say what it is used for and how it is built, and give it walls, a door and windows.
 3. [Fixtures and furniture (optional)](simple-office/03-fixtures.md): Turn on the optional Fixtures phase and place toilets, tables, sofas and decor.
 4. [Loads](simple-office/04-loads.md): People, lights, computers and the climate, and what the room needs because of them.
-5. [Systems](simple-office/05-systems.md): Place a rooftop unit with its ducts, set its outdoor air, find things by tag and branch a duct.
+5. [Systems](simple-office/05-systems.md): Place a rooftop unit with its ducts, set its outdoor air, see the air through it on the Air chart, size its ducts and fan, find things by tag and branch a duct.
 6. [Controls](simple-office/06-controls.md): See the points of the rooftop unit, and drag in sensors.
 7. [Check](simple-office/07-check.md): See what is missing or clashes, and fix it.
 8. [3D view](simple-office/08-3d.md): See the project in 3D, look through walls, add the surroundings, run it and walk inside.

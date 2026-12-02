@@ -3,8 +3,9 @@
 Planning workspace for the HVAC of small commercial buildings: draw the spaces, add what heats them, place units, ducts and controls on a
 plan and in 3D, check the design, and take out schedules.
 
-Every number is a planning assumption. The app works out hourly design loads (ASHRAE methods), ventilation rates and airflow sums. It does
-not size coils, units or ducts.
+Every number is a planning assumption. The app works out hourly design loads of each space (ASHRAE's radiant time series method), ventilation
+rates and airflow sums, the air through each unit and what its coils must do, and duct friction, equal-friction sizes and the static
+pressure of each fan. Results show beside your numbers, with Apply; fan curves and water loops come later.
 
 ## Run
 
@@ -14,6 +15,8 @@ npm run dev
 ```
 
 Open http://localhost:3100.
+
+`npm test` checks the calculations against published worked examples; `npm run typecheck` checks the types.
 
 Projects, saved templates and the Library stay in this browser. There is no account and no server. **Export → Project file** and
 **Back up all** keep copies.

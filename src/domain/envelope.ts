@@ -1,4 +1,3 @@
-import { humidityRatioRh, humidityRatioWb, outdoorDb, pressureKpa, siteOf, sunAt, surfaceIrradiance } from './climate';
 import {
   findAssembly,
   findConstruction,
@@ -8,26 +7,21 @@ import {
   type ConstructionAssembly,
   type ConstructionMaterial,
 } from './constructionLibrary';
-import { roomAreaM2, roomLoads, sumLoads } from './loads';
+import type { HeatLayer } from './heatStorage';
+import { roomAreaM2 } from './loads';
 import { anchorWall, openingsOn } from './openingWalls';
-import type { Project, Room, Selection, SiteClimate, StackLayer, WallFace } from './types';
-import { buildingAir } from './ventilation';
-import { northDegrees, interfaceTargets } from './walls';
+import type { Opening, Project, Room, Selection, StackLayer, WallFace, WindowShade } from './types';
+import { interfaceTargets, northDegrees, type InterfaceTarget } from './walls';
 
 // TODO(next): replace fixed air changes with the ASHRAE Fundamentals Ch. 16 wind and stack model
 // (effective leakage area per envelope area, stack and wind coefficients, site wind speed and shielding).
 // TODO(next): hourly 8760 analysis from an uploaded EPW (dry bulb, dew point, direct/diffuse solar,
 // horizontal infrared for sky temperature, wind, ground temperature).
 
-const U_SI_PER_IP = 5.678263337;
+export const U_SI_PER_IP = 5.678263337;
 /** h·ft²·°F/Btu. ASHRAE Fundamentals Ch. 26, surface film resistances. */
-const FILM = { wallIn: 0.68, roofInDown: 0.92, roofInUp: 0.61, outSummer: 0.25, outWinter: 0.17 };
-/** ASHRAE 90.1 Appendix A, unheated uninsulated slab-on-grade, Btu/(h·ft·°F) to W/(m·K). */
-const SLAB_F_SI = 0.73 * 1.730735;
-const SKY_CORRECTION_K = 3.9;
-const ALPHA_HO = { dark: 0.052, light: 0.026 };
-const TOUCH_M = 0.05;
-
+export const FILM = { wallIn: 0.68, roofInDown: 0.92, roofInUp: 0.61, outSummer: 0.25, outWinter: 0.17 };
+export const TOUCH_M = 0.05;
 export type SurfaceKind = 'wall' | 'window' | 'door' | 'roof';
 
 export interface ExteriorSurface {
@@ -42,52 +36,42 @@ export interface ExteriorSurface {
   uCool: number | null;
   uHeat: number | null;
   shgc: number | null;
+  /** Outside to inside. Empty for glass and doors, which store next to nothing. */
+  layers: HeatLayer[];
+  shade?: WindowShade;
   /** Layer resistances were added even though the component is not marked as series layers. */
   summedNonSeries: boolean;
   selection: Selection;
 }
 
-export const COOL_PARTS = ['walls', 'roof', 'windowConduction', 'windowSolar', 'doors', 'infiltration', 'internal'] as const;
-export type CoolPart = (typeof COOL_PARTS)[number];
-export const HEAT_PARTS = ['walls', 'roof', 'windows', 'doors', 'floor', 'infiltration'] as const;
-export type HeatPart = (typeof HEAT_PARTS)[number];
+export type Rating = { uCool: number; uHeat: number; shgc: number | null; layers: HeatLayer[]; summedNonSeries: boolean };
 
-export interface RoomDesignLoad {
-  roomId: string;
-  surfaces: ExteriorSurface[];
-  perimeterM: number;
-  slab: boolean;
-  ach: number | null;
-  volumeM3: number;
-  /** Sensible W for clock hours 1–24. Null without a cooling design temperature. */
-  hourly: number[] | null;
-  cooling: { hour: number; sensibleW: number; latentW: number; parts: Record<CoolPart, number>; latent: { infiltration: number; internal: number } } | null;
-  heating: { totalW: number; parts: Record<HeatPart, number> } | null;
-  missing: string[];
+/** Heat a layer stores. Where its material states no density, its conductivity says what it is like: insulation, wood and board, masonry or concrete. */
+export function heatLayer(layer: Pick<StackLayer, 'materialId' | 'thicknessMm'>, materials: ConstructionMaterial[]): HeatLayer | null {
+  const { rIp, thicknessMm } = layerResistance(layer, materials);
+  const material = findConstruction(materials, layer.materialId);
+  // A rated assembly has only a U-factor, which its air films are part of.
+  const rated = rIp == null && material ? publishedU(material).uIp : null;
+  const r = rIp ?? (rated ? Math.max(0.1, 1 / rated - FILM.wallIn - FILM.outWinter) : null);
+  if (r == null) return null;
+  const rSi = r / U_SI_PER_IP;
+  if (!thicknessMm || rIp == null) return { r: rSi, c: 0 };
+  const thickness = thicknessMm / 1000;
+  const k = thickness / Math.max(1e-6, rSi);
+  const [density, specificHeat] = k < 0.07 ? [30, 1400] : k < 0.3 ? [650, 1300] : k < 0.9 ? [1500, 900] : [2100, 900];
+  return { r: rSi, c: thickness * (material?.density ?? density) * (material?.specificHeat ?? specificHeat) };
 }
 
-export interface VentilationLoad {
-  outdoorM3s: number;
-  /** Null without the design temperatures it needs. */
-  coolingSensibleW: number | null;
-  coolingLatentW: number | null;
-  heatingW: number | null;
+/** Room side first: ceilings are listed that way round, walls and roofs from outside. */
+function listedFromRoom(assignment: { constructionId?: string | null }, assemblies: ConstructionAssembly[], roof: boolean): boolean {
+  const category = findAssembly(assemblies, assignment.constructionId)?.category;
+  return category === 'ceiling' || (roof && category == null);
 }
 
-export interface DesignLoadReport {
-  rooms: RoomDesignLoad[];
-  block: { hour: number; sensibleW: number; latentW: number } | null;
-  heatingW: number | null;
-  /** The units' outdoor air, brought to the indoor targets. Not part of the spaces' loads. */
-  ventilation: VentilationLoad;
-  gaps: string[];
-}
-
-type Rating = { uCool: number; uHeat: number; shgc: number | null; summedNonSeries: boolean };
-
-function rating(
+/** U-values and layers of a construction, outside to inside. `inside`: a wall between two spaces, air on both sides. `floor`: on the ground. */
+export function rating(
   assignment: { constructionId?: string | null; layers?: StackLayer[] } | undefined,
-  kind: SurfaceKind,
+  kind: SurfaceKind | 'inside' | 'floor',
   assemblies: ConstructionAssembly[],
   materials: ConstructionMaterial[],
 ): Rating | null {
@@ -98,21 +82,23 @@ function rating(
     const material = findConstruction(materials, layers[0].materialId);
     if (material && (material.category === 'window' || material.category === 'door')) {
       const u = publishedU(material).uSi;
-      if (u != null) return { uCool: u, uHeat: u, shgc: material.shgc, summedNonSeries: false };
+      if (u != null) return { uCool: u, uHeat: u, shgc: material.shgc, layers: [], summedNonSeries: false };
     }
   }
-  let r = 0;
-  for (const layer of layers) {
-    const value = layerResistance(layer, materials).rIp;
-    if (value == null) return null;
-    r += value;
-  }
+  const heat = layers.flatMap(layer => heatLayer(layer, materials) ?? []);
+  if (heat.length < layers.length) return null;
   const roof = kind === 'roof';
+  if (listedFromRoom(assignment, assemblies, roof)) heat.reverse();
+  const r = heat.reduce((sum, layer) => sum + layer.r, 0) * U_SI_PER_IP;
   const assembly = !assignment.layers?.length ? findAssembly(assemblies, assignment.constructionId) : undefined;
+  if (kind === 'floor') heat.reverse();
+  const outSummer = kind === 'inside' ? FILM.wallIn : kind === 'floor' ? 0 : FILM.outSummer;
+  const outWinter = kind === 'inside' ? FILM.wallIn : kind === 'floor' ? 0 : FILM.outWinter;
   return {
-    uCool: U_SI_PER_IP / (r + (roof ? FILM.roofInDown : FILM.wallIn) + FILM.outSummer),
-    uHeat: U_SI_PER_IP / (r + (roof ? FILM.roofInUp : FILM.wallIn) + FILM.outWinter),
+    uCool: U_SI_PER_IP / (r + (roof ? FILM.roofInDown : FILM.wallIn) + outSummer),
+    uHeat: U_SI_PER_IP / (r + (roof ? FILM.roofInUp : FILM.wallIn) + outWinter),
     shgc: null,
+    layers: heat,
     summedNonSeries: assembly ? !assembly.series : false,
   };
 }
@@ -151,7 +137,7 @@ function bounds(room: Room) {
   return { x0: room.xM, x1: room.xM + room.lengthM, y0: room.yM, y1: room.yM + room.widthM };
 }
 
-function stacked(room: Room, rooms: readonly Room[], side: 'above' | 'below'): boolean {
+export function stacked(room: Room, rooms: readonly Room[], side: 'above' | 'below'): boolean {
   const a = bounds(room);
   const level = side === 'above' ? room.zM + room.heightM : room.zM;
   return rooms.some(other => {
@@ -180,10 +166,7 @@ export function exteriorSurfaces(
     const normal = edgeNormal(room, side.anchor);
     if (!normal) continue;
     const az = azimuth(normal, north);
-    const wall = anchorWall(side.anchor);
-    const openings = wall
-      ? openingsOn(room, wall).filter(item => item.offsetM + item.widthM / 2 >= side.startM - 0.02 && item.offsetM + item.widthM / 2 <= side.endM + 0.02)
-      : [];
+    const openings = openingsIn(room, side);
     let openArea = 0;
     for (const opening of openings) {
       const area = opening.widthM * opening.heightM;
@@ -202,6 +185,8 @@ export function exteriorSurfaces(
         uCool: rated?.uCool ?? null,
         uHeat: rated?.uHeat ?? null,
         shgc: rated?.shgc ?? null,
+        layers: kind === 'door' ? [] : (rated?.layers ?? []),
+        ...(kind === 'window' && opening.shade ? { shade: opening.shade } : {}),
         summedNonSeries: false,
         selection: { kind: 'opening', roomId: room.id, id: opening.id },
       });
@@ -219,6 +204,7 @@ export function exteriorSurfaces(
       uCool: rated?.uCool ?? null,
       uHeat: rated?.uHeat ?? null,
       shgc: rated?.shgc ?? null,
+      layers: rated?.layers ?? [],
       summedNonSeries: rated?.summedNonSeries ?? false,
       selection: { kind: 'interface', key: target.key },
     });
@@ -237,6 +223,7 @@ export function exteriorSurfaces(
       uCool: rated?.uCool ?? null,
       uHeat: rated?.uHeat ?? null,
       shgc: null,
+      layers: rated?.layers ?? [],
       summedNonSeries: rated?.summedNonSeries ?? false,
       selection: { kind: 'surface', roomId: room.id, face: 'ceiling' },
     });
@@ -244,129 +231,43 @@ export function exteriorSurfaces(
   return { surfaces, perimeter };
 }
 
-/** Site inputs that are missing. Each entry says what the gap removes from the result. */
-export function siteGaps(site: SiteClimate): string[] {
-  const gaps: string[] = [];
-  if (site.coolingDbC == null) gaps.push('Cooling design dry bulb is not set, so there is no cooling result.');
-  if (site.heatingDbC == null) gaps.push('Heating design dry bulb is not set, so there is no heating result.');
-  if (site.latitudeDeg == null || site.taub == null || site.taud == null) gaps.push('Solar gain is left out until latitude, taub, and taud are set.');
-  if (site.coolingDbC != null && site.coolingWbC == null) gaps.push('Outdoor-air latent gain is left out until the coincident wet bulb is set.');
-  if (site.coolingDbC != null && site.coolingRangeK == null) gaps.push('Daily range is not set, so the outdoor temperature stays at its peak all day.');
-  if (site.longitudeDeg == null || site.timeZoneH == null) gaps.push('Solar time equals clock time until longitude and time zone are set.');
-  if (site.infiltrationAch == null) gaps.push('Infiltration is left out of spaces without their own air-change rate until a default is set.');
-  return gaps;
+/** A wall between two spaces, its doors apart from it. Doorways without a door are left out. */
+export interface InsideSurface {
+  key: string;
+  roomIds: [string, string];
+  areaM2: number;
+  /** W/K through the wall and its doors. Null when the wall's construction gives no U-value. */
+  ua: number | null;
+  /** From the first space to the second. */
+  layers: HeatLayer[];
 }
 
-/** Cooling, drying and heating outdoor air from the design day to the indoor targets, before any heat recovery. */
-export function ventilationLoad(project: Project, outdoorM3s: number, heatBelowK = 0): VentilationLoad {
-  const site = siteOf(project);
-  const pressureRatio = pressureKpa(site.elevationM) / 101.325;
-  const flowLs = outdoorM3s * 1000;
-  const p = pressureKpa(site.elevationM);
-  const wIn = humidityRatioRh(site.indoorCoolC, site.indoorCoolRh, p);
-  const wOut = site.coolingDbC != null && site.coolingWbC != null ? humidityRatioWb(site.coolingDbC, site.coolingWbC, p) : null;
-  return {
-    outdoorM3s,
-    coolingSensibleW: site.coolingDbC == null ? null : 1.23 * flowLs * Math.max(0, site.coolingDbC - site.indoorCoolC) * pressureRatio,
-    coolingLatentW: wOut == null ? null : 3010 * flowLs * Math.max(0, wOut - wIn) * pressureRatio,
-    heatingW: site.heatingDbC == null ? null : 1.23 * flowLs * Math.max(0, site.indoorHeatC - heatBelowK - site.heatingDbC) * pressureRatio,
-  };
+function openingsIn(room: Room, side: InterfaceTarget['sides'][number]): Opening[] {
+  const wall = anchorWall(side.anchor);
+  return wall ? openingsOn(room, wall).filter(item => item.offsetM + item.widthM / 2 >= side.startM - 0.02 && item.offsetM + item.widthM / 2 <= side.endM + 0.02) : [];
 }
 
-const zeroParts = <K extends string>(keys: readonly K[]) => Object.fromEntries(keys.map(key => [key, 0])) as Record<K, number>;
-
-export function designLoads(project: Project, assemblies: ConstructionAssembly[], materials: ConstructionMaterial[]): DesignLoadReport {
-  const site = siteOf(project);
-  const { surfaces, perimeter } = exteriorSurfaces(project, assemblies, materials);
-  const pressureRatio = pressureKpa(site.elevationM) / 101.325;
-  const alphaHo = ALPHA_HO[site.surfaceColor];
-  const hours = Array.from({ length: 24 }, (_, i) => i + 1);
-  const outdoor = hours.map(h => outdoorDb(site, h));
-  const sun = hours.map(h => sunAt(site, h));
-  const p = pressureKpa(site.elevationM);
-  const wIn = humidityRatioRh(site.indoorCoolC, site.indoorCoolRh, p);
-  const wOut = site.coolingDbC != null && site.coolingWbC != null ? humidityRatioWb(site.coolingDbC, site.coolingWbC, p) : null;
-
-  const rooms: RoomDesignLoad[] = project.rooms.map(room => {
-    const own = surfaces.filter(surface => surface.roomId === room.id);
-    const missing: string[] = [];
-    const unrated = own.filter(surface => surface.uCool == null);
-    if (unrated.length) missing.push(`${unrated.length} exterior surface${unrated.length === 1 ? ' has' : 's have'} no U-value and ${unrated.length === 1 ? 'is' : 'are'} left out.`);
-    const noShgc = own.filter(surface => surface.kind === 'window' && surface.uCool != null && surface.shgc == null);
-    if (noShgc.length) missing.push(`${noShgc.length} window${noShgc.length === 1 ? ' has' : 's have'} no SHGC, so solar gain through ${noShgc.length === 1 ? 'it' : 'them'} is left out.`);
-    if (own.some(surface => surface.summedNonSeries)) missing.push('A roof or wall component is not marked as series layers. Its layer R-values were added and the air space was not counted.');
-    const ach = room.infiltrationAch ?? site.infiltrationAch;
-    const volumeM3 = roomAreaM2(room) * room.heightM;
-    const flowLs = ach != null ? (ach * volumeM3 * 1000) / 3600 : 0;
-    const slab = room.zM < TOUCH_M && !stacked(room, project.rooms, 'below');
-    const perimeterM = slab ? perimeter.get(room.id) ?? 0 : 0;
-    const internal = sumLoads(project, roomLoads(project, room.id));
-
-    let hourly: number[] | null = null;
-    let cooling: RoomDesignLoad['cooling'] = null;
-    if (site.coolingDbC != null) {
-      const byHour = hours.map((h, index) => {
-        const to = outdoor[index] ?? site.coolingDbC!;
-        const parts = zeroParts(COOL_PARTS);
-        for (const surface of own) {
-          if (surface.uCool == null) continue;
-          const solar = surfaceIrradiance(sun[index], surface.azimuthDeg, surface.tiltDeg, site.groundReflectance).total;
-          if (surface.kind === 'window') {
-            parts.windowConduction += surface.uCool * surface.areaM2 * (to - site.indoorCoolC);
-            if (surface.shgc != null) parts.windowSolar += surface.shgc * surface.areaM2 * solar;
-            continue;
-          }
-          const solAir = to + alphaHo * solar - (surface.kind === 'roof' ? SKY_CORRECTION_K : 0);
-          const gain = surface.uCool * surface.areaM2 * (solAir - site.indoorCoolC);
-          if (surface.kind === 'roof') parts.roof += gain;
-          else if (surface.kind === 'door') parts.doors += gain;
-          else parts.walls += gain;
-        }
-        parts.infiltration = 1.23 * flowLs * (to - site.indoorCoolC) * pressureRatio;
-        parts.internal = internal.sensibleW;
-        return { h, parts, total: COOL_PARTS.reduce((sum, key) => sum + parts[key], 0) };
-      });
-      hourly = byHour.map(item => item.total);
-      const peak = byHour.reduce((best, item) => (item.total > best.total ? item : best), byHour[0]);
-      const latentInfiltration = wOut != null ? 3010 * flowLs * Math.max(0, wOut - wIn) * pressureRatio : 0;
-      cooling = {
-        hour: peak.h,
-        sensibleW: peak.total,
-        latentW: latentInfiltration + internal.latentW,
-        parts: peak.parts,
-        latent: { infiltration: latentInfiltration, internal: internal.latentW },
-      };
+export function insideSurfaces(project: Project, assemblies: ConstructionAssembly[], materials: ConstructionMaterial[]): InsideSurface[] {
+  return interfaceTargets(project.rooms).flatMap((target): InsideSurface[] => {
+    if (target.sides.length !== 2) return [];
+    const rooms = target.sides.map(side => project.rooms.find(room => room.id === side.roomId));
+    const [a, b] = rooms;
+    if (!a || !b) return [];
+    const heightM = Math.min(a.zM + a.heightM, b.zM + b.heightM) - Math.max(a.zM, b.zM);
+    if (heightM <= TOUCH_M) return [];
+    const here = openingsIn(a, target.sides[0]);
+    const openings = here.length > 0 ? here : openingsIn(b, target.sides[1]);
+    const rated = rating(project.interfaceWalls?.[target.key], 'inside', assemblies, materials);
+    let areaM2 = target.lengthM * heightM;
+    let doors = 0;
+    for (const opening of openings) {
+      const area = opening.widthM * opening.heightM;
+      areaM2 -= area;
+      if (opening.kind === 'opening') continue;
+      const u = rating(opening, opening.kind === 'window' ? 'window' : 'door', assemblies, materials)?.uCool ?? rated?.uCool ?? 0;
+      doors += u * area;
     }
-
-    let heating: RoomDesignLoad['heating'] = null;
-    if (site.heatingDbC != null) {
-      const dt = site.indoorHeatC - site.heatingDbC;
-      const parts = zeroParts(HEAT_PARTS);
-      for (const surface of own) {
-        if (surface.uHeat == null) continue;
-        const loss = surface.uHeat * surface.areaM2 * dt;
-        if (surface.kind === 'roof') parts.roof += loss;
-        else if (surface.kind === 'window') parts.windows += loss;
-        else if (surface.kind === 'door') parts.doors += loss;
-        else parts.walls += loss;
-      }
-      parts.floor = SLAB_F_SI * perimeterM * dt;
-      parts.infiltration = 1.23 * flowLs * dt * pressureRatio;
-      heating = { totalW: HEAT_PARTS.reduce((sum, key) => sum + parts[key], 0), parts };
-    }
-    return { roomId: room.id, surfaces: own, perimeterM, slab, ach, volumeM3, hourly, cooling, heating, missing };
+    areaM2 = Math.max(0, areaM2);
+    return [{ key: target.key, roomIds: [a.id, b.id], areaM2, ua: rated ? rated.uCool * areaM2 + doors : null, layers: rated?.layers ?? [] }];
   });
-
-  let block: DesignLoadReport['block'] = null;
-  if (site.coolingDbC != null && rooms.length > 0) {
-    const sums = hours.map((_, index) => rooms.reduce((sum, room) => sum + (room.hourly?.[index] ?? 0), 0));
-    const peakIndex = sums.reduce((best, value, index) => (value > sums[best] ? index : best), 0);
-    block = { hour: peakIndex + 1, sensibleW: sums[peakIndex], latentW: rooms.reduce((sum, room) => sum + (room.cooling?.latentW ?? 0), 0) };
-  }
-  const heatingW = site.heatingDbC != null ? rooms.reduce((sum, room) => sum + (room.heating?.totalW ?? 0), 0) : null;
-  return { rooms, block, heatingW, ventilation: ventilationLoad(project, buildingAir(project).outdoorM3s), gaps: siteGaps(site) };
-}
-
-export function hourLabel(hour: number): string {
-  return `${String(hour % 24).padStart(2, '0')}:00`;
 }

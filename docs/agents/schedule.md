@@ -41,6 +41,10 @@ asked about the name ("Schedules", "Lists", "Takeoff") and chose to **keep "Sche
   both themes.
 - **Going to Build in 3D** must set the camera pose too (`setCameraPose('orbit')`). Left at `top`, the 3D view settles
   from above and drops back to the plan.
+- **Design loads** reads `designLoads()` ([load-calculation.md](load-calculation.md)); a row's "To fix" is what its space's
+  load leaves out.
+- **Air at design** reads `unitAir()` ([air-and-coils.md](air-and-coils.md)): one row per unit and season, selecting
+  its coil. A row's "To fix" is that season's warnings.
 - **Ventilation** is worked out by `src/domain/ventilation.ts`. Issues whose id starts with `vent-` mark its rows, not the
   Spaces rows.
 - Empty tables say what to do and link to their phase.

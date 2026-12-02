@@ -7,16 +7,18 @@ import { isLiquidLoop, isPiped } from './controls';
 import { siteMissing, siteOf } from './climate';
 import { getDuctProduct, streamFor } from './ductCatalog';
 import { DUCT_SERVICE_LABEL, ductAreaM2, ductFlows, ductSizeLabel, ductViewOf, equipmentPortHits, isOpenEnd, openPorts } from './ducts';
-import { formatFlow, formatLength, formatPower } from './units';
+import { formatFlow, formatLength, formatPower, formatTemp } from './units';
 import { planningIssues } from './issues';
 import { getLoadProduct, isFixtureLoad } from './loadCatalog';
 import { hoodOver } from './loads';
 import type { DuctService, PlacedEquipment, Project, Selection } from './types';
 import { isOccupiedUse } from './spaceUses';
 import { capacityGroups } from './capacity';
+import { unitAir } from './unitAir';
+import { whenLabel } from './designLoads';
 import { clashHopper, HEADROOM_M, sceneChecks, type DuctClash, type LowDuct, type SceneChecks } from './clashes';
 import { allAssemblies, allMaterials } from './constructionLibrary';
-import { designLoads } from './envelope';
+import { designLoads } from './designLoads';
 import { roomAtPoint } from './projectOps';
 import { equipmentTag, terminalService } from './tags';
 import { outdoorOpening, isTransferGrille } from './airColors';
@@ -230,7 +232,7 @@ export function buildChecks(
     });
   }
   issues.push(...airIssues(project), ...ventilationIssues(project), ...intakeIssues(project));
-  issues.push(...clashIssues(project, scene.clashes), ...lowDuctIssues(project, scene.low), ...capacityIssues(project), ...tagIssues(project));
+  issues.push(...clashIssues(project, scene.clashes), ...lowDuctIssues(project, scene.low), ...capacityIssues(project), ...unitAirIssues(project), ...tagIssues(project));
   issues.push(...controlIssues(project));
   return issues;
 }
@@ -252,8 +254,8 @@ function controlIssues(project: Project): CheckIssue[] {
     const sections = unitSections(item);
     for (const section of sections) {
       for (const valve of section.valves ?? []) count(valve.tag, { kind: 'section', equipmentId: item.id, id: section.id });
-      if (section.kind !== 'cooling-coil' && section.kind !== 'heating-coil') continue;
-      const name = `${section.kind === 'cooling-coil' ? 'Cooling' : 'Heating'} coil on ${product.model}`;
+      if (section.kind !== 'cooling-coil' && section.kind !== 'heating-coil' && section.kind !== 'reheat-coil') continue;
+      const name = `${section.kind === 'cooling-coil' ? 'Cooling' : section.kind === 'reheat-coil' ? 'Reheat' : 'Heating'} coil on ${product.model}`;
       const show = { kind: 'equipment' as const, id: item.id };
       // A DX coil without a loop is the unit's own refrigerant circuit, as on a packaged rooftop.
       if (isPiped(section.medium) && section.medium !== 'dx' && !section.loopId) {
@@ -578,6 +580,58 @@ function capacityIssues(project: Project): CheckIssue[] {
       fix: { kind: 'select' as const },
       fixLabel: 'Show',
     }];
+  });
+}
+
+/** From the air through each unit at design: a coil short of its load, and supply air that has to be reheated to dry the spaces. */
+function unitAirIssues(project: Project): CheckIssue[] {
+  const { heatingDbC, coolingDbC } = siteOf(project);
+  if (heatingDbC == null && coolingDbC == null) return [];
+  const report = designLoads(project, allAssemblies(), allMaterials());
+  return project.equipment.flatMap(item => {
+    if (!getProduct(item.catalogId)?.unit) return [];
+    const air = unitAir(project, item, report);
+    const tag = equipmentTag(item);
+    const issues: CheckIssue[] = [];
+    for (const season of [air.cooling, air.heating]) {
+      const coil = season?.coil;
+      if (!season || !coil || coil.capacityW == null || coil.totalW <= coil.capacityW * 1.05) continue;
+      issues.push({
+        id: `air-coil-${season.season}-${item.id}`,
+        step: 'systems',
+        severity: 'planning',
+        message: `${tag}'s ${season.season} coil must ${season.season === 'cooling' ? 'take out' : 'put in'} about ${formatPower(coil.totalW, project.units)}${season.at ? ` (${whenLabel(season.at)})` : ''}; it has ${formatPower(coil.capacityW, project.units)}. Planning estimate from the air through the unit.`,
+        selection: { kind: 'section', equipmentId: item.id, id: coil.sectionId },
+        fix: { kind: 'select' },
+        fixLabel: 'Show',
+      });
+    }
+    const cooling = air.cooling;
+    const reheat = cooling?.reheat;
+    if (cooling && reheat && reheat.capacityW != null && cooling.reheatW > reheat.capacityW * 1.05) {
+      issues.push({
+        id: `air-reheat-coil-${item.id}`,
+        step: 'systems',
+        severity: 'planning',
+        message: `${tag}'s reheat coil must put back about ${formatPower(cooling.reheatW, project.units)}; it has ${formatPower(reheat.capacityW, project.units)}. Planning estimate from the air through the unit.`,
+        selection: { kind: 'section', equipmentId: item.id, id: reheat.sectionId },
+        fix: { kind: 'select' },
+        fixLabel: 'Show',
+      });
+    }
+    // With a reheat coil, reheat is the design; without one it is something to plan.
+    if (cooling && !reheat && cooling.reheatW > 0 && cooling.needed) {
+      issues.push({
+        id: `air-reheat-${item.id}`,
+        step: 'systems',
+        severity: 'planning',
+        message: `${tag} moves ${formatFlow(cooling.supplyM3s, project.units)}; its spaces need about ${formatFlow(cooling.needed.supplyM3s, project.units)} at ${formatTemp(cooling.needed.supplyC, project.units)} supply. To dry them at this airflow the coil cools deeper and the air needs about ${formatPower(cooling.reheatW, project.units)} of reheat: add a reheat coil, or move less air.`,
+        selection: { kind: 'equipment', id: item.id },
+        fix: { kind: 'select' },
+        fixLabel: 'Show',
+      });
+    }
+    return issues;
   });
 }
 

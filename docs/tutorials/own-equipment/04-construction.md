@@ -13,6 +13,8 @@ A material is one layer: a block, a board, an insulation, a glazing unit, a door
 
 A material with none of those figures is kept, but a stackup that uses it has no R-value. A single glazing unit or door leaf also becomes a window or door you can drag.
 
+A **Density** and a **Specific heat** say how much heat a layer stores, which delays the heat through a wall and back out of a room. Without them the app estimates both from how well the layer conducts.
+
 One JSON file can hold equipment, materials and stackups together: each part is checked in turn.
 
 ## 2. Import your stackups

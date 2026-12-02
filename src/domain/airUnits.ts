@@ -13,6 +13,7 @@ export const SECTION_LABEL: Record<UnitSectionKind, string> = {
   'supply-fan': 'Supply fan',
   'cooling-coil': 'Cooling coil',
   'heating-coil': 'Heating coil',
+  'reheat-coil': 'Reheat coil',
   humidifier: 'Humidifier',
   condenser: 'Condenser (outdoor coil and fans)',
 };
@@ -29,6 +30,7 @@ export const SECTION_TAG: Record<UnitSectionKind, string> = {
   'supply-fan': 'SF',
   'cooling-coil': 'CC',
   'heating-coil': 'HC',
+  'reheat-coil': 'RHC',
   humidifier: 'H',
   condenser: 'CU',
 };
@@ -43,6 +45,7 @@ export const SECTION_KINDS: UnitSectionKind[] = [
   'heat-recovery',
   'supply-fan',
   'cooling-coil',
+  'reheat-coil',
   'heating-coil',
   'humidifier',
   'condenser',
@@ -57,10 +60,13 @@ export const COIL_MEDIUM_LABEL: Record<CoilMedium, string> = {
   steam: 'Steam',
   gas: 'Gas-fired',
   electric: 'Electric',
+  'hot-gas': 'Refrigerant hot gas',
 };
 
 export const COOLING_MEDIA: CoilMedium[] = ['dx', 'co2-dx', 'chilled-water', 'glycol'];
 export const HEATING_MEDIA: CoilMedium[] = ['hot-water', 'glycol', 'steam', 'gas', 'electric'];
+/** A reheat coil takes heat the unit would otherwise reject (hot gas from its own compressors) or any heating medium. */
+export const REHEAT_MEDIA: CoilMedium[] = ['hot-gas', 'hot-water', 'electric', 'gas', 'steam'];
 
 const ROLE_SERVICE: Record<UnitPortRole, { service: DuctService; direction: 'in' | 'out'; accepts?: DuctService[] }> = {
   oa: { service: 'outdoor', direction: 'in' },
@@ -85,6 +91,7 @@ export function newSection(kind: UnitSectionKind): UnitSection {
   }
   if (kind === 'cooling-coil') section.medium = 'dx';
   if (kind === 'heating-coil') section.medium = 'hot-water';
+  if (kind === 'reheat-coil') section.medium = 'hot-gas';
   if (kind === 'condenser') section.fanCount = 1;
   return section;
 }

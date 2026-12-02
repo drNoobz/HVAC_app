@@ -9,20 +9,27 @@ import { CATEGORY_LABEL, getProduct, shelfOf, type CatalogProduct } from './cata
 import type { BuildStep, CheckIssue } from './checks';
 import { findAssembly, findConstruction, resolveStack, stackResistance, type ConstructionAssembly, type ConstructionMaterial } from './constructionLibrary';
 import { IO_LABEL, pointsList } from './controls';
+import { designLoads, whenLabel } from './designLoads';
 import { getDuctProduct } from './ductCatalog';
+import { DESIGN_FRICTION_PAM, ductDesign, fanOf } from './ductDesign';
+import { PA_PER_INWG, PAM_PER_INWG_100FT } from './ductFriction';
 import { DUCT_SERVICE_LABEL, ductAreaM2, ductFlows, ductSizeLabel, ductViewOf, polylineLength } from './ducts';
+import { INDOOR_KIND_LABEL } from './indoor';
 import { basisLabel, getLoadProduct, isFixtureLoad, LOAD_CATEGORY_LABEL, type LoadProduct } from './loadCatalog';
 import { loadGains, roomAreaM2 } from './loads';
 import { footprintOutsideRoom } from './projectOps';
 import { connections, itemFlow, systemOutline, terminalFlow, type OutlineNode } from './systemTree';
 import { compactTags, equipmentTag, tagKind, terminalService } from './tags';
 import { openingWall, uniqueOpenings } from './openingWalls';
+import { hoursLabel } from './spaceHours';
+import { wetBulb } from './psychrometrics';
+import { unitAir, unitLeaving } from './unitAir';
 import { spaceAirState, ventilation, type SpaceAirState, type SpaceVentilation } from './ventilation';
 import { SYSTEM_KINDS, type DuctRun, type DuctService, type LoadItem, type PlacedEquipment, type Project, type Selection, type StackLayer, type UnitSystem } from './types';
-import { flowUnit, lengthUnit, M3S_PER_CFM, METERS_PER_FOOT, mToLength, powerUnit, WATTS_PER_BTU_H } from './units';
+import { cToTemp, flowUnit, formatFriction, lengthUnit, M3S_PER_CFM, METERS_PER_FOOT, mToLength, powerUnit, tempUnit, WATTS_PER_BTU_H } from './units';
 import { interfaceTargets, wallName } from './walls';
 
-export type ScheduleTableId = 'spaces' | 'walls' | 'surfaces' | 'openings' | 'fixtures' | 'loads' | 'ventilation' | 'systems' | 'equipment' | 'terminals' | 'ducts' | 'points' | 'materials';
+export type ScheduleTableId = 'spaces' | 'walls' | 'surfaces' | 'openings' | 'fixtures' | 'loads' | 'design' | 'air' | 'ventilation' | 'systems' | 'equipment' | 'terminals' | 'ducts' | 'points' | 'materials';
 
 export interface ScheduleColumn {
   key: string;
@@ -104,6 +111,8 @@ function measures(units: UnitSystem) {
     flow: (m3s: number | null | undefined) => maybe(m3s, ip ? 1 / M3S_PER_CFM : 1000),
     power: (w: number | null | undefined) => maybe(w, ip ? 1 / WATTS_PER_BTU_H : 1 / 1000),
     speed: (ms: number | null | undefined) => maybe(ms, ip ? 60 / METERS_PER_FOOT : 1),
+    pressure: (pa: number | null | undefined) => maybe(pa, ip ? 1 / PA_PER_INWG : 1),
+    friction: (paM: number | null | undefined) => maybe(paM, ip ? 1 / PAM_PER_INWG_100FT : 1),
     thickness: (mm: number | null | undefined) => maybe(mm, ip ? 1 / 25.4 : 1),
     /** From h·ft²·°F/Btu. */
     resistance: (rIp: number | null | undefined) => maybe(rIp, ip ? 1 : 1 / 5.678263337),
@@ -117,6 +126,10 @@ function measures(units: UnitSystem) {
     areaDigits: ip ? 0 : 1,
     speedUnit: ip ? 'ft/min' : 'm/s',
     speedDigits: ip ? 0 : 1,
+    pressureUnit: ip ? 'in. w.c.' : 'Pa',
+    pressureDigits: ip ? 2 : 0,
+    frictionUnit: ip ? 'in./100 ft' : 'Pa/m',
+    frictionDigits: ip ? 3 : 2,
     thicknessUnit: ip ? 'in' : 'mm',
     rUnit: ip ? 'h·ft²·°F/Btu' : 'm²·K/W',
     rDigits: ip ? 1 : 2,
@@ -529,6 +542,60 @@ export function scheduleTables({ project, assemblies, materials, checks }: Sched
     }),
   };
 
+  /* ---- Design loads ---- */
+  const design = designLoads(project, assemblies, materials);
+  const worked = design.rooms.some(room => room.cooling || room.heating || (room.drifts && (room.drifts.warmC != null || room.drifts.coldC != null)));
+  const degrees = (celsius: number | null | undefined) => (celsius == null ? null : cToTemp(celsius, project.units));
+  const designTable: ScheduleTable = {
+    id: 'design',
+    label: 'Design loads',
+    noun: ['space', 'spaces'],
+    phase: 'loads',
+    groupBy: null,
+    empty: 'No design loads yet. Draw spaces, then set the design day under Climate in Loads.',
+    columns: [
+      { key: 'name', label: 'Space' },
+      { key: 'use', label: 'Use', group: true, off: true },
+      { key: 'kept', label: 'Kept', group: true, off: true },
+      { key: 'cooledTo', label: 'Cooled to', unit: tempUnit(project.units), num: true, off: true },
+      { key: 'heatedTo', label: 'Heated to', unit: tempUnit(project.units), num: true, off: true },
+      { key: 'hours', label: 'Hours of use', group: true },
+      { key: 'sensible', label: 'Sensible cooling', unit: m.powerUnit, num: true, digits: m.powerDigits, total: 'group', help: 'At the space’s own highest hour. The spaces do not all have it at once, so the building needs less than the sum; Climate shows it.' },
+      { key: 'latent', label: 'Latent cooling', unit: m.powerUnit, num: true, digits: m.powerDigits, total: 'group', help: 'At the same hour.' },
+      { key: 'cooling', label: 'Total cooling', unit: m.powerUnit, num: true, digits: m.powerDigits, total: true, help: 'Sensible and latent at the space’s own highest hour. Added up, these are more than the building needs at once; Climate shows that.' },
+      { key: 'per', label: 'Cooling per area', unit: `${m.powerUnit === 'kW' ? 'W' : m.powerUnit}/${m.areaUnit}`, num: true, digits: 0, off: true },
+      { key: 'when', label: 'Highest in', group: true },
+      { key: 'heating', label: 'Heating', unit: m.powerUnit, num: true, digits: m.powerDigits, total: true },
+      { key: 'out', label: 'Left out', long: true, off: true },
+    ],
+    rows: (worked ? design.rooms : []).map((load): ScheduleRow => {
+      const room = rooms.get(load.roomId)!;
+      const selection: Selection = { kind: 'room', id: room.id };
+      const total = load.cooling ? load.cooling.sensibleW + load.cooling.latentW : null;
+      return {
+        id: room.id,
+        selection,
+        picture: { kind: 'room', id: room.id },
+        fix: load.missing,
+        cells: {
+          name: t(room.name || 'Space', load.kind === 'conditioned' ? {} : { sub: INDOOR_KIND_LABEL[load.kind] }),
+          use: t(room.use),
+          kept: t(INDOOR_KIND_LABEL[load.kind]),
+          cooledTo: t(load.drifts ? null : degrees(load.coolC)),
+          heatedTo: t(load.kind === 'conditioned' ? degrees(load.heatC) : null),
+          hours: t(hoursLabel(load.hours)),
+          sensible: t(m.power(load.cooling?.sensibleW)),
+          latent: t(m.power(load.cooling?.latentW)),
+          cooling: t(m.power(total)),
+          per: t(total == null ? null : project.units === 'IP' ? m.power(total)! / m.area(roomAreaM2(room))! : total / roomAreaM2(room)),
+          when: t(load.cooling ? whenLabel(load.cooling) : null),
+          heating: t(m.power(load.heating?.totalW)),
+          out: t(load.missing.join(' ')),
+        },
+      };
+    }),
+  };
+
   /* ---- Systems, equipment, terminals ---- */
   const linked = connections(project);
   const planRuns = (project.ducts ?? []).filter(run => ductViewOf(run) === 'plan');
@@ -536,6 +603,72 @@ export function scheduleTables({ project, assemblies, materials, checks }: Sched
   const heads = project.equipment.filter(item => !isTerminal(item)).sort((a, b) => rank(EQUIPMENT_ORDER, tagKind(getProduct(a.catalogId)).prefix) - rank(EQUIPMENT_ORDER, tagKind(getProduct(b.catalogId)).prefix) || byTag(a, b));
   const airOf = (item: PlacedEquipment) => (isTransferGrille(item.catalogId) ? null : (linked.get(item.id)?.service ?? terminalService(getProduct(item.catalogId))));
   const ends = project.equipment.filter(isTerminal).sort((a, b) => rank(AIR_ORDER, airOf(a)) - rank(AIR_ORDER, airOf(b)) || byTag(a, b));
+  /* ---- Air at design ---- */
+  const deg = (celsius: number | null | undefined) => (celsius == null ? null : cToTemp(celsius, project.units));
+  const airRows = heads.flatMap((item): ScheduleRow[] => {
+    if (!getProduct(item.catalogId)?.unit) return [];
+    const air = unitAir(project, item, design);
+    return [air.cooling, air.heating].flatMap((season): ScheduleRow[] => {
+      if (!season) return [];
+      const coil = season.coil;
+      const entering = coil?.entering ?? season.points.find(point => point.key === 'mixed' || point.key === 'recovered')?.air ?? season.points[0].air;
+      const leaving = unitLeaving(season);
+      const selection: Selection = coil ? { kind: 'section', equipmentId: item.id, id: coil.sectionId } : { kind: 'equipment', id: item.id };
+      return [{
+        id: `${item.id}-${season.season}`,
+        selection,
+        picture: { kind: 'equipment', id: item.id },
+        fix: season.warnings,
+        cells: {
+          tag: t(equipmentTag(item), { sub: getProduct(item.catalogId)?.model }),
+          season: t(season.season === 'cooling' ? 'Cooling' : 'Heating'),
+          when: t(season.at ? whenLabel(season.at) : 'Heating design day'),
+          supply: t(m.flow(season.supplyM3s), season.supplyFrom === 'worked' ? { sub: 'worked out' } : {}),
+          outdoor: t(m.flow(season.outdoorM3s)),
+          inDb: t(deg(entering.dbC)),
+          inWb: t(deg(wetBulb(entering, air.pKpa))),
+          outDb: t(deg(leaving?.air.dbC)),
+          outWb: t(leaving ? deg(wetBulb(leaving.air, air.pKpa)) : null),
+          total: t(m.power(coil?.totalW)),
+          sensible: t(m.power(coil?.sensibleW)),
+          latent: t(m.power(season.season === 'cooling' ? coil?.latentW : null)),
+          capacity: t(m.power(coil?.capacityW)),
+          used: t(coil?.capacityW ? Math.round((coil.totalW / coil.capacityW) * 100) : null),
+          reheat: t(season.reheatW > 0 ? m.power(season.reheatW) : null),
+          leavingFrom: t(leaving ? { typed: 'Typed', site: 'Design day', worked: 'Worked out', assumed: 'Planning value' }[leaving.from] : null),
+        },
+      }];
+    });
+  });
+  const temp = tempUnit(project.units);
+  const airTable: ScheduleTable = {
+    id: 'air',
+    label: 'Air at design',
+    noun: ['row', 'rows'],
+    phase: 'systems',
+    groupBy: null,
+    empty: 'No unit with a coil or energy recovery yet, or the design day is not set. Place a unit in Systems and set the design day under Climate in Loads.',
+    columns: [
+      { key: 'tag', label: 'Unit' },
+      { key: 'season', label: 'Season', group: true },
+      { key: 'when', label: 'Design hour', group: true, off: true },
+      { key: 'supply', label: 'Supply', unit: m.flowUnit, num: true, digits: m.flowDigits },
+      { key: 'outdoor', label: 'Outdoor air', unit: m.flowUnit, num: true, digits: m.flowDigits },
+      { key: 'inDb', label: 'Entering DB', unit: temp, num: true, digits: 1, help: 'Air entering the coil: mixed, or outdoor air after any energy recovery.' },
+      { key: 'inWb', label: 'Entering WB', unit: temp, num: true, digits: 1 },
+      { key: 'outDb', label: 'Leaving DB', unit: temp, num: true, digits: 1, help: 'The supply as it leaves the unit, after any reheat. Fan heat is left out.' },
+      { key: 'outWb', label: 'Leaving WB', unit: temp, num: true, digits: 1 },
+      { key: 'total', label: 'Coil load', unit: m.powerUnit, num: true, digits: m.powerDigits, help: 'What one unit’s coil takes out or puts in at the design hour: sensible and latent.' },
+      { key: 'sensible', label: 'Sensible', unit: m.powerUnit, num: true, digits: m.powerDigits, off: true },
+      { key: 'latent', label: 'Latent', unit: m.powerUnit, num: true, digits: m.powerDigits, off: true },
+      { key: 'capacity', label: 'Capacity', unit: m.powerUnit, num: true, digits: m.powerDigits, help: 'Selected on the coil, else the catalogue’s.' },
+      { key: 'used', label: 'Used', unit: '%', num: true },
+      { key: 'reheat', label: 'Reheat', unit: m.powerUnit, num: true, digits: m.powerDigits, help: 'Heat to put back when the coil cools deeper than the supply to dry the spaces.' },
+      { key: 'leavingFrom', label: 'Leaving from', group: true, off: true },
+    ],
+    rows: airRows,
+  };
+
   /* ---- Ventilation ---- */
   const vent = ventilation(project);
   const ventilationTable: ScheduleTable = {
@@ -691,6 +824,7 @@ export function scheduleTables({ project, assemblies, materials, checks }: Sched
       { key: 'outdoor', label: 'Outdoor air', unit: m.flowUnit, num: true, digits: m.flowDigits },
       { key: 'cooling', label: 'Cooling', unit: m.powerUnit, num: true, digits: m.powerDigits, total: true, help: 'The unit’s coils where set, else the catalogue’s capacity.' },
       { key: 'heating', label: 'Heating', unit: m.powerUnit, num: true, digits: m.powerDigits, total: true, help: 'The unit’s coils where set, else the catalogue’s capacity.' },
+      { key: 'static', label: 'Fan static', unit: m.pressureUnit, num: true, digits: m.pressureDigits, help: 'Worked out from its ducts and, for a unit, its sections: planning values.' },
       { key: 'size', label: 'Size' },
       { key: 'coils', label: 'Coils', off: true, group: true },
       { key: 'electrical', label: 'Electrical', off: true },
@@ -705,6 +839,7 @@ export function scheduleTables({ project, assemblies, materials, checks }: Sched
       const qty = Math.max(1, item.quantity);
       const cooling = product ? capacityOf(item, 'cooling') : null;
       const heating = product ? capacityOf(item, 'heating') : null;
+      const fan = product ? fanOf(project, item) : null;
       const coils = product?.unit ? [...new Set(unitSections(item).flatMap(section => (section.medium ? [COIL_MEDIUM_LABEL[section.medium]] : [])))].join(', ') : '';
       return {
         id: item.id,
@@ -722,6 +857,7 @@ export function scheduleTables({ project, assemblies, materials, checks }: Sched
           outdoor: t(product?.unit ? m.flow(unitFlows(item).outdoor) : null),
           cooling: t(m.power(cooling == null ? null : cooling * qty)),
           heating: t(m.power(heating == null ? null : heating * qty)),
+          static: t(fan && fan.totalPa > 0 ? m.pressure(fan.totalPa) : null),
           size: t(productSize(product)),
           coils: t(coils),
           electrical: t(product?.electrical),
@@ -785,6 +921,7 @@ export function scheduleTables({ project, assemblies, materials, checks }: Sched
   };
   systemOutline(project).forEach(walk);
   const flows = ductFlows(project);
+  const ductWork = ductDesign(project);
   const ductName = (run: DuctRun) => getDuctProduct(run.catalogId)?.name ?? (run.shape === 'round' ? 'Round duct' : 'Rectangular duct');
   const ducts: ScheduleTable = {
     id: 'ducts',
@@ -802,12 +939,17 @@ export function scheduleTables({ project, assemblies, materials, checks }: Sched
       { key: 'length', label: 'Length', unit: m.lengthUnit, num: true, digits: 1, total: true, help: 'Length on plan. Risers are not measured.' },
       { key: 'airflow', label: 'Airflow', unit: m.flowUnit, num: true, digits: m.flowDigits, help: 'The terminals it serves, added up.' },
       { key: 'speed', label: 'Air speed', unit: m.speedUnit, num: true, digits: m.speedDigits },
+      { key: 'friction', label: 'Friction', unit: m.frictionUnit, num: true, digits: m.frictionDigits, help: 'Darcy and Colebrook, standard air.' },
+      { key: 'loss', label: 'Loss', unit: m.pressureUnit, num: true, digits: m.pressureDigits, off: true, help: 'Friction, fittings and its terminal: planning values.' },
+      { key: 'sized', label: 'Equal friction', group: true, help: `The size for ${formatFriction(DESIGN_FRICTION_PAM, project.units)} and quiet air speed. Apply it on the duct.` },
       { key: 'elevation', label: 'Centre at', unit: m.lengthUnit, num: true, digits: 2, off: true },
       { key: 'material', label: 'Material', off: true, group: true },
     ],
     rows: planRuns.map(run => {
       const selection: Selection = { kind: 'duct', id: run.id };
       const flow = flows.runs.get(run.id)?.flowM3s ?? null;
+      const worked = ductWork.runs.get(run.id);
+      const sized = worked?.sized ? ductSizeLabel(worked.sized.section, project.units) : null;
       return {
         id: run.id,
         selection,
@@ -822,6 +964,9 @@ export function scheduleTables({ project, assemblies, materials, checks }: Sched
           length: t(m.length(polylineLength(run.points))),
           airflow: t(m.flow(flow || null)),
           speed: t(flow ? m.speed(flow / ductAreaM2(run)) : null),
+          friction: t(worked ? m.friction(worked.air.frictionPaM) : null),
+          loss: t(worked ? m.pressure(worked.totalPa) : null),
+          sized: t(sized && sized !== ductSizeLabel(run, project.units) ? sized : sized ? 'As drawn' : null),
           elevation: t(m.length(run.zM)),
           material: t(getDuctProduct(run.catalogId)?.material),
         },
@@ -956,7 +1101,7 @@ export function scheduleTables({ project, assemblies, materials, checks }: Sched
     line.cells.where = t(tagged ? compactTags([...line.tags].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })), 6) : whereText(line.tags));
   }
 
-  return [spaces, walls, surfaces, openings, fixtures, loadsTable, systemsTable, equipment, terminals, ducts, ventilationTable, points, bill];
+  return [spaces, walls, surfaces, openings, fixtures, loadsTable, designTable, systemsTable, equipment, airTable, terminals, ducts, ventilationTable, points, bill];
 }
 
 /** "Dining, Bar × 2 and 3 more": each place once, the busiest first. */

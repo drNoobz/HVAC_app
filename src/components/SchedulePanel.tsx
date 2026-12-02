@@ -55,6 +55,8 @@ const ICON: Record<ScheduleTableId, LineIconName> = {
   openings: 'openings',
   fixtures: 'fixtures',
   loads: 'loads',
+  design: 'list',
+  air: 'air',
   systems: 'systems',
   equipment: 'system-equipment',
   terminals: 'space-equipment',

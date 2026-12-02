@@ -3,7 +3,7 @@
 - **Reviewed:** 2026-11-25, against the template built by `createFullServiceProject()` in
   `src/domain/templates.ts` (system packages in `src/domain/systemPackages.ts`).
 - **Fixes applied:** 2026-11-26; then a regulations-first pass the same day (code basis, demand-controlled
-  ventilation, Type II dish hood, small office ERV, best-guess capacities); supply and return layout on 2026-11-28 (finding 10). The template-specific packages live in `templates.ts`: `DINING_BAR_RTU`,
+  ventilation, Type II dish hood, small office ERV, best-guess capacities); supply and return layout on 2026-11-28 (finding 10); RTU airflow and hot-gas reheat on 2026-12-02 (finding 14). The template-specific packages live in `templates.ts`: `DINING_BAR_RTU`,
   `KITCHEN_LINE`, `RESTROOMS`, `DISH_EXHAUST`, `OFFICE_VENTILATION`, `OFFICE_SPLIT`.
 - **Method and rate tables:** [ventilation-review-guide.md](ventilation-review-guide.md).
 
@@ -24,12 +24,12 @@ seat count before design use.
 
 | Space | Area | People | Outdoor air needed | What serves it | Status |
 |---|---|---|---|---|---|
-| Dining | 1,033 ft² | 70 code (`DINING_SEATS`), 44 seats drawn | 711 CFM | RTU, 6 × 450 CFM supply on a 3 × 2 grid, 2 × 1,050 CFM return between them | ✅ (returns were all at the west wall) |
-| Bar | 237 ft² | 16 code (`BAR_SEATS`), 8 stools drawn | 163 CFM | RTU, 2 × 275 CFM supply, 1 × 450 CFM return | ✅ (returned through its doorway) |
-| Waiting and host | 193 ft² | 13 code (`WAITING_GUESTS` 12 + host), 6 guests drawn | 77 CFM | RTU, 1 × 300 CFM; air moves on to the dining room through its opening | ✅ (added 2026-11-29) |
+| Dining | 1,033 ft² | 70 code (`DINING_SEATS`), 44 seats drawn | 711 CFM | RTU, 6 × 360 CFM supply on a 3 × 2 grid, 2 × 690 CFM return between them | ✅ (returns were all at the west wall) |
+| Bar | 237 ft² | 16 code (`BAR_SEATS`), 8 stools drawn | 163 CFM | RTU, 2 × 220 CFM supply, 1 × 420 CFM return | ✅ (returned through its doorway) |
+| Waiting and host | 193 ft² | 13 code (`WAITING_GUESTS` 12 + host), 6 guests drawn | 77 CFM | RTU, 1 × 240 CFM; air moves on to the dining room through its opening | ✅ (added 2026-11-29) |
 | Vestibule | 83 ft² | — | — (not occupied, not conditioned) | Air spilling from the waiting area when the inner door opens | ✅ by design |
-| Corridor | 318 ft² | — | 19 CFM | RTU, 1 × 120 CFM | ✅ |
-| Storage | 145 ft² | — | 17 CFM | RTU, 1 × 80 CFM, branched on from the bar; returns through its door to the bar return | ✅ (was ❌: nothing served it) |
+| Corridor | 318 ft² | — | 19 CFM | RTU, 1 × 100 CFM | ✅ |
+| Storage | 145 ft² | — | 17 CFM | RTU, 1 × 60 CFM, branched on from the bar; returns through its door to the bar return | ✅ (was ❌: nothing served it) |
 | Kitchen | 667 ft² | 4 | 110 CFM OA; 467 CFM exhaust | MAU 2 × 775 CFM (100% outdoor air); 10 ft hood at 2,000 CFM | ✅ (hood was 8 ft) |
 | Prep | 220 ft² | 2 | 41 CFM | MAU, 1 × 150 CFM | ✅ (was transfer air only) |
 | Dish | 207 ft² | 2 | 40 CFM OA; 145 CFM exhaust | Type II hood over the dishwasher, 400 CFM; air arrives from prep | ✅ (was a ceiling grille) |
@@ -45,7 +45,7 @@ seat count before design use.
 | Net | +50 | +200 (about 7% of outdoor air); it leaves through the RTU's barometric relief |
 
 How the air moves now:
-- The RTU zone (dining, bar, waiting, corridor, storage) supplies 3,750 CFM and returns 2,550, so it is 1,200 CFM positive.
+- The RTU zone (dining, bar, waiting, corridor, storage) supplies 3,000 CFM and returns 1,800, so it is 1,200 CFM positive.
 - That air moves on into the kitchen zone and the restrooms:
   - **Kitchen zone** (kitchen, prep, dish): MAU 1,700 in, hood 2,000 plus dish 400 out. It is 700 CFM negative,
     so it draws from the dining room and corridor.
@@ -70,16 +70,17 @@ RTU multiple-zone check at the new counts:
 
 | Zone | Vbz | Voz | Vpz (supply) | Zpz |
 |---|---|---|---|---|
-| Dining | 711 | 889 | 2,700 | 0.33 |
-| Bar | 163 | 203 | 550 | 0.37 |
-| Waiting and host | 77 | 96 | 300 | 0.32 |
-| Corridor | 19 | 24 | 120 | 0.20 |
-| Storage | 17 | 22 | 80 | 0.27 |
+| Dining | 711 | 889 | 2,160 | 0.41 |
+| Bar | 163 | 203 | 440 | 0.46 |
+| Waiting and host | 77 | 96 | 240 | 0.40 |
+| Corridor | 19 | 24 | 100 | 0.24 |
+| Storage | 17 | 22 | 60 | 0.37 |
 
-- **Uncorrected outdoor air:** Vou = 7.5 × 86 + 265 + 77 = 987 CFM, which gives Xs = 0.26.
-- **Appendix A:** Ev = 1 + 0.26 − 0.37 = 0.89, so Vot ≈ 1,105 CFM.
+Supply as of 2026-12-02 (3,000 CFM, finding 14); at 3,750 CFM the bar's Zpz was 0.37 and Ev 0.89.
+- **Uncorrected outdoor air:** Vou = 7.5 × 86 + 265 + 77 = 987 CFM, which gives Xs = 0.33.
+- **Appendix A:** Ev = 1 + 0.33 − 0.46 = 0.87, so Vot ≈ 1,134 CFM.
 - **Simplified method:** Ev = 0.75, so Vot = 1,316 CFM.
-- **RTU minimum outdoor air is set to 1,200 CFM** (`RTU_MIN_OA_CFM`), so return = 3,750 − 1,200 = 2,550. That
+- **RTU minimum outdoor air is set to 1,200 CFM** (`RTU_MIN_OA_CFM`), so return = 3,000 − 1,200 = 1,800. That
   covers Appendix A; the simplified method would ask for about 116 CFM more.
 - **If the seat count changes,** recompute and reset the constant. The bar has the highest Zpz, so it sets Ev:
   give the bar more supply before raising outdoor air.
@@ -147,7 +148,7 @@ CO2-2. The office is under 500 ft², so its CO2-1 is optional.
 
 | Equipment | Estimate | Selected |
 |---|---|---|
-| RTU cooling | People 99 × 615 Btu/h ≈ 61,000; outdoor air 4.5 × 1,200 × 9.9 Btu/lb ≈ 53,000 (Chicago design day, room at 75 °F / 50%); lights ≈ 6,000; envelope and sun ≈ 24,000 (guess). About 144,000 Btu/h ≈ 12 tons. | 12.5 tons ✅ (little margin left) |
+| RTU cooling | People 99 × 615 Btu/h ≈ 61,000; outdoor air 4.5 × 1,200 × 9.9 Btu/lb ≈ 53,000 (Chicago design day, room at 75 °F / 50%); lights ≈ 6,000; envelope and sun ≈ 24,000 (guess). About 144,000 Btu/h ≈ 12 tons. | 12.5 tons ✅ (little margin left). The Air at design result puts the coil at about 144,000 Btu/h at 3,000 CFM (finding 14) |
 | MAU burner | 1.08 × 1,700 CFM × (65 − (−4) °F) ≈ 127,000 Btu/h | About 130 MBH output (was 400 MBH) |
 | Office split | 193 ft² office, 2 people, one window | 1 ton ✅ (rule of thumb) |
 
@@ -186,7 +187,7 @@ The user asked where the entrance was. The template had no door to the outside a
 | Vestibule at a building entrance in climate zone 5A | IECC 2021 §C402, with an exception for spaces under 3,000 ft² | Provided. Inner and outer doors turn a corner about 2.5 m apart (7 ft is the usual least). Not heated or cooled, so no vestibule heating controls apply |
 | Doors swing the way people leave at 50 or more occupants | IBC Chapter 10 | Vestibule doors and the corridor exit swing out; leaves 1.1 m (under the 48 in limit) |
 | Two exits over 49 occupants, at least half the area's diagonal apart (a third if sprinklered) | IBC Chapter 10 | Second door at the corridor's west end, about 19.7 m from the street door; half the building's diagonal is about 13.7 m |
-| Outdoor air 5 CFM a person + 0.06 CFM/ft² | IMC Table 403.3.1.1, main entry lobby; ASHRAE 62.1 | 77 CFM needed; 300 CFM supply from the RTU |
+| Outdoor air 5 CFM a person + 0.06 CFM/ft² | IMC Table 403.3.1.1, main entry lobby; ASHRAE 62.1 | 77 CFM needed; 240 CFM supply from the RTU (300 until finding 14) |
 
 The RTU stays at its 3,750 CFM rating: dining gave up 300 CFM (6 × 450), so return (2,550), outdoor air (1,200) and the
 air balance are unchanged. Cooling is now about 12 of 12.5 tons; the solver should look at this unit first.
@@ -232,10 +233,29 @@ Fixtures have no heat gain and do not count as loads. Positions, sizes and seat 
 text was not re-read, so confirm sections against the adopted editions. Not checked: number of restroom fixtures
 (IPC §403), grease interceptor, floor drains, bar sink and health department plan review.
 
+### 14. The RTU coil was over its capacity at 3,750 CFM — fixed with hot-gas reheat (2026-12-02)
+
+The Air at design result ([air-and-coils.md](air-and-coils.md)) worked the RTU out from the design loads. The spaces
+need only about 1,500 CFM at 55 °F. At the unit's 3,750 CFM rating the coil had to cool to about 53 °F to dry them,
+about 159,000 Btu/h of its 150,000, and the air then needed some 55,600 Btu/h of reheat the unit did not have. The
+user chose hot-gas reheat:
+
+| Point | Design response |
+|---|---|
+| Supply | 3,000 CFM (`RTU_SUPPLY_CFM`): dining 6 × 360, bar 2 × 220, waiting 240, corridor 100, storage 60. Coil about 144,000 Btu/h of 150,000 |
+| Reheat | A **Reheat coil** section after the cooling coil, medium **Refrigerant hot gas**, 45,000 Btu/h selected (`RTU_REHEAT_BTUH`) for about 41,000 worked out; about 37,000 since stage 3 counts the supply fan's heat. The unit's own compressor heat, as on Carrier 48FC units with the Humidi-MiZer option |
+| Return | 1,800 CFM: 2 dining grilles × 690 + bar 420. The bar spills about 80 CFM to the dining room (was 180) |
+| Ventilation | Every zone still gets its outdoor air at 40% outdoor air; the multiple-zone check is in finding 1 |
+| Air balance | Unchanged: outdoor air 1,200 CFM, so the building stays 200 CFM positive |
+
+Check is clean on a fresh template. Still to confirm: 3,000 CFM is 240 CFM a ton, below the usual 350–450 for a DX
+coil, so check the unit's lowest allowed airflow and its reheat capacity in the maker's data. The supply ducts were
+drawn for 3,750 CFM and are on the large side until ducts are sized.
+
 ## Not checked here
 
 - A full load calculation: the capacities above are best guesses until the solver is connected.
-- Energy recovery thresholds (IECC §C403.7.4) for the RTU at about 32% outdoor air: check them for the climate
+- Energy recovery thresholds (IECC §C403.7.4) for the RTU at 40% outdoor air (32% before finding 14): check them for the climate
   zone.
 - Duct static pressure, noise criteria, filtration (MERV) and economizer high-limit settings.
 - Fire separations, grease duct clearances and enclosures, and the fire-suppression system: NFPA 96 and the

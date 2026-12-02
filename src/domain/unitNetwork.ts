@@ -75,7 +75,7 @@ export interface UnitLayout {
 }
 
 const EXHAUST_SIDE: UnitSectionKind[] = ['relief-fan', 'exhaust-damper'];
-const CONDITIONING: UnitSectionKind[] = ['cooling-coil', 'heating-coil', 'supply-fan', 'heat-recovery', 'humidifier'];
+const CONDITIONING: UnitSectionKind[] = ['cooling-coil', 'reheat-coil', 'heating-coil', 'supply-fan', 'heat-recovery', 'humidifier'];
 /** Duct height as a share of a lane. */
 const DUCT_SHARE = 0.58;
 

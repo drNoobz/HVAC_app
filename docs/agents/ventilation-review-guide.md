@@ -4,8 +4,8 @@ A repeatable method for checking that every space in a template (or a user's pro
 exhaust it needs. The worked example is
 [restaurant-template-ventilation-review.md](restaurant-template-ventilation-review.md).
 
-This is **airflow bookkeeping**, not a load calculation. The app has no solver yet; one is planned. Until then,
-templates use best-guess capacities, as described in [regulations-first-templates.md](regulations-first-templates.md).
+This is **airflow bookkeeping**, not a load calculation (that is [load-calculation.md](load-calculation.md)). Coils and
+ducts are not sized yet, so templates use best-guess capacities, as described in [regulations-first-templates.md](regulations-first-templates.md).
 Write results as planning checks and say which code edition they assume.
 
 ## 1. Collect the inputs
@@ -15,7 +15,7 @@ Write results as planning checks and say which code edition they assume.
 | Rooms: size, use, doors | `fullServiceRooms()` in `src/domain/templates.ts`. Area = `lengthM × widthM`; multiply by 10.764 for ft². |
 | People per room | `Room.occupants` (**People for ventilation** in the inspector) when set: the template sets it to its seats, because it draws only a few of the diners. Otherwise the people loads placed; with none, the default density of the use. |
 | Systems, terminals, airflows | The `drop(...)` calls in `createFullServiceProject()` → packages in `src/domain/systemPackages.ts` (`members[].designCfm`, unit `sections[].flowM3s`). Some packages are local to `templates.ts` (for example `DINING_BAR_RTU`, `OFFICE_SPLIT`). |
-| Unit outdoor air | Mixed-air units: outdoor air = supply − return. In the template that is the RTU: 3,750 supply, 3,000 return, so 750 CFM. 100% outdoor-air units (MAU, ERV): their `oa-damper` `flowM3s`. |
+| Unit outdoor air | Mixed-air units: outdoor air = supply − return. In the template that is the RTU: 3,000 supply, 1,800 return, so 1,200 CFM. 100% outdoor-air units (MAU, ERV): their `oa-damper` `flowM3s`. |
 | Equipment ratings | `src/domain/catalog.ts` (`airflow`, `source`, `gaps`). Cooking appliance sizes: `src/domain/loadCatalog.ts`, the `box(...)` calls. |
 | What the app already checks | `airIssues()` in `src/domain/checks.ts`: open duct ends, terminal sum against unit airflow, duct velocity, grease velocity ≥ 500 fpm, building outdoor air against exhaust. Outdoor air and exhaust per space: `ventilation()` in `src/domain/ventilation.ts` (next section). |
 

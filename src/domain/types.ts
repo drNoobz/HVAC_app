@@ -56,6 +56,8 @@ export interface Opening {
   sillM: number;
   /** Hinge at the minimum X or Y end of the opening, or the other end. Missing means the minimum end. */
   hinge?: 'start' | 'end';
+  /** Windows: the shade inside. Missing means none. */
+  shade?: WindowShade;
   /** Leaf swings into this room, or out of it. Missing means into this room. */
   swing?: 'in' | 'out';
   /** Construction component id for a door or window. A plain opening has none. */
@@ -93,6 +95,38 @@ export interface Room {
   occupants?: number | null;
   /** Air changes per hour. Missing or null uses the site default. */
   infiltrationAch?: number | null;
+  /** How it is kept. Missing goes by the use: a cold room is kept cold, the rest are heated and cooled. */
+  indoor?: RoomIndoor;
+  /** When it is in use. Missing goes by the use. */
+  hours?: UseHours;
+}
+
+export const INDOOR_KINDS = ['conditioned', 'unconditioned', 'cold'] as const;
+export type IndoorKind = (typeof INDOOR_KINDS)[number];
+
+/** Temperatures °C. Missing or null uses the site's indoor targets, or the usual for a cold room. */
+export interface RoomIndoor {
+  kind?: IndoorKind;
+  coolC?: number | null;
+  heatC?: number | null;
+}
+
+/** Clock hours, 0 to 24. `from` after `to` goes over midnight; the same for both is all day. */
+export interface UseHours {
+  from: number;
+  to: number;
+}
+
+export const WINDOW_SHADES = ['blinds-light', 'blinds-dark', 'roller-light', 'roller-dark', 'drapes'] as const;
+export type WindowShade = (typeof WINDOW_SHADES)[number];
+
+/** A design day of one month: °C, K of daily range, clear-sky optical depths. */
+export interface SiteMonth {
+  dbC: number | null;
+  wbC: number | null;
+  rangeK: number | null;
+  taub: number | null;
+  taud: number | null;
 }
 
 export type SiteNumberKey =
@@ -148,6 +182,8 @@ export interface SiteClimate {
   indoorHeatC: number;
   /** Project default air changes per hour. */
   infiltrationAch: number | null;
+  /** Other months to check for a higher cooling load, January first. Missing months are left out. */
+  months?: (SiteMonth | null)[];
   sources: Partial<Record<SiteNumberKey, 'file' | 'manual'>>;
 }
 
@@ -174,6 +210,8 @@ export type UnitSectionKind =
   | 'supply-fan'
   | 'cooling-coil'
   | 'heating-coil'
+  /** After the cooling coil: puts back heat when the coil cools deeper than the supply to dry the air. */
+  | 'reheat-coil'
   | 'humidifier'
   /** Packaged DX units: outdoor coil and condenser fans. Outside the supply airstream; its fans discharge up. */
   | 'condenser';
@@ -182,7 +220,7 @@ export type UnitSectionKind =
 export type DamperPosition = 'NO' | 'NC';
 
 /** What a coil exchanges heat with. */
-export type CoilMedium = 'dx' | 'co2-dx' | 'chilled-water' | 'hot-water' | 'glycol' | 'steam' | 'gas' | 'electric';
+export type CoilMedium = 'dx' | 'co2-dx' | 'chilled-water' | 'hot-water' | 'glycol' | 'steam' | 'gas' | 'electric' | 'hot-gas';
 
 /** Fluid in a plant loop. */
 export type LoopFluid = 'water' | 'propylene-glycol' | 'ethylene-glycol' | 'steam' | 'co2' | 'refrigerant';
@@ -397,6 +435,8 @@ export interface LoadItem {
   outfit?: LoadOutfit;
   /** Lighting: the fixtures and where they hang. Only drawn. Not set means by the space's use and size. */
   lights?: LoadLights;
+  /** When it is on. Missing goes by the space's hours. */
+  hours?: UseHours;
 }
 
 export const LOAD_FIXTURES = ['troffer', 'pendant', 'disc'] as const;

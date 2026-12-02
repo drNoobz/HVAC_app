@@ -531,7 +531,7 @@ function airHandler({ L, W, H }: Size, { sections }: Options): UnitPart[] {
     }
     const inset = Math.max(0.05, (w - 0.8) / 2);
     parts.push(...door(body.back, a + inset, b - inset, z0, doorH));
-    if (kind === 'cooling-coil' || kind === 'heating-coil') {
+    if (kind === 'cooling-coil' || kind === 'heating-coil' || kind === 'reheat-coil') {
       // Supply and return headers out of a blank panel.
       parts.push(onFace(body.front, 'panel', a + 0.05, b - 0.05, z0, z1, 0.008, { edge: true }));
       [0.25, 0.7].forEach(t => {

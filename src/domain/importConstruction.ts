@@ -75,7 +75,7 @@ function unknownIn(table: RawTable, mapping: Mapping, field: string, known: (tex
 }
 
 /** Outside these a figure is still used, but the user is asked to check its unit. R and U in IP. */
-const USUAL = { thickness: [0.0001, 1.5], resistance: [0.01, 80], transmittance: [0.01, 2.5], conductivity: [0.01, 450] } as const;
+const USUAL = { thickness: [0.0001, 1.5], resistance: [0.01, 80], transmittance: [0.01, 2.5], conductivity: [0.01, 450], density: [5, 12000], specificHeat: [300, 4500] } as const;
 
 export function checkMaterials(table: RawTable, mapping: Mapping, options: CheckOptions): ImportRow[] {
   const textAt = cellReader(mapping);
@@ -111,6 +111,8 @@ export function checkMaterials(table: RawTable, mapping: Mapping, options: Check
     const r = measure('resistance');
     const u = measure('transmittance');
     const k = measure('conductivity');
+    const density = measure('density');
+    const specificHeat = measure('specificHeat');
     const siU = mapping.units[mapping.fields.indexOf('transmittance')] === 'W/(m²·K)';
     if (r == null && u == null && k == null && name) looks.push('No R, U or conductivity: stackups with it have no R-value.');
     else if (r == null && u == null && thickness == null) looks.push('No thickness: its R is worked out where a stackup gives one.');
@@ -145,6 +147,8 @@ export function checkMaterials(table: RawTable, mapping: Mapping, options: Check
         potentialSupplier: textAt(row, 'supplier').slice(0, 200),
         origin: 'import',
         ...(k == null ? {} : { conductivity: Number(k.toPrecision(8)) }),
+        ...(density == null ? {} : { density: Number(density.toPrecision(8)) }),
+        ...(specificHeat == null ? {} : { specificHeat: Number(specificHeat.toPrecision(8)) }),
         database,
       };
       return whole ? { material, assembly: unitAssembly(material, category, database) } : { material };
@@ -204,6 +208,8 @@ export function materialRow(item: ConstructionMaterial): Record<string, string> 
     resistance: inUnit('materials', 'resistance', item.rIp),
     transmittance: inUnit('materials', 'transmittance', item.uIp ?? (item.uSi == null ? null : item.uSi / U_SI_PER_IP)),
     conductivity: inUnit('materials', 'conductivity', item.conductivity),
+    density: inUnit('materials', 'density', item.density),
+    specificHeat: inUnit('materials', 'specificHeat', item.specificHeat),
     shgc: item.shgc == null ? '' : String(item.shgc),
     supplier: item.potentialSupplier,
     use: item.typicalUse,

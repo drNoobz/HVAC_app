@@ -53,6 +53,8 @@ const EMPTY_DRAFT = {
   uIp: '',
   uSi: '',
   conductivity: '',
+  density: '',
+  specificHeat: '',
   shgc: '',
   source: '',
   notes: '',
@@ -74,6 +76,8 @@ function draftFrom(material: ConstructionMaterial): Draft {
     uIp: material.uIp == null ? '' : String(material.uIp),
     uSi: material.uSi == null ? '' : String(material.uSi),
     conductivity: material.conductivity == null ? '' : String(material.conductivity),
+    density: material.density == null ? '' : String(material.density),
+    specificHeat: material.specificHeat == null ? '' : String(material.specificHeat),
     shgc: material.shgc == null ? '' : String(material.shgc),
     source: material.source,
     notes: material.notes,
@@ -208,6 +212,8 @@ export function LibraryPanel({
         uIp: draft.uIp.trim() === '' ? null : Number(draft.uIp),
         uSi: draft.uSi.trim() === '' ? null : Number(draft.uSi),
         conductivity: draft.conductivity.trim() === '' ? null : Number(draft.conductivity),
+        density: draft.density.trim() === '' ? null : Number(draft.density),
+        specificHeat: draft.specificHeat.trim() === '' ? null : Number(draft.specificHeat),
         shgc: draft.shgc.trim() === '' ? null : Number(draft.shgc),
         deriveComplement: true,
       },
@@ -506,6 +512,14 @@ export function LibraryPanel({
                 <label className="field">
                   <span>Conductivity (W/(m·K))</span>
                   <input value={draft.conductivity} inputMode="decimal" onChange={event => setDraft({ ...draft, conductivity: event.target.value })} />
+                </label>
+                <label className="field">
+                  <span>Density (kg/m³)</span>
+                  <input value={draft.density} inputMode="decimal" placeholder="Estimated" onChange={event => setDraft({ ...draft, density: event.target.value })} />
+                </label>
+                <label className="field">
+                  <span>Specific heat (J/(kg·K))</span>
+                  <input value={draft.specificHeat} inputMode="decimal" placeholder="Estimated" onChange={event => setDraft({ ...draft, specificHeat: event.target.value })} />
                 </label>
                 <label className="field">
                   <span>SHGC</span>

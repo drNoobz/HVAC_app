@@ -12,8 +12,8 @@ import type { CoilMedium } from './types';
 /** What a list holds. */
 export type ImportKind = 'equipment' | 'materials' | 'stackups';
 
-export type FieldKind = 'text' | 'type' | 'flow' | 'power' | 'length' | 'medium' | 'resistance' | 'transmittance' | 'conductivity';
-type MeasureKind = 'flow' | 'power' | 'length' | 'resistance' | 'transmittance' | 'conductivity';
+export type FieldKind = 'text' | 'type' | 'flow' | 'power' | 'length' | 'medium' | 'resistance' | 'transmittance' | 'conductivity' | 'density' | 'specificHeat';
+type MeasureKind = 'flow' | 'power' | 'length' | 'resistance' | 'transmittance' | 'conductivity' | 'density' | 'specificHeat';
 
 export interface ImportField {
   id: string;
@@ -46,6 +46,8 @@ const MATERIAL_FIELDS: ImportField[] = [
   { id: 'resistance', label: 'R-value', kind: 'resistance', names: ['r value', 'r', 'rvalue', 'resistance', 'thermal resistance', 'rsi', 'r si', 'r ip'], hint: '', unit: 'h·ft²·°F/Btu' },
   { id: 'transmittance', label: 'U-factor', kind: 'transmittance', names: ['u factor', 'u value', 'u', 'ufactor', 'uvalue', 'thermal transmittance', 'transmittance', 'conductance', 'u si', 'u ip'], hint: 'Whole units: windows, doors, rated assemblies.', unit: 'Btu/(h·ft²·°F)' },
   { id: 'conductivity', label: 'Conductivity', kind: 'conductivity', names: ['conductivity', 'thermal conductivity', 'k', 'k value', 'lambda', 'lambda value'], hint: 'R is worked out from it and the thickness, where no R or U is given.', unit: 'W/(m·K)' },
+  { id: 'density', label: 'Density', kind: 'density', names: ['density', 'rho'], hint: 'How much heat it stores, with the specific heat. Left out: estimated.', unit: 'kg/m³' },
+  { id: 'specificHeat', label: 'Specific heat', kind: 'specificHeat', names: ['specific heat', 'specific heat capacity', 'heat capacity', 'cp'], hint: 'Left out: estimated.', unit: 'J/(kg·K)' },
   { id: 'shgc', label: 'SHGC', kind: 'text', names: ['shgc', 'solar heat gain coefficient', 'g value', 'g'], hint: 'Windows: 0 to 1.' },
   { id: 'supplier', label: 'Supplier', kind: 'text', names: ['supplier', 'manufacturer', 'vendor', 'potential supplier', 'make', 'brand'], hint: '' },
   USE_FIELD,
@@ -144,10 +146,19 @@ const UNITS: Record<MeasureKind, Unit[]> = {
     { id: 'Btu·in/(h·ft²·°F)', factor: 0.1442279, names: /^btuin\/(h(r)?ft2f|ft2h(r)?f)$/ },
     { id: 'Btu/(h·ft·°F)', factor: 1.730735, names: /^btu\/(h(r)?ftf|fth(r)?f)$/ },
   ],
+  density: [
+    { id: 'kg/m³', factor: 1, names: /^(kg\/m3|si|metric)$/ },
+    { id: 'lb/ft³', factor: 16.018463, names: /^(lbm?\/(ft3|cuft)|pcf|ip|imperial)$/ },
+  ],
+  specificHeat: [
+    { id: 'J/(kg·K)', factor: 1, names: /^(j\/kg\/?(k|c)|si|metric)$/ },
+    { id: 'kJ/(kg·K)', factor: 1000, names: /^kj\/kg\/?(k|c)$/ },
+    { id: 'Btu/(lb·°F)', factor: 4186.8, names: /^(btu\/lbm?\/?f|ip|imperial)$/ },
+  ],
 };
 
 /** Thermal units are written with dots, spaces, brackets and degree signs or without. */
-const isThermal = (kind: FieldKind) => kind === 'resistance' || kind === 'transmittance' || kind === 'conductivity';
+const isThermal = (kind: FieldKind) => kind === 'resistance' || kind === 'transmittance' || kind === 'conductivity' || kind === 'density' || kind === 'specificHeat';
 
 const isMeasure = (kind: FieldKind): kind is MeasureKind => kind in UNITS;
 

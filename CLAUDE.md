@@ -8,11 +8,18 @@ Run with `npm run dev` (port 3100).
 - **Regulations first.** When building or changing a template, start from the code basis and derive each space's
   requirements before placing equipment. See
   [docs/agents/regulations-first-templates.md](docs/agents/regulations-first-templates.md).
-- **No solver yet (temporary).** Climate works out hourly design loads of each space (ASHRAE methods, planning values: `envelope.ts`,
-  `climate.ts`). Nothing sizes coils, units or ducts, and there are no psychrometrics; a solver is planned.
-  Until then, templates use best-guess sizes (approximate CFM, Btu/h, tons) with the arithmetic in the notes, so
-  the right equipment lands in the right places. Airflow bookkeeping (sums, balances, ventilation-rate checks) is
-  fine.
+- **The solver, step by step.** Loads are worked out: hourly design loads of each space by ASHRAE's radiant time series
+  method, with hours of use, temperatures per space, walls between spaces, shades and several months (`designLoads.ts`,
+  [docs/agents/load-calculation.md](docs/agents/load-calculation.md)). Then the air through each unit and what its coils
+  must do, with psychrometrics and the Air chart (`unitAir.ts`, [docs/agents/air-and-coils.md](docs/agents/air-and-coils.md)).
+  Then the ducts: friction, fittings, equal-friction sizes, the worst path and the fan's static pressure, power and heat
+  (`ductDesign.ts`, [docs/agents/ducts-and-fans.md](docs/agents/ducts-and-fans.md)). Fan curves and water loops come later
+  ([docs/proposals/solver.md](docs/proposals/solver.md)). Templates use best-guess sizes (approximate CFM, Btu/h, tons)
+  with the arithmetic in the notes, so the right equipment lands in the right places. Airflow bookkeeping (sums, balances, ventilation-rate checks) is fine. The user's
+  numbers are never overwritten by a result (results show beside them, with Apply), every result says what it leaves
+  out, and no ASHRAE table is copied.
+- **Tests.** `npm test` runs `tests/*.test.ts`. A calculation is checked against a published worked example before the
+  app shows it.
 - **The Library is for users' own data.** Users load their own databases (equipment, materials, stackups, loads and
   so on) into it, and those items then appear in the Catalogue, ready to use. Built-in items are only a starter set:
   key new behaviour to an item's type or fields, not to a built-in id. See
@@ -60,6 +67,11 @@ Run with `npm run dev` (port 3100).
 | Schedule tab: its tables; Excel files; screen and print | `src/domain/scheduleTables.ts`, `src/domain/xlsx.ts`, `src/components/SchedulePanel.tsx` |
 | Check phase issues, duct clashes and headroom | `src/domain/checks.ts`, `src/domain/issues.ts`, `src/domain/clashes.ts` |
 | Outdoor air and exhaust per space; unit capacity against loads | `src/domain/ventilation.ts`; `src/domain/capacity.ts` |
+| Design loads: hourly per space, building peak; surfaces and U-values; heat stored (RTS series); hours of use; how a space is kept | `src/domain/designLoads.ts`; `src/domain/envelope.ts`; `src/domain/heatStorage.ts`; `src/domain/spaceHours.ts`; `src/domain/indoor.ts` |
+| A space's Conditions and Design load; climate, other months | `src/components/RoomConditions.tsx`; `src/components/SiteClimateFields.tsx`, `src/domain/climate.ts` |
+| Moist air (psychrometrics); the air through a unit at design; its results in the inspector; the Air chart on the canvas | `src/domain/psychrometrics.ts`; `src/domain/unitAir.ts`; `src/components/UnitAirFields.tsx`; `src/components/AirChart.tsx` |
+| Ducts and fans: friction and sizes; runs, worst paths, fan pressure and heat; their results on a duct and a unit | `src/domain/ductFriction.ts`; `src/domain/ductDesign.ts`; `src/components/DuctResults.tsx` |
+| Tests (`npm test`) | `tests/`, `scripts/test.mjs` |
 | Doors and windows on any wall, box or drawn; placing and moving both sides of a shared one | `src/domain/openingWalls.ts`; `src/domain/projectOps.ts`, `doorSwing.ts`, `spanFit.ts` |
 | Controls phase: what can be placed; drops and moves; points list; 3D look; plan marks, trees, pictures | `src/domain/controlCatalog.ts`, `controlDrops.ts`, `controls.ts`, `controlModels.ts`; `src/components/ControlMarks.tsx`, `ControlTrees.tsx`, `ControlPictures.tsx` |
 | Equipment tags (RTU-1, SD-3), Systems tree grouping, automatic system names | `src/domain/tags.ts`, `src/domain/systemTree.ts`, `src/domain/systemNames.ts` |
@@ -86,6 +98,14 @@ Run with `npm run dev` (port 3100).
   space is ventilated (rates, system outdoor air, exhaust, pressure map).
 - [docs/agents/restaurant-template-ventilation-review.md](docs/agents/restaurant-template-ventilation-review.md):
   the latest review of the full-service template, with open findings.
+- [docs/agents/load-calculation.md](docs/agents/load-calculation.md): how design loads are worked out (RTS), the
+  rules, the tests and how close they come to ASHRAE's examples.
+- [docs/proposals/solver.md](docs/proposals/solver.md): the solver's stages: loads and air and coils with the Air chart
+  (built), ducts, ThermoNode, EnergyPlus.
+- [docs/agents/air-and-coils.md](docs/agents/air-and-coils.md): how the air through a unit is worked out (outdoor,
+  return, mixed, coil, supply, reheat), what wins over what, Apply, the Air chart, and the tests.
+- [docs/agents/ducts-and-fans.md](docs/agents/ducts-and-fans.md): duct friction (checked against ASHRAE's Example 6),
+  fittings, equal-friction sizes with Apply, worst paths on the plan, fan static, power and the fan heat in the air.
 - [docs/agents/browser-testing.md](docs/agents/browser-testing.md): typecheck command, and the localStorage-safe
   test routine.
 - [docs/agents/units.md](docs/agents/units.md): units, numbers, fields, words and small screens.

@@ -4,7 +4,7 @@ export const LOADS: TutorialSection = {
   id: 'loads',
   title: 'Loads',
   summary: 'People, lights, computers and the climate, and what the room needs because of them.',
-  minutes: 6,
+  minutes: 8,
   steps: [
     {
       id: 'people',
@@ -77,13 +77,22 @@ export const LOADS: TutorialSection = {
     },
     {
       id: 'design-loads',
-      title: 'Read the room’s heating and cooling needs',
+      title: 'Read the heating and cooling needs',
       image: '10-design-loads.webp',
-      alt: 'Design loads at the bottom of the climate panel',
+      alt: 'Design loads at the bottom of the climate panel, with the space listed under them',
       callouts: [
-        'Once nothing is "still needed", **Design loads** shows the room’s peaks. For the Chicago example: about **27,400 Btu/h sensible + 5,600 Btu/h latent** for cooling (about 2.75 tons) and **32,300 Btu/h** for heating.',
+        'Once nothing is "still needed", **Design loads** shows what the spaces need together. For the Chicago example: about **24,400 Btu/h sensible + 5,600 Btu/h latent** for cooling, highest in July at 3 pm, and **32,300 Btu/h** for heating.',
+        'Each space is listed under it with its own total. Click **Open office** to see where its load comes from.',
       ],
       after: [
+        {
+          kind: 'p',
+          text: 'Heat soaks into floors, walls and furniture and comes out later, so a room’s cooling peaks after the sun and the people do. The app works this out hour by hour from the layers of each wall, roof and floor (the radiant time series method of ASHRAE Fundamentals, Ch. 18). Each space takes its own worst hour; the building’s is usually lower than the sum. Every number is a planning estimate.',
+        },
+        {
+          kind: 'p',
+          text: 'A space facing south can need more cooling in autumn, when the sun is low. Under **Solar**, **Other months** takes the design day of other months; a `.ddy` file fills them in for you. **Method** lists what the calculation assumes.',
+        },
         {
           kind: 'p',
           text: 'The **Project** tab lists the loads the same way as the other phases: each space with its sensible (S) and latent (L) heat, then each kind of load in it. Open a space with the **+**, click a load to select it, or right-click it for more. Click a load on the plan and the tree opens to it.',
@@ -92,6 +101,23 @@ export const LOADS: TutorialSection = {
           kind: 'p',
           text: 'These are the spaces alone. The outdoor air you bring in (set in **Systems**) adds roughly another ton of cooling, so this office needs a unit of about **4 tons**. Once the unit is placed, the line under **Design loads** says how much its outdoor air adds.',
         },
+      ],
+    },
+    {
+      id: 'space-load',
+      title: 'Set how a space is used',
+      intro: 'A space’s load depends on how warm it is kept and when people are in it. The usual values come from its **Use**; change them where yours differ.',
+      image: '10a-space-load.webp',
+      alt: 'A space’s Conditions and its design load with the hour-by-hour chart',
+      callouts: [
+        '**Kept** says whether the space is heated and cooled, a cold room, or neither. **Cooled to** and **Heated to** are empty until you type your own; then they replace the targets under Climate for this space.',
+        '**Hours of use**: people, lights and equipment count in full in these hours. Outside them most lights and equipment are off. An office is usually used from 8 am to 6 pm. **Air leakage** is the outdoor air that leaks in, in air changes per hour.',
+        'The chart is the space’s cooling through the design day, hour by hour. Its worst hour is darker; point at a bar to read an hour.',
+        '**What the cooling is made of** splits the worst hour into walls, roof, windows, sun, people, lights and the rest.',
+      ],
+      after: [
+        { kind: 'p', text: 'Clicking a space opens it in **Spaces**, where its conditions are set. A load can have its own **Hours on** as well, for a fryer used only at lunch, say. A window can have an **Inside shade** (blinds, roller shades or drapes), which keeps out part of the sun.' },
+        { kind: 'p', text: 'A space that is not heated or cooled has no load of its own. It finds its own temperature, which the spaces beside it count. A cold room counts apart from the building, as refrigeration.' },
       ],
     },
   ],

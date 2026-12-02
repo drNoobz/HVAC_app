@@ -135,7 +135,7 @@ function Baffles({ x0, x1, y0, y1, color, px }: { x0: number; x1: number; y0: nu
 /* ---- Air units --------------------------------------------------------------------------------------------------- */
 
 /** What stays longest as room runs out. Dampers and mixing boxes are left to the opened diagram. */
-const KEEP: Partial<Record<UnitSectionKind, number>> = { 'supply-fan': 0, 'heat-recovery': 1, 'cooling-coil': 2, 'heating-coil': 2, filter: 3, humidifier: 4 };
+const KEEP: Partial<Record<UnitSectionKind, number>> = { 'supply-fan': 0, 'heat-recovery': 1, 'cooling-coil': 2, 'heating-coil': 2, 'reheat-coil': 4, filter: 3, humidifier: 4 };
 const LEAST_PART_PX = 11;
 
 function Lane({ sections, x0, x1, y0, y1, dir, px, color, yaw }: { sections: readonly UnitSection[]; x0: number; x1: number; y0: number; y1: number; dir: 1 | -1 } & Pick<SymbolBox, 'px' | 'color' | 'yaw'>) {
@@ -159,6 +159,7 @@ function Lane({ sections, x0, x1, y0, y1, dir, px, color, yaw }: { sections: rea
           case 'cooling-coil':
             return <Coil key={section.id} x={x} y={y} w={w} h={h} color={color} px={px} yaw={yaw} sign={-1} />;
           case 'heating-coil':
+          case 'reheat-coil':
             return section.medium === 'gas' ? <Flame key={section.id} x={x} y={y} size={Math.min(h, slot * 0.92)} color={color} yaw={yaw} /> : <Coil key={section.id} x={x} y={y} w={w} h={h} color={color} px={px} yaw={yaw} sign={1} />;
           case 'supply-fan':
             return <Blower key={section.id} x={x - dir * Math.min(slot * 0.38, h * 0.46) * 0.17} y={y} r={Math.min(slot * 0.38, h * 0.46)} color={color} dir={dir} />;

@@ -421,10 +421,26 @@ async function main() {
 
     // 10. Design loads
     await run(async t => {
-      t.section('Design loads')[0].scrollIntoView({ block: 'center' });
+      t.section('Design loads')[0].scrollIntoView({ block: 'start' });
       await t.sleep(300);
     });
-    await shot('10-design-loads', t => t.mark([{ el: t.section('Design loads'), pad: 6 }]));
+    await shot('10-design-loads', t => t.mark([{ el: t.section('Design loads'), pad: 6 }, { el: t.inspector().querySelector('.prop-links button'), pad: 1, badge: 'r' }]));
+
+    // 10a. What one space needs
+    await run(async t => {
+      [...t.inspector().querySelectorAll('.prop-links button')][0].click();
+      await t.sleep(500);
+      t.fieldLabel('Kept').scrollIntoView({ block: 'start' });
+      await t.sleep(300);
+    });
+    await shot('10a-space-load', t =>
+      t.mark([
+        ['Kept', 'Cooled to', 'Heated to'].map(label => t.fieldLabel(label)),
+        ['Hours of use', 'Air leakage'].map(label => t.fieldLabel(label)),
+        { el: t.inspector().querySelector('.day-chart'), pad: 4 },
+        { el: [...t.inspector().querySelectorAll('summary')].find(e => e.textContent.startsWith('What the cooling')), pad: 4 },
+      ])
+    );
 
     // 11. Drag the rooftop unit
     await run(async t => {
@@ -485,6 +501,49 @@ async function main() {
         { el: t.fieldLabel('Supply airflow (CFM)'), badge: 'l' },
         { el: t.fieldLabel('Minimum outdoor air (CFM)'), badge: 'l' },
       ]);
+    });
+
+    // 14a. Air at design on the unit, and the Air chart on the canvas.
+    await run(async t => {
+      t.inspector().querySelector('.air-block')?.scrollIntoView({ block: 'start' });
+      t.inspector().scrollTop -= 12;
+      t.btn('Air chart', t.inspector()).click();
+      await t.sleep(500);
+    });
+    await shot('14a-air-chart', t =>
+      t.mark([
+        { el: t.inspector().querySelector('.air-block .spec-list'), pad: 4, badge: 'l' },
+        { el: t.btn('Air chart', t.inspector()), pad: 2, badge: 'bl' },
+        { el: document.querySelector('.air-chart svg'), pad: 2 },
+        { el: document.querySelector('.air-chart .seg-row'), pad: 2 },
+      ])
+    );
+    await run(async t => {
+      document.querySelector('.air-chart [aria-label="Close the Air chart"]')?.click();
+      t.inspector().scrollTop = 0;
+      await t.sleep(200);
+    });
+
+    // 14c. Fan and ducts on the unit, with its worst paths on the plan.
+    await run(async t => {
+      const heading = [...t.inspector().querySelectorAll('.prop-section')].find(el => el.textContent === 'Fan and ducts');
+      heading?.scrollIntoView({ block: 'start' });
+      t.inspector().scrollTop -= 12;
+      t.btn('Show worst paths', t.inspector()).click();
+      await t.sleep(400);
+    });
+    await shot('14c-ducts-fan', t => {
+      const block = [...t.inspector().querySelectorAll('.prop-section')].find(el => el.textContent === 'Fan and ducts')?.closest('section');
+      t.mark([
+        { el: block?.querySelector('.spec-list'), pad: 4, badge: 'l' },
+        { el: t.btn('Hide worst paths', t.inspector()), pad: 2, badge: 'bl' },
+        { el: t.plan().querySelector('[data-paths="worst"]'), pad: 6 },
+      ]);
+    });
+    await run(async t => {
+      t.btn('Hide worst paths', t.inspector()).click();
+      t.inspector().scrollTop = 0;
+      await t.sleep(200);
     });
 
     // 14b. Tags and the Systems tree: click a diffuser on the plan, the tree opens to its row.

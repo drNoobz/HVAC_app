@@ -14,13 +14,15 @@ This guide covers:
 
 ## Sizing in templates: best guess for now
 
-There is no solver yet; one is coming. Until then, templates use **best-guess engineering values**:
+Design loads are worked out (each space's hourly load; see [load-calculation.md](load-calculation.md)), but nothing
+sizes coils, units or ducts yet. Until the next stages of the [solver](../proposals/solver.md), templates use
+**best-guess engineering values**, checked against the spaces' design loads:
 - approximate CFM, Btu/h, tons and burner MBH
 - worked by hand rules (for example 1.08 × CFM × ΔT for sensible heat, or the outdoor-air enthalpy load)
 - labelled as planning estimates in the notes
 
-The goal is the right equipment in the right places, at about the right size. When the solver arrives, it replaces
-these numbers. Keep the arithmetic in the notes, so it is clear what to replace.
+The goal is the right equipment in the right places, at about the right size. The solver's results (coil loads, duct
+sizes, fan static) show beside these numbers with Apply; they never overwrite them. Keep the arithmetic in the notes, so it is clear what to replace.
 
 ## 1. Where regulations come from (United States)
 

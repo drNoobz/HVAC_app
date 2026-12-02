@@ -68,11 +68,14 @@ no colour or kind code. Only add a case when a component must look different fro
 
 Materials and stackups from users' databases are in the same pickers and in the Spaces Catalogue. Use `allMaterials()`,
 `allAssemblies()`, `getAssembly()` and `isListed()`, never the JSON files, and key on `family` and `category`, never on a
-built-in id ([library-items.md](library-items.md)).
+built-in id ([library-items.md](library-items.md)). Imported materials can carry a density and a specific heat;
+imported stackups get their own heat-storage series like built-in ones.
 
 ## Adding a component
 
-1. Add any new material to `construction-materials.json`, with its source.
+1. Add any new material to `construction-materials.json`, with its source, and its `density` (kg/m³) and
+   `specificHeat` (J/(kg·K)) when it stores heat (masonry, concrete, gypsum, wood). Without them the load calculation
+   estimates both from the conductivity ([load-calculation.md](load-calculation.md)).
 2. Add the component to `construction-assemblies.json` with a `family`, a `typicalUse` that lists several
    building types, the layer order the file's note gives, and `series: false` when a plenum or attic sits
    between layers.

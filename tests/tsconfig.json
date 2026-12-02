@@ -1,0 +1,16 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "incremental": false,
+    "outDir": "../node_modules/.cache/tests",
+    "rootDir": "..",
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "isolatedModules": false,
+    "ignoreDeprecations": "5.0",
+    "plugins": [],
+    "types": ["node"]
+  },
+  "include": ["*.test.ts"]
+}

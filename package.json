@@ -9,6 +9,7 @@
     "build": "next build",
     "start": "next start -p 3100",
     "typecheck": "tsc --noEmit",
+    "test": "node scripts/test.mjs",
     "models": "node scripts/make-stp-models.mjs",
     "tutorial:docs": "node scripts/tutorial-docs.mjs",
     "tutorial:screenshots": "node scripts/tutorial-screenshots.mjs"

@@ -239,23 +239,47 @@ const WAITING_SEATS = 6;
 
 /** RTU minimum outdoor air from the ASHRAE 62.1 multiple-zone check in docs/agents/restaurant-template-ventilation-review.md. */
 const RTU_MIN_OA_CFM = 1200;
+/**
+ * RTU supply. The Air at design result needs about 1,500 CFM at 55 °F for these spaces; at the unit's 3,750 CFM rating
+ * its coil, cooling deep enough to dry them, came to about 159,000 Btu/h of its 150,000. At 3,000 CFM it is about
+ * 144,000, and hot-gas reheat warms the dried air back to the supply.
+ */
+const RTU_SUPPLY_CFM = 3000;
+/** Hot-gas reheat, planning value: the Air at design result is about 41,000 Btu/h at 3,000 CFM. */
+const RTU_REHEAT_BTUH = 45000;
 
 const rtuSections = (): PackageSection[] =>
-  (getProduct('rtu-12')?.unit?.sections ?? []).map(section =>
-    section.kind === 'oa-damper'
-      ? {
-          ...section,
-          flowM3s: RTU_MIN_OA_CFM * CFM,
-          note: `Economizer outdoor-air hood. Minimum outdoor air ${RTU_MIN_OA_CFM.toLocaleString('en-US')} CFM for the code occupancy: ${DINING_SEATS} in the dining room, ${BAR_SEATS} in the bar and ${WAITING_GUESTS + 1} in the waiting area (ASHRAE 62.1, planning check). The floor plan seats ${DINING_LAYOUT}, ${BAR_LAYOUT} and ${WAITING_SEATS}.`,
-        }
-      : section,
-  );
+  (getProduct('rtu-12')?.unit?.sections ?? []).flatMap((section): PackageSection[] => {
+    if (section.kind === 'oa-damper')
+      return [{
+        ...section,
+        flowM3s: RTU_MIN_OA_CFM * CFM,
+        note: `Economizer outdoor-air hood. Minimum outdoor air ${RTU_MIN_OA_CFM.toLocaleString('en-US')} CFM for the code occupancy: ${DINING_SEATS} in the dining room, ${BAR_SEATS} in the bar and ${WAITING_GUESTS + 1} in the waiting area (ASHRAE 62.1, planning check). The floor plan seats ${DINING_LAYOUT}, ${BAR_LAYOUT} and ${WAITING_SEATS}.`,
+      }];
+    if (section.kind === 'supply-fan')
+      return [{
+        ...section,
+        flowM3s: RTU_SUPPLY_CFM * CFM,
+        note: `${RTU_SUPPLY_CFM.toLocaleString('en-US')} CFM, set below the 3,750 CFM rating so the cooling coil can dry the spaces within its capacity; a planning value. That is ${Math.round(RTU_SUPPLY_CFM / 12.5)} CFM a ton, below the usual 350–450 for a DX coil: check the unit's lowest allowed airflow in the maker's data.`,
+      }];
+    if (section.kind === 'cooling-coil')
+      return [
+        section,
+        {
+          kind: 'reheat-coil',
+          medium: 'hot-gas',
+          capacityW: RTU_REHEAT_BTUH * 0.29307107,
+          note: 'Hot-gas reheat: the unit sends its own compressor heat through a coil after the cooling coil (as on Carrier 48FC units with the Humidi-MiZer option), so the coil can cool deep enough to dry the air and the supply is warmed back without new heat. Capacity is a planning value; check it in the maker\'s data.',
+        },
+      ];
+    return [section];
+  });
 
 /**
  * The catalogue rooftop package stretched to serve the dining room, the bar, the waiting area, the corridor, and the
  * storage room from one unit. The unit sits over the middle of the dining room, turned so its return end faces south
- * and its supply end north. Supply 3,750 CFM: dining 6 × 450 on a 3 × 2 grid that covers the whole room, bar 2 × 275,
- * waiting area 300, corridor 120, storage 80. Return 2,550 CFM (supply less 1,200 CFM minimum outdoor air): two dining grilles on
+ * and its supply end north. Supply 3,000 CFM: dining 6 × 360 on a 3 × 2 grid that covers the whole room, bar 2 × 220,
+ * waiting area 240, corridor 100, storage 60. Return 1,800 CFM (supply less 1,200 CFM minimum outdoor air): two dining grilles on
  * the room's centre line, between the diffuser columns, and one in the bar, so no supply air crosses the room to
  * reach a return. Waiting-area air returns through its wide opening to the dining grilles. Storage returns through its door to the bar grille; corridor air leaves through the exhausted
  * restrooms and the kitchen.
@@ -264,11 +288,11 @@ const DINING_BAR_RTU: SystemPackage = {
   ...RTU_DUCTED,
   id: 'rtu-ducted-dining-bar',
   name: 'Rooftop unit, dining, bar, waiting, corridor and storage',
-  description: '12.5 ton RTU with economizer over the middle of the dining room. Supply → dining (6 diffusers on a 3 × 2 grid), corridor (1 diffuser), through the walls to the waiting area (1 diffuser) and the bar (2 diffusers) and on to storage (1 diffuser). Return main → 2 dining grilles between the diffuser columns and 1 bar grille.',
+  description: '12.5 ton RTU with economizer and hot-gas reheat over the middle of the dining room. Supply → dining (6 diffusers on a 3 × 2 grid), corridor (1 diffuser), through the walls to the waiting area (1 diffuser) and the bar (2 diffusers) and on to storage (1 diffuser). Return main → 2 dining grilles between the diffuser columns and 1 bar grille.',
   systems: [
     {
       ...RTU_DUCTED.systems[0],
-      notes: `One rooftop for the dining room, bar, waiting area, corridor, and storage: same hours and similar loads. Supply 3,750 CFM = dining 2,700 + bar 550 + waiting 300 + corridor 120 + storage 80. Minimum outdoor air ${RTU_MIN_OA_CFM.toLocaleString('en-US')} CFM ventilates all five for the code occupancy, ${DINING_SEATS} in the dining room, ${BAR_SEATS} in the bar, ${WAITING_GUESTS} waiting guests and the host (IMC §403 / ASHRAE 62.1); the floor plan seats ${DINING_LAYOUT}, ${BAR_LAYOUT} and ${WAITING_SEATS}, and lower ventilation than the code occupancy needs the authority's approval (IMC §403.3.1.1); return 2,550 CFM = 2 dining grilles × 1,050 + bar 450. Each return sits among the diffusers it draws from, about 3 m (10 ft) away, so no supply air has to cross the room to reach a return. Dining and bar are both class 1 air, so both may return to the unit. The waiting area has no return: its 300 CFM goes through the opening to the dining room. The bar takes 550 supply and 80 from storage and returns 450, so about 180 CFM spills to the dining room and the bar stays slightly positive. Storage returns through its door to the bar; the corridor air is drawn on by the restroom exhaust and the kitchen. The dining room is over 500 ft² at more than 25 people per 1,000 ft² on an economizer unit, so demand-controlled ventilation applies (IECC §C403.7.1): CO2-2 resets the outdoor air down from the minimum when the room is not full. Best-guess cooling (no solver yet): at the code occupancy, people 99 × 615 Btu/h ≈ 61,000; outdoor air 4.5 × 1,200 CFM × 9.9 Btu/lb ≈ 53,000 at the Chicago design day; lights ≈ 6,000; envelope and sun ≈ 24,000 (the entrance adds glass and door air); about 144,000 Btu/h, 12 tons, just inside the unit's 12.5. With the 63 people the floor plan shows, people are about 38,000 and the total about 10 tons. Terminal airflows and positions are planning values; check each diffuser's throw against its data.`,
+      notes: `One rooftop for the dining room, bar, waiting area, corridor, and storage: same hours and similar loads. Supply 3,000 CFM = dining 2,160 + bar 440 + waiting 240 + corridor 100 + storage 60. Minimum outdoor air ${RTU_MIN_OA_CFM.toLocaleString('en-US')} CFM ventilates all five for the code occupancy, ${DINING_SEATS} in the dining room, ${BAR_SEATS} in the bar, ${WAITING_GUESTS} waiting guests and the host (IMC §403 / ASHRAE 62.1); the floor plan seats ${DINING_LAYOUT}, ${BAR_LAYOUT} and ${WAITING_SEATS}, and lower ventilation than the code occupancy needs the authority's approval (IMC §403.3.1.1); return 1,800 CFM = 2 dining grilles × 690 + bar 420. Each return sits among the diffusers it draws from, about 3 m (10 ft) away, so no supply air has to cross the room to reach a return. Dining and bar are both class 1 air, so both may return to the unit. The waiting area has no return: its 240 CFM goes through the opening to the dining room. The bar takes 440 supply and 60 from storage and returns 420, so about 80 CFM spills to the dining room and the bar stays slightly positive. Storage returns through its door to the bar; the corridor air is drawn on by the restroom exhaust and the kitchen. The dining room is over 500 ft² at more than 25 people per 1,000 ft² on an economizer unit, so demand-controlled ventilation applies (IECC §C403.7.1): CO2-2 resets the outdoor air down from the minimum when the room is not full. Best-guess cooling (no solver yet): at the code occupancy, people 99 × 615 Btu/h ≈ 61,000; outdoor air 4.5 × 1,200 CFM × 9.9 Btu/lb ≈ 53,000 at the Chicago design day; lights ≈ 6,000; envelope and sun ≈ 24,000 (the entrance adds glass and door air); about 144,000 Btu/h, 12 tons, just inside the unit's 12.5. With the 63 people the floor plan shows, people are about 38,000 and the total about 10 tons. The Air at design result (Systems, on the unit) works the coil out from the design loads: the spaces need only about 1,500 CFM at 55 °F, and to dry them at a larger airflow the coil cools deeper and the air is warmed back. At the 3,750 CFM rating that came to about 159,000 Btu/h, over the unit's 150,000; at 3,000 CFM it is about 144,000, with about 41,000 Btu/h of hot-gas reheat. Terminal airflows and positions are planning values; check each diffuser's throw against its data.`,
     },
   ],
   // Offsets are from the drop point, the middle of the dining room (6, 4 m). Turned 90°, the unit's return
@@ -278,21 +302,21 @@ const DINING_BAR_RTU: SystemPackage = {
       .filter(member => member.key === 'rtu')
       .map(member => (member.key === 'rtu' ? { ...member, yawDeg: 90, sections: rtuSections() } : member)),
     // Dining: 3 columns 4 m (13 ft) apart, 2 rows 4.8 m (16 ft) apart, 1.6–2 m from the walls.
-    { key: 'd1a', catalogId: 'diff-sq-24', planOffset: { xM: -4, yM: 2.4 }, designCfm: 450 },
-    { key: 'd1b', catalogId: 'diff-sq-24', planOffset: { xM: -4, yM: -2.4 }, designCfm: 450 },
-    { key: 'd2a', catalogId: 'diff-sq-24', planOffset: { xM: 0, yM: 2.4 }, designCfm: 450 },
-    { key: 'd2b', catalogId: 'diff-sq-24', planOffset: { xM: 0, yM: -2.4 }, designCfm: 450 },
-    { key: 'd3a', catalogId: 'diff-sq-24', planOffset: { xM: 4, yM: 2.4 }, designCfm: 450 },
-    { key: 'd3b', catalogId: 'diff-sq-24', planOffset: { xM: 4, yM: -2.4 }, designCfm: 450 },
+    { key: 'd1a', catalogId: 'diff-sq-24', planOffset: { xM: -4, yM: 2.4 }, designCfm: 360 },
+    { key: 'd1b', catalogId: 'diff-sq-24', planOffset: { xM: -4, yM: -2.4 }, designCfm: 360 },
+    { key: 'd2a', catalogId: 'diff-sq-24', planOffset: { xM: 0, yM: 2.4 }, designCfm: 360 },
+    { key: 'd2b', catalogId: 'diff-sq-24', planOffset: { xM: 0, yM: -2.4 }, designCfm: 360 },
+    { key: 'd3a', catalogId: 'diff-sq-24', planOffset: { xM: 4, yM: 2.4 }, designCfm: 360 },
+    { key: 'd3b', catalogId: 'diff-sq-24', planOffset: { xM: 4, yM: -2.4 }, designCfm: 360 },
     // Dining returns on the centre line, each in the middle of four diffusers.
-    { key: 'r1', catalogId: 'grille-ret-24', planOffset: { xM: -2, yM: 0 }, designCfm: 1050, notes: 'Dining return, between the west and middle diffuser columns.' },
-    { key: 'r2', catalogId: 'grille-ret-24', planOffset: { xM: 2, yM: 0 }, designCfm: 1050, notes: 'Dining return, between the middle and east diffuser columns.' },
-    { key: 'dc', catalogId: 'diff-sq-24', planOffset: { xM: 2, yM: 4.9 }, designCfm: 120, notes: 'Corridor supply. Ventilates the corridor; the air moves on to the exhausted restrooms and the kitchen.' },
-    { key: 'd4a', catalogId: 'diff-sq-24', planOffset: { xM: 7.3, yM: -2.4 }, designCfm: 275, notes: 'Bar supply.' },
-    { key: 'd4b', catalogId: 'diff-sq-24', planOffset: { xM: 9.3, yM: -2.4 }, designCfm: 275, notes: 'Bar supply.' },
-    { key: 'rb', catalogId: 'grille-ret-24', planOffset: { xM: 8.3, yM: -0.1 }, designCfm: 450, notes: 'Bar return. Takes the bar air and the storage air that comes through the storage door; the bar keeps about 180 CFM more supply than return, so it stays slightly positive to the dining room.' },
-    { key: 'dw', catalogId: 'diff-sq-24', planOffset: { xM: 5.2, yM: -5.6 }, designCfm: 300, notes: 'Waiting area supply. 77 CFM of outdoor air needed (13 people × 5 + 193 ft² × 0.06, IMC Table 403.3.1.1, main entry lobby); the air moves on to the dining room. More supply than return here keeps street air out when the doors open.' },
-    { key: 'dst', catalogId: 'diff-sq-24', planOffset: { xM: 12, yM: -1.9 }, designCfm: 80, notes: 'Storage supply: 0.12 CFM/ft² of outdoor air (ASHRAE 62.1) arrives in this air. It returns through the door to the bar return.' },
+    { key: 'r1', catalogId: 'grille-ret-24', planOffset: { xM: -2, yM: 0 }, designCfm: 690, notes: 'Dining return, between the west and middle diffuser columns.' },
+    { key: 'r2', catalogId: 'grille-ret-24', planOffset: { xM: 2, yM: 0 }, designCfm: 690, notes: 'Dining return, between the middle and east diffuser columns.' },
+    { key: 'dc', catalogId: 'diff-sq-24', planOffset: { xM: 2, yM: 4.9 }, designCfm: 100, notes: 'Corridor supply. Ventilates the corridor; the air moves on to the exhausted restrooms and the kitchen.' },
+    { key: 'd4a', catalogId: 'diff-sq-24', planOffset: { xM: 7.3, yM: -2.4 }, designCfm: 220, notes: 'Bar supply.' },
+    { key: 'd4b', catalogId: 'diff-sq-24', planOffset: { xM: 9.3, yM: -2.4 }, designCfm: 220, notes: 'Bar supply.' },
+    { key: 'rb', catalogId: 'grille-ret-24', planOffset: { xM: 8.3, yM: -0.1 }, designCfm: 420, notes: 'Bar return. Takes the bar air and the storage air that comes through the storage door; the bar keeps about 80 CFM more supply than return, so it stays slightly positive to the dining room.' },
+    { key: 'dw', catalogId: 'diff-sq-24', planOffset: { xM: 5.2, yM: -5.6 }, designCfm: 240, notes: 'Waiting area supply. 77 CFM of outdoor air needed (13 people × 5 + 193 ft² × 0.06, IMC Table 403.3.1.1, main entry lobby); the air moves on to the dining room. More supply than return here keeps street air out when the doors open.' },
+    { key: 'dst', catalogId: 'diff-sq-24', planOffset: { xM: 12, yM: -1.9 }, designCfm: 60, notes: 'Storage supply: 0.12 CFM/ft² of outdoor air (ASHRAE 62.1) arrives in this air. It returns through the door to the bar return.' },
   ],
   nodes: [
     { key: 's0', service: 'supply', x: 0, y: 1.6 },
@@ -308,36 +332,36 @@ const DINING_BAR_RTU: SystemPackage = {
     { key: 'rx', service: 'return', x: 2, y: -1.55 },
   ],
   ducts: [
-    // Supply leaves the north end and splits: one diffuser straight ahead, east 570 (corridor and the north-east
-    // dining diffuser), west 2,730 (the north-west diffuser and everything south). The south feed runs down
+    // Supply leaves the north end and splits: one diffuser straight ahead, east 460 (corridor and the north-east
+    // dining diffuser), west 2,180 (the north-west diffuser and everything south). The south feed runs down
     // x = 3 m, between the west diffuser column and the west return grille, then east along y = 1 m under the south
     // diffusers to the waiting area, the bar and storage. So no duct passes over a diffuser and no supply crosses the return main.
-    // Sizes hold about 1,050–1,450 fpm in the mains.
+    // Sizes hold about 900–1,150 fpm in the supply mains (they were drawn for 3,750 CFM, so they are on the large side).
     roundDuct('supply', 22, memberPort('rtu', 'supply'), junction('s0')),
     roundDuct('supply', 10, junction('s0'), memberPort('d2a', 'neck')),
-    // East: 570 → corridor 120 and the north-east diffuser 450.
+    // East: 460 → corridor 100 and the north-east diffuser 360.
     roundDuct('supply', 10, junction('s0'), junction('sc')),
     roundDuct('supply', 6, junction('sc'), memberPort('dc', 'neck')),
     roundDuct('supply', 10, junction('sc'), memberPort('d3a', 'neck'), [{ x: 4, y: 1.6 }]),
-    // West: 2,730 → north-west diffuser 450, then 2,280 down the south feed.
+    // West: 2,180 → north-west diffuser 360, then 1,820 down the south feed.
     roundDuct('supply', 20, junction('s0'), junction('sw')),
     roundDuct('supply', 10, junction('sw'), memberPort('d1a', 'neck'), [{ x: -4, y: 1.6 }]),
     roundDuct('supply', 18, junction('sw'), junction('sws')),
-    // South row, west to east: 2,280 → 1,830 → 1,380 → 930 → 630 (bar and storage) → 355 → 80 CFM.
+    // South row, west to east: 1,820 → 1,460 → 1,100 → 740 → 500 (bar and storage) → 280 → 60 CFM.
     roundDuct('supply', 10, junction('sws'), memberPort('d1b', 'neck'), [{ x: -4, y: -3 }]),
     roundDuct('supply', 16, junction('sws'), junction('sm')),
     roundDuct('supply', 10, junction('sm'), memberPort('d2b', 'neck')),
     roundDuct('supply', 14, junction('sm'), junction('ses')),
     roundDuct('supply', 10, junction('ses'), memberPort('d3b', 'neck')),
     roundDuct('supply', 12, junction('ses'), junction('sn')),
-    // Waiting area 300, straight out over the host stand.
+    // Waiting area 240, straight out over the host stand.
     roundDuct('supply', 8, junction('sn'), memberPort('dw', 'neck')),
     roundDuct('supply', 10, junction('sn'), junction('s4')),
     roundDuct('supply', 8, junction('s4'), memberPort('d4a', 'neck')),
     roundDuct('supply', 8, junction('s4'), junction('s5')),
     roundDuct('supply', 8, junction('s5'), memberPort('d4b', 'neck')),
     roundDuct('supply', 6, junction('s5'), memberPort('dst', 'neck'), [{ x: 12, y: -3 }]),
-    // Return main from the south end: 2,550 → west grille 1,050; east 1,500 → east grille 1,050 and bar 450.
+    // Return main from the south end: 1,800 → west grille 690; east 1,110 → east grille 690 and bar 420.
     roundDuct('return', 20, memberPort('rtu', 'return'), junction('r0')),
     roundDuct('return', 14, junction('r0'), memberPort('r1', 'collar'), [{ x: -2, y: -1.55 }]),
     roundDuct('return', 16, junction('r0'), junction('rx')),

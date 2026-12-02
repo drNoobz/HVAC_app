@@ -27,6 +27,8 @@ In the **Bill of materials**, click a line to see every item it counts, then one
 
 The **Ventilation** table has one row for each space: its people, the outdoor air and exhaust its use asks for, what it gets and from which unit, and whether that is enough.
 
+The **Design loads** table has each space’s cooling and heating, its hours of use and the month and hour of its worst cooling. Its total adds up each space’s own peak, which is more than the building needs at once. **Air at design** has each unit’s air entering and leaving, its coil load against its capacity, and any reheat.
+
 ## 3. Share the results
 
 ![The Export menu](../../../public/tutorials/simple-office/18-export.webp)

@@ -33,6 +33,9 @@ export interface ConstructionMaterial {
   shgc: number | null;
   /** Thermal conductivity, W/(m·K). Gives R with a thickness, where the source states neither R nor U. */
   conductivity?: number | null;
+  /** kg/m³, and J/(kg·K): how much heat it stores. Not stated: estimated from its conductivity. */
+  density?: number | null;
+  specificHeat?: number | null;
   /** When false, a missing R or U stays blank instead of being filled by the reciprocal. */
   deriveComplement: boolean;
   source: string;
@@ -129,6 +132,10 @@ export function parseMaterial(
   if (!shgc.ok) return shgc;
   const conductivity = readNumber(row.conductivity, 'Conductivity', value => value > 0 && value < 1000);
   if (!conductivity.ok) return conductivity;
+  const density = readNumber(row.density, 'Density', value => value > 0 && value < 25000);
+  if (!density.ok) return density;
+  const specificHeat = readNumber(row.specificHeat, 'Specific heat', value => value > 0 && value < 10000);
+  if (!specificHeat.ok) return specificHeat;
   if (row.deriveComplement != null && typeof row.deriveComplement !== 'boolean') {
     return { ok: false, error: 'deriveComplement must be true or false.' };
   }
@@ -150,6 +157,8 @@ export function parseMaterial(
       potentialSupplier: potentialSupplier.value,
       origin,
       ...(conductivity.value == null ? {} : { conductivity: conductivity.value }),
+      ...(density.value == null ? {} : { density: density.value }),
+      ...(specificHeat.value == null ? {} : { specificHeat: specificHeat.value }),
       ...readOwner(row.database),
     },
   };

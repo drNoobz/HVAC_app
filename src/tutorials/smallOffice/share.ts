@@ -41,6 +41,10 @@ export const SHARE: TutorialSection = {
           kind: 'p',
           text: 'The **Ventilation** table has one row for each space: its people, the outdoor air and exhaust its use asks for, what it gets and from which unit, and whether that is enough.',
         },
+        {
+          kind: 'p',
+          text: 'The **Design loads** table has each space’s cooling and heating, its hours of use and the month and hour of its worst cooling. Its total adds up each space’s own peak, which is more than the building needs at once. **Air at design** has each unit’s air entering and leaving, its coil load against its capacity, and any reheat.',
+        },
       ],
     },
     {

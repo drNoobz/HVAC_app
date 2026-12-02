@@ -53,6 +53,8 @@ export const PLAN_COLOR = {
   compass: 'var(--plan-compass)',
   compass2: 'var(--plan-compass-2)',
   guide: 'var(--plan-guide)',
+  /** The worst duct paths of the selected unit or fan. */
+  path: 'var(--plan-path)',
   draft: 'var(--plan-draft)',
   draftStrong: 'var(--plan-draft-strong)',
   /** Clash marks: the Check warning colours. */

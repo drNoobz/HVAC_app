@@ -98,6 +98,33 @@ export function tempToC(value: number, system: UnitSystem): number {
   return system === 'IP' ? (value - 32) / 1.8 : value;
 }
 
+/** To read: 75 °F, 23.9 °C. */
+export function formatTemp(celsius: number, system: UnitSystem, digits = system === 'IP' ? 0 : 1): string {
+  return `${showNumber(cToTemp(celsius, system), digits)} ${tempUnit(system)}`;
+}
+
+/** Moisture in air, from kg of water per kg of dry air: grains per pound, or grams per kilogram. */
+export function formatHumidityRatio(w: number, system: UnitSystem): string {
+  return system === 'IP' ? `${showNumber(w * 7000)} gr/lb` : `${showNumber(w * 1000, 1)} g/kg`;
+}
+
+/** Air pressure: inches of water (0.37 in. w.c.), or pascals. */
+export function formatPressure(pascals: number, system: UnitSystem): string {
+  // Small losses (a short run) keep one more digit, so they do not read as nothing.
+  const small = Math.abs(pascals) < 0.1 * 249.0889;
+  return system === 'IP' ? `${showNumber(pascals / 249.0889, small ? 3 : 2)} in. w.c.` : `${showNumber(pascals, Math.abs(pascals) < 10 ? 1 : 0)} Pa`;
+}
+
+/** Friction per length: inches of water per 100 ft, or pascals per meter. */
+export function formatFriction(pascalsPerMeter: number, system: UnitSystem): string {
+  return system === 'IP' ? `${showNumber(pascalsPerMeter / (249.0889 / 30.48), 3)} in./100 ft` : `${showNumber(pascalsPerMeter, 2)} Pa/m`;
+}
+
+/** Air speed: feet a minute, or meters a second. */
+export function formatSpeed(metersPerSecond: number, system: UnitSystem): string {
+  return system === 'IP' ? `${showNumber(metersPerSecond / 0.00508)} fpm` : `${showNumber(metersPerSecond, 1)} m/s`;
+}
+
 /** What the mouse snaps to: 3 in, or 5 cm. */
 export function snapStepM(system: UnitSystem): number {
   return system === 'IP' ? METERS_PER_FOOT / 4 : 0.05;

@@ -38,6 +38,7 @@ import {
   COIL_MEDIUM_LABEL,
   COOLING_MEDIA,
   HEATING_MEDIA,
+  REHEAT_MEDIA,
   newSection,
   OFF_AIRSTREAM_KINDS,
   placedPorts,
@@ -80,6 +81,8 @@ import {
   LOAD_FIXTURES,
   LOAD_OUTFITS,
   LOAD_SEATINGS,
+  WINDOW_SHADES,
+  type WindowShade,
   type LoadFixture,
   type LoadItem,
   type LoadLights,
@@ -119,7 +122,12 @@ import { ControlPictures, DuctPictures, EquipmentPictures, LoadPictures, Outdoor
 import { CatalogItemFields } from './CatalogItemFields';
 import { StackEditor } from './StackEditor';
 import { duplicateOutdoor, getOutdoorProduct, OUTDOOR_CATALOG, outdoorName, parkingStalls, removeOutdoor, swapOutdoor, updateOutdoor } from '@/domain/outdoor';
+import { SHADE_LABEL } from '@/domain/indoor';
+import { ALL_DAY, hoursOf } from '@/domain/spaceHours';
 import { TextField, UnitField } from './Fields';
+import { HoursFields, RoomConditions, RoomDesignLoads } from './RoomConditions';
+import { DuctRunResult, FanDuctSummary } from './DuctResults';
+import { AirInputsContext, SectionAirResult, UnitAirSummary } from './UnitAirFields';
 import { SiteClimateFields } from './SiteClimateFields';
 import { PointsTable } from './PointsTable';
 import { nodeName, nodeSectionId, UNIT_STREAM_LABEL, unitDuctFlow, unitNetwork } from '@/domain/unitNetwork';
@@ -136,6 +144,9 @@ export function Inspector({
   expandedUnits,
   internalsLayer = false,
   onToggleInternals,
+  onAirChart,
+  pathsShown,
+  onShowPaths,
 }: {
   project: Project;
   selection: Selection;
@@ -148,15 +159,19 @@ export function Inspector({
   expandedUnits?: ReadonlySet<string>;
   internalsLayer?: boolean;
   onToggleInternals?: (equipmentId: string) => void;
+  onAirChart?: (equipmentId: string) => void;
+  pathsShown?: boolean;
+  onShowPaths?: (shown: boolean) => void;
 }) {
   return (
+    <AirInputsContext.Provider value={{ assemblies, materials, onAirChart, pathsShown, onShowPaths }}>
     <aside className="inspector">
       {selection.kind === 'project' && (
         <ProjectFields project={project} onChange={onChange} onDeleteProject={onDeleteProject} nameFocus={nameFocus} />
       )}
       {selection.kind === 'catalog' && <CatalogItemFields key={selection.token} project={project} token={selection.token} materials={materials} />}
       {selection.kind === 'site' && (
-        <SiteClimateFields project={project} materials={materials} assemblies={assemblies} onChange={onChange} />
+        <SiteClimateFields project={project} materials={materials} assemblies={assemblies} onChange={onChange} onSelect={onSelect} />
       )}
       {selection.kind === 'room' && (
         <RoomFields project={project} roomId={selection.id} materials={materials} assemblies={assemblies} onChange={onChange} onSelect={onSelect} nameFocus={nameFocus} />
@@ -219,6 +234,7 @@ export function Inspector({
       {selection.kind === 'section' && <SectionFields project={project} equipmentId={selection.equipmentId} sectionId={selection.id} onChange={onChange} onSelect={onSelect} />}
       {selection.kind === 'point' && <ControlPointFields project={project} pointId={selection.id} onChange={onChange} onSelect={onSelect} />}
     </aside>
+    </AirInputsContext.Provider>
   );
 }
 
@@ -1157,6 +1173,8 @@ function RoomFields({
         index === 0 ? [select, <FloorFinishSelect key="finish" project={project} room={room} assemblies={assemblies} materials={materials} onChange={onChange} />] : [select]
       )}
       </section>
+      <RoomConditions project={project} room={room} onChange={onChange} />
+      <RoomDesignLoads project={project} roomId={room.id} assemblies={assemblies} materials={materials} onSelect={onSelect} />
       <RoomLoadsBlock project={project} roomId={room.id} onSelect={onSelect} />
       <div className="button-row">
         <button type="button" className="btn" onClick={() => onChange(duplicateRoom(project, room.id))}>
@@ -1246,6 +1264,19 @@ function OpeningFields({
           <option value="opening">Opening</option>
         </select>
       </label>
+      {opening.kind === 'window' && (
+        <label className="field">
+          <span>Inside shade</span>
+          <select value={opening.shade ?? ''} onChange={event => patch({ shade: (event.target.value || undefined) as WindowShade | undefined })}>
+            <option value="">None</option>
+            {WINDOW_SHADES.map(id => (
+              <option key={id} value={id}>
+                {SHADE_LABEL[id]}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {direction && hingeNames && (
         <>
           <label className="field">
@@ -1592,6 +1623,7 @@ function EquipmentFields({
         </section>
       )}
       <PortFlows project={project} item={item} />
+      <FanDuctSummary project={project} item={item} onChange={onChange} />
       {product?.category === 'plant' && (
         <section className="prop-block">
           <p className="prop-section">Loops</p>
@@ -1787,7 +1819,7 @@ function CoilPipingFields({
           onChange={event => {
             const value = event.target.value;
             if (value === '__new') {
-              const created = newPlantLoop(fluids[0], `${section.kind === 'cooling-coil' ? 'Cooling' : 'Heating'} loop ${(project.plantLoops ?? []).length + 1}`);
+              const created = newPlantLoop(fluids[0], `${section.kind === 'cooling-coil' ? 'Cooling' : section.kind === 'reheat-coil' ? 'Reheat' : 'Heating'} loop ${(project.plantLoops ?? []).length + 1}`);
               onProject(updateSectionInProject({ ...project, plantLoops: [...(project.plantLoops ?? []), created] }, section.id, { loopId: created.id }));
               return;
             }
@@ -1848,7 +1880,7 @@ function CoilPipingFields({
         <button
           type="button"
           className="btn small"
-          onClick={() => onSection({ valves: [...valves, { id: createId('valve'), kind: section.medium === 'co2-dx' || section.medium === 'dx' ? 'solenoid' : section.kind === 'heating-coil' ? 'three-way' : 'two-way', tag: `V-${countValves(project) + 1}` }] })}
+          onClick={() => onSection({ valves: [...valves, { id: createId('valve'), kind: section.medium === 'co2-dx' || section.medium === 'dx' ? 'solenoid' : section.kind === 'heating-coil' || section.kind === 'reheat-coil' ? 'three-way' : 'two-way', tag: `V-${countValves(project) + 1}` }] })}
         >
           + Valve
         </button>
@@ -2195,9 +2227,12 @@ const STATE_LABEL: Partial<Record<UnitSectionKind, string>> = {
   'mixing-box': 'Mixed air design condition',
   'cooling-coil': 'Leaving air design condition',
   'heating-coil': 'Leaving air design condition',
+  'reheat-coil': 'Leaving air design condition',
   'heat-recovery': 'Leaving air design condition',
   humidifier: 'Leaving air design condition',
 };
+
+const SEASONS_BOTH: readonly DesignSeason[] = ['cooling', 'heating'];
 
 /** Design dry bulb, wet bulb, and RH for each season, as on the drawings. Inputs for the solver; nothing is derived here. */
 function StateFields({
@@ -2205,11 +2240,14 @@ function StateFields({
   units,
   states,
   onChange,
+  seasons = SEASONS_BOTH,
 }: {
   label: string;
   units: Project['units'];
   states: UnitSection['states'];
   onChange: (states: UnitSection['states']) => void;
+  /** The seasons the section works in. */
+  seasons?: readonly DesignSeason[];
 }) {
   const ip = units === 'IP';
   const show = (c: number | null | undefined) => (c == null ? '' : formatNumber(ip ? c * 1.8 + 32 : c, 1));
@@ -2237,7 +2275,7 @@ function StateFields({
       <span>DB {deg}</span>
       <span>WB {deg}</span>
       <span>RH %</span>
-      {(['cooling', 'heating'] as const).map(season => {
+      {seasons.map(season => {
         const state = states?.[season];
         return (
           <Fragment key={season}>
@@ -2336,6 +2374,8 @@ function UnitFields({
       {outdoor && (
         <FlowInput label="Minimum outdoor air" units={project.units} value={outdoor.flowM3s ?? null} onCommit={value => onChange(setSectionFlow(project, item, 'oa-damper', value))} />
       )}
+      <UnitAirSummary project={project} item={item} onChange={onChange} />
+      <FanDuctSummary project={project} item={item} onChange={onChange} />
       <section className="prop-block">
         <div className="prop-row">
           <p className="prop-section">Sections</p>
@@ -2533,7 +2573,7 @@ function SectionFields({
     save(next);
   };
   const damper = section.kind === 'oa-damper' || section.kind === 'ra-damper' || section.kind === 'exhaust-damper';
-  const coil = section.kind === 'cooling-coil' || section.kind === 'heating-coil';
+  const coil = section.kind === 'cooling-coil' || section.kind === 'heating-coil' || section.kind === 'reheat-coil';
   const offAirstream = OFF_AIRSTREAM_KINDS.includes(section.kind);
   const flowed = section.kind === 'supply-fan' || section.kind === 'relief-fan' || section.kind === 'oa-damper' || section.kind === 'exhaust-damper';
   const powerLabel = project.units === 'IP' ? 'kBtu/h' : 'kW';
@@ -2566,7 +2606,7 @@ function SectionFields({
         <label className="field">
           <span>Medium</span>
           <select value={section.medium ?? ''} onChange={event => patch({ medium: event.target.value as CoilMedium })}>
-            {(section.kind === 'cooling-coil' ? COOLING_MEDIA : HEATING_MEDIA).map(medium => (
+            {(section.kind === 'cooling-coil' ? COOLING_MEDIA : section.kind === 'reheat-coil' ? REHEAT_MEDIA : HEATING_MEDIA).map(medium => (
               <option key={medium} value={medium}>{COIL_MEDIUM_LABEL[medium]}</option>
             ))}
           </select>
@@ -2617,8 +2657,9 @@ function SectionFields({
         <CoilPipingFields project={project} section={section} onSection={change => patch(change)} onProject={onChange} />
       )}
       {STATE_LABEL[section.kind] && (
-        <StateFields label={STATE_LABEL[section.kind]!} units={project.units} states={section.states} onChange={states => patch({ states })} />
+        <StateFields label={STATE_LABEL[section.kind]!} units={project.units} states={section.states} onChange={states => patch({ states })} seasons={section.kind === 'reheat-coil' ? ['cooling'] : undefined} />
       )}
+      <SectionAirResult project={project} item={item} section={section} onChange={onChange} />
       {!offAirstream && <StationSensors project={project} item={item} section={section} onChange={onChange} />}
       {section.note && <p className="muted">{section.note}</p>}
       {!offAirstream && <div className="button-row">
@@ -2783,6 +2824,7 @@ function DuctFields({
         />
       </label>
       </section>
+      <DuctRunResult project={project} run={run} onChange={onChange} />
       <section className="prop-block">
         <p className="prop-section">Stream design</p>
         <p className="muted">Labels on the plan. Nothing is worked out from them.</p>
@@ -3391,6 +3433,15 @@ function LoadFields({
               }}
             />
           </label>
+        )}
+        {!furnishing && (
+          <HoursFields
+            label="Hours on"
+            value={item.hours}
+            usual={product.category === 'refrigeration' || !room ? ALL_DAY : hoursOf(project, room)}
+            usualName={product.category === 'refrigeration' || !room ? 'Usual' : 'With the space'}
+            onCommit={hours => onChange(updateLoad(project, item.id, { hours }))}
+          />
         )}
         {product.category === 'lighting' && <LightFields project={project} item={item} totalW={gains.sensibleW} onChange={onChange} />}
         {product.basis === 'person' && (

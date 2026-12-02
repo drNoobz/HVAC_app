@@ -74,6 +74,7 @@ import {
 } from '@/domain/projectOps';
 import { DUCT_CATALOG, DUCT_STREAMS, SERVICE_COLOR, ductPairAllowed, getDuctProduct, servicesFor, streamFor, systemsForProduct } from '@/domain/ductCatalog';
 import { DUCT_SERVICES, DUCT_SERVICE_LABEL, openPorts, type DuctDraftPoint } from '@/domain/ducts';
+import { fanOf } from '@/domain/ductDesign';
 import { BUILDING_TYPES, SURFACE_FACES, SYSTEM_KINDS, type DuctService, type EditorTool, type OutdoorItem, type Project, type Selection, type StoredTemplate, type Opening } from '@/domain/types';
 import { anchorWall, openingsOn, openingWall, wallAnchor, wallLineOf, wallSelection, wallsOf } from '@/domain/openingWalls';
 import { openingWidth, polygonArea } from '@/domain/wallDraw';
@@ -90,6 +91,7 @@ import { ProductSymbol } from './unitSymbols';
 import { FixtureCatalogTree, LoadCatalogTree, LoadsTree, SpaceCatalogTree } from './catalogTrees';
 import { ClimatePicture, DuctPicture, DuctRunPicture, FacePicture, LoopPicture, OpeningPicture, OutdoorPicture, PackagePicture, RoomPicture, TREE_H, TREE_W, WallPicture } from './itemSymbols';
 import { CatalogPick, readExpanded, TreeNode, useExpanded, writeExpanded } from './TreeNode';
+import { AirChart } from './AirChart';
 import { Inspector } from './Inspector';
 import { windowOpen } from './ConfirmDialog';
 import { DeleteProject } from './DeleteProject';
@@ -236,6 +238,10 @@ export function Studio({
       return !locked;
     });
   const [expandedUnits, setExpandedUnits] = useState<ReadonlySet<string>>(() => new Set());
+  /** The unit the Air chart was opened for. It follows the selection to another unit while it is open. */
+  const [airChartId, setAirChartId] = useState<string | null>(null);
+  /** The selected unit's or fan's worst duct paths are marked on the plan. */
+  const [pathsShown, setPathsShown] = useState(false);
   const toggleInternals = (id: string) =>
     setExpandedUnits(current => {
       const next = new Set(current);
@@ -405,6 +411,24 @@ export function Studio({
     const stays = step === 'spaces' && !project.fixturesPhase && next.kind === 'load' && isFixtureLoad((project.loads ?? []).find(item => item.id === next.id)?.loadId ?? '');
     if (target && step !== 'check' && target !== step && !stays) changeStep(target);
   };
+  const openAirChart = (id: string) => {
+    setAirChartId(id);
+    setView('model');
+  };
+  const chartUnit = (() => {
+    if (!airChartId) return undefined;
+    const selectedId = selection.kind === 'equipment' ? selection.id : selection.kind === 'section' || selection.kind === 'unit-duct' ? selection.equipmentId : null;
+    const selected = selectedId ? project.equipment.find(item => item.id === selectedId) : undefined;
+    if (selected && getProduct(selected.catalogId)?.unit) return selected;
+    return project.equipment.find(item => item.id === airChartId);
+  })();
+  const pathRunIds = useMemo(() => {
+    if (!pathsShown) return undefined;
+    const id = selection.kind === 'equipment' ? selection.id : selection.kind === 'section' ? selection.equipmentId : null;
+    const item = id ? project.equipment.find(entry => entry.id === id) : undefined;
+    const fan = item ? fanOf(project, item) : null;
+    return fan ? new Set(fan.paths.flatMap(port => port.runIds)) : undefined;
+  }, [pathsShown, selection, project]);
   const catalogPick = { token: selection.kind === 'catalog' ? selection.token : null, pick: (token: string) => setSelection({ kind: 'catalog', token }) };
   const soleInterface = (roomId: string, anchor: string) => {
     const matches = interfaceTargets(project.rooms).filter(target => target.sides.some(side => side.roomId === roomId && side.anchor === anchor));
@@ -1776,6 +1800,9 @@ export function Studio({
           {view === 'model' && (
             <>
               <div className={`stage-canvas${walk ? ' is-walking' : ''}${walk?.full ? ' is-full' : ''}`}>
+                {chartUnit && (
+                  <AirChart project={project} item={chartUnit} assemblies={assemblies} materials={materials} onSelect={select} onClose={() => setAirChartId(null)} />
+                )}
                 {scene === 'plan' ? (
                   <PlanView
                     project={project}
@@ -1785,6 +1812,7 @@ export function Studio({
                     fitToken={fitToken}
                     step={step}
                     clashes={clashes}
+                    pathRunIds={pathRunIds}
                     layers={layers}
                     expandedUnits={expandedUnits}
                     onToggleInternals={toggleInternals}
@@ -2113,7 +2141,7 @@ export function Studio({
               materials={materials}
               checks={checks}
               selection={selection}
-              inspector={<Inspector project={project} selection={selection} materials={materials} assemblies={assemblies} onChange={edit} onSelect={setSelection} onDeleteProject={() => setDeleteAsked(true)} nameFocus={nameFocus} expandedUnits={expandedUnits} internalsLayer={layers.internals} onToggleInternals={toggleInternals} />}
+              inspector={<Inspector project={project} selection={selection} materials={materials} assemblies={assemblies} onChange={edit} onSelect={setSelection} onDeleteProject={() => setDeleteAsked(true)} nameFocus={nameFocus} expandedUnits={expandedUnits} internalsLayer={layers.internals} onToggleInternals={toggleInternals} onAirChart={openAirChart} pathsShown={pathsShown} onShowPaths={setPathsShown} />}
               printRequest={printRequest}
               onSelect={setSelection}
               onShow={(next, to) => {
@@ -2128,7 +2156,7 @@ export function Studio({
           {view === 'library' && <LibraryPanel projects={projects} onShowInCatalogue={showDatabase} />}
         </section>
         {view === 'model' && (
-          <Inspector project={project} selection={selection} materials={materials} assemblies={assemblies} onChange={edit} onSelect={select} onDeleteProject={() => setDeleteAsked(true)} nameFocus={nameFocus} expandedUnits={expandedUnits} internalsLayer={layers.internals} onToggleInternals={toggleInternals} />
+          <Inspector project={project} selection={selection} materials={materials} assemblies={assemblies} onChange={edit} onSelect={select} onDeleteProject={() => setDeleteAsked(true)} nameFocus={nameFocus} expandedUnits={expandedUnits} internalsLayer={layers.internals} onToggleInternals={toggleInternals} onAirChart={openAirChart} pathsShown={pathsShown} onShowPaths={setPathsShown} />
         )}
       </div>
       <footer className="statusbar">

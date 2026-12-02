@@ -1,27 +1,13 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import { CLIMATE_METHOD_NOTES, importWeatherFile, siteMissing, siteOf } from '@/domain/climate';
+import { useRef, useState } from 'react';
+import { blankMonth, CLIMATE_METHOD_NOTES, importWeatherFile, normalizeMonths, siteMissing, siteOf } from '@/domain/climate';
 import type { ConstructionAssembly, ConstructionMaterial } from '@/domain/constructionLibrary';
-import { designLoads, hourLabel } from '@/domain/envelope';
-import type { Project, SiteClimate, SiteNumberKey } from '@/domain/types';
-import { cToTemp, formatFlow, formatNumber, formatPower, lengthToM, lengthUnit, mToLength, readNumber, tempToC, tempUnit } from '@/domain/units';
-import { TextField } from './Fields';
-
-const MONTHS = [
-  { id: 1, label: 'January' },
-  { id: 2, label: 'February' },
-  { id: 3, label: 'March' },
-  { id: 4, label: 'April' },
-  { id: 5, label: 'May' },
-  { id: 6, label: 'June' },
-  { id: 7, label: 'July' },
-  { id: 8, label: 'August' },
-  { id: 9, label: 'September' },
-  { id: 10, label: 'October' },
-  { id: 11, label: 'November' },
-  { id: 12, label: 'December' },
-];
+import { designLoads, MONTH_NAMES, whenLabel } from '@/domain/designLoads';
+import { INDOOR_KIND_LABEL } from '@/domain/indoor';
+import type { Project, Selection, SiteClimate, SiteMonth, SiteNumberKey } from '@/domain/types';
+import { formatFlow, formatNumber, formatPower, lengthToM, lengthUnit, mToLength, tempUnit } from '@/domain/units';
+import { NullableNumberField, TempField, TextField } from './Fields';
 
 /** 1 m/s in mph. */
 const MPH_PER_MS = 2.2369363;
@@ -33,84 +19,18 @@ function patchSite(project: Project, patch: Partial<SiteClimate>, keys: SiteNumb
   return { ...project, site: { ...site, ...patch, sources } };
 }
 
-function NullableNumberField({
-  label,
-  unit,
-  value,
-  digits = 2,
-  onCommit,
-}: {
-  label: string;
-  unit: string;
-  value: number | null;
-  digits?: number;
-  onCommit: (value: number | null) => void;
-}) {
-  const shown = value == null ? '' : formatNumber(value, digits);
-  const [text, setText] = useState(shown);
-  useEffect(() => setText(shown), [shown]);
-  return (
-    <label className="field">
-      <span>{label}</span>
-      <span className="unit-input">
-        <input
-          inputMode="decimal"
-          value={text}
-          onChange={event => setText(event.target.value)}
-          onBlur={() => {
-            const raw = text.trim();
-            // Only looked at: what is stored keeps its decimals.
-            if (raw === shown) return;
-            if (raw === '') {
-              onCommit(null);
-              return;
-            }
-            const next = readNumber(raw);
-            if (Number.isFinite(next)) onCommit(next);
-            else setText(shown);
-          }}
-          onKeyDown={event => {
-            if (event.key === 'Enter') (event.currentTarget as HTMLInputElement).blur();
-          }}
-        />
-        {unit ? <em>{unit}</em> : null}
-      </span>
-    </label>
-  );
-}
-
-function TempField({
-  label,
-  valueC,
-  units,
-  onCommitC,
-}: {
-  label: string;
-  valueC: number | null;
-  units: Project['units'];
-  onCommitC: (valueC: number | null) => void;
-}) {
-  return (
-    <NullableNumberField
-      label={label}
-      unit={tempUnit(units)}
-      value={valueC == null ? null : cToTemp(valueC, units)}
-      digits={1}
-      onCommit={value => onCommitC(value == null ? null : tempToC(value, units))}
-    />
-  );
-}
-
 export function SiteClimateFields({
   project,
   materials,
   assemblies,
   onChange,
+  onSelect,
 }: {
   project: Project;
   materials: ConstructionMaterial[];
   assemblies: ConstructionAssembly[];
   onChange: (project: Project) => void;
+  onSelect: (selection: Selection) => void;
 }) {
   const site = siteOf(project);
   const missing = siteMissing(site);
@@ -123,6 +43,18 @@ export function SiteClimateFields({
   const degree = units === 'IP' ? 1.8 : 1;
   const speed = units === 'IP' ? MPH_PER_MS : 1;
 
+  const [chosenMonth, setMonthAt] = useState(site.coolingMonth === 10 ? 8 : 9);
+  // The cooling month has its own fields above.
+  const monthAt = chosenMonth + 1 === site.coolingMonth ? (chosenMonth + 1) % 12 : chosenMonth;
+  const month = site.months?.[monthAt] ?? blankMonth();
+  const monthSet = site.months?.[monthAt] != null;
+  const otherMonths = (site.months ?? []).flatMap((item, index) => (item?.dbC != null && index + 1 !== site.coolingMonth ? [index] : []));
+  const setMonth = (patch: Partial<SiteMonth>) => {
+    const months = Array.from({ length: 12 }, (_, index) => site.months?.[index] ?? null);
+    months[monthAt] = { ...month, ...patch };
+    onChange(patchSite(project, { months: normalizeMonths(months) }));
+  };
+
   const setNumber = (key: SiteNumberKey, value: number | null) => {
     onChange(patchSite(project, { [key]: value }, [key]));
   };
@@ -132,7 +64,7 @@ export function SiteClimateFields({
       <header className="prop-head">
         <p className="prop-kicker">Loads · Climate</p>
         <h2>{site.station || 'Site climate'}</h2>
-        <p className="muted">Exterior design day for envelope, solar, and infiltration. People, lights and equipment are set in the spaces.</p>
+        <p className="muted">Exterior design day for envelope, solar, and infiltration. Temperatures, hours, people, lights and equipment are set in the spaces.</p>
       </header>
 
       <section className="prop-block">
@@ -197,9 +129,9 @@ export function SiteClimateFields({
               value={site.coolingMonth}
               onChange={event => onChange(patchSite(project, { coolingMonth: Number(event.target.value) }))}
             >
-              {MONTHS.map(month => (
-                <option key={month.id} value={month.id}>
-                  {month.label}
+              {MONTH_NAMES.map((name, index) => (
+                <option key={name} value={index + 1}>
+                  {name}
                 </option>
               ))}
             </select>
@@ -248,10 +180,42 @@ export function SiteClimateFields({
           </label>
         </div>
         <p className="muted">Sky long-wave is a fixed {units === 'IP' ? '7 °F' : '3.9 K'} roof correction in sol-air, not a typed sky temperature.</p>
+        <details className="prop-more">
+          <summary>Other months · {otherMonths.length > 0 ? otherMonths.map(index => MONTH_NAMES[index].slice(0, 3)).join(', ') : 'none set'}</summary>
+          <p className="muted">A space facing south can need more cooling in October than in July. Each month with a dry bulb is worked out too, and each space takes its highest. A .ddy file fills them in.</p>
+          <label className="field">
+            <span>Month</span>
+            <select value={monthAt} onChange={event => setMonthAt(Number(event.target.value))}>
+              {MONTH_NAMES.map((name, index) =>
+                index + 1 === site.coolingMonth ? null : (
+                  <option key={name} value={index}>
+                    {name}
+                    {site.months?.[index]?.dbC != null ? ' · set' : ''}
+                  </option>
+                ),
+              )}
+            </select>
+          </label>
+          <div className="field-grid">
+            <TempField label="Dry bulb" valueC={month.dbC} units={units} onCommitC={dbC => setMonth({ dbC })} />
+            <TempField label="Coincident wet bulb" valueC={month.wbC} units={units} onCommitC={wbC => setMonth({ wbC })} />
+            <NullableNumberField label="Daily range" unit={tempUnit(units)} value={month.rangeK == null ? null : month.rangeK * degree} placeholder={site.coolingRangeK == null ? undefined : formatNumber(site.coolingRangeK * degree, 2)} onCommit={value => setMonth({ rangeK: value == null ? null : value / degree })} />
+            <NullableNumberField label="taub (beam)" unit="" value={month.taub} digits={3} placeholder={site.taub == null ? undefined : formatNumber(site.taub, 3)} onCommit={taub => setMonth({ taub })} />
+            <NullableNumberField label="taud (diffuse)" unit="" value={month.taud} digits={3} placeholder={site.taud == null ? undefined : formatNumber(site.taud, 3)} onCommit={taud => setMonth({ taud })} />
+          </div>
+          {monthSet ? (
+            <div className="button-row">
+              <button type="button" className="btn" onClick={() => setMonth(blankMonth())}>
+                Clear {MONTH_NAMES[monthAt]}
+              </button>
+            </div>
+          ) : null}
+        </details>
       </section>
 
       <section className="prop-block">
         <p className="prop-section">Indoor targets</p>
+        <p className="muted">For every space without its own.</p>
         <div className="field-grid">
           <TempField
             label="Indoor cooling"
@@ -296,12 +260,24 @@ export function SiteClimateFields({
           </ul>
         ) : null}
         <div className="stat-row">
-          <span>
-            Peak cool {report.block ? `${formatPower(report.block.sensibleW, units)} S @ ${hourLabel(report.block.hour)}` : '—'}
-            {report.block ? ` · ${formatPower(report.block.latentW, units)} L` : ''}
-          </span>
-          <span>Heat {report.heatingW != null ? formatPower(report.heatingW, units) : '—'}</span>
+          <span>Cooling {report.block ? `${formatPower(report.block.sensibleW, units)} sensible · ${formatPower(report.block.latentW, units)} latent` : '—'}</span>
+          <span>Heating {report.heatingW != null ? formatPower(report.heatingW, units) : '—'}</span>
         </div>
+        {report.block ? <p className="muted">All spaces together, highest in {whenLabel(report.block)}. Each space has its own highest hour.</p> : null}
+        {report.rooms.length > 0 && (report.block || report.heatingW != null) ? (
+          <ul className="prop-links">
+            {report.rooms.map(room => (
+              <li key={room.roomId}>
+                <button type="button" onClick={() => onSelect({ kind: 'room', id: room.roomId })}>
+                  <span>{project.rooms.find(item => item.id === room.roomId)?.name || 'Space'}</span>
+                  <span className="muted">
+                    {room.drifts ? INDOOR_KIND_LABEL.unconditioned : room.cooling ? `${formatPower(room.cooling.sensibleW + room.cooling.latentW, units)}${room.kind === 'cold' ? ' · cold room' : ''}` : room.heating ? `${formatPower(room.heating.totalW, units)} heating` : '—'}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
         <p className="muted">
           {air.outdoorM3s > 0
             ? `Those are the spaces. The units' outdoor air, ${formatFlow(air.outdoorM3s, units)}, adds about ${air.coolingSensibleW != null ? `${formatPower(air.coolingSensibleW, units)} S · ${air.coolingLatentW != null ? formatPower(air.coolingLatentW, units) : '—'} L of cooling` : '— of cooling'} and ${air.heatingW != null ? formatPower(air.heatingW, units) : '—'} of heat, before any heat recovery.`
@@ -309,8 +285,8 @@ export function SiteClimateFields({
         </p>
       </section>
 
-      <section className="prop-block">
-        <p className="prop-section">Method</p>
+      <details className="prop-more">
+        <summary>Method</summary>
         <ul className="prop-links">
           {CLIMATE_METHOD_NOTES.map(note => (
             <li key={note}>
@@ -318,7 +294,7 @@ export function SiteClimateFields({
             </li>
           ))}
         </ul>
-      </section>
+      </details>
     </div>
   );
 }
