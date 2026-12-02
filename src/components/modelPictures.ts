@@ -27,6 +27,20 @@ const PLANT: Partial<Record<UnitMaterial, 'leaf' | 'needle' | 'bark'>> = { leaf:
 const STUDIO_TURN = new THREE.Euler(Math.PI / 2, 0, 0);
 
 let studio: { gl: THREE.WebGLRenderer; env: THREE.Texture } | null = null;
+/**
+ * Materials kept from picture to picture. Disposing them let three.js free their shader programs, so every picture
+ * compiled its shaders again (about 0.1 s each); there are only as many as there are finishes and colours.
+ */
+const materials = new Map<string, THREE.Material>();
+
+function keptMaterial<T extends THREE.Material>(key: string, make: () => T): T {
+  let material = materials.get(key) as T | undefined;
+  if (!material) {
+    material = make();
+    materials.set(key, material);
+  }
+  return material;
+}
 
 function openStudio() {
   if (studio) return studio;
@@ -40,6 +54,7 @@ function openStudio() {
   room.dispose();
   gl.domElement.addEventListener('webglcontextlost', () => {
     studio = null;
+    materials.clear();
   });
   studio = { gl, env };
   return studio;
@@ -49,7 +64,6 @@ function draw(look: ItemLook, theme: Theme): string {
   const { gl, env } = openStudio();
   const style = SCENE_LOOK[theme];
   const scene = new THREE.Scene();
-  const used: THREE.Material[] = [];
   for (const part of look.parts) {
     const { meshes, edges } = unitGeometry(part.model);
     const group = new THREE.Group();
@@ -59,7 +73,8 @@ function draw(look: ItemLook, theme: Theme): string {
       const surface = tint ? paintOf(tint, theme) : material === 'air' ? finish(sceneColor(part.fill ? wash(part.color) : ink(part.color)), 0.5, 0.1) : style.finishes[material];
       const plant = PLANT[material];
       const leafy = plant === 'leaf' || plant === 'needle';
-      const skin = new THREE.MeshStandardMaterial({
+      const key = [theme, surface.color, surface.roughness, surface.metalness, surface.glow ?? '', surface.opacity ?? '', plant ?? ''].join('|');
+      const skin = keptMaterial(key, () => new THREE.MeshStandardMaterial({
         color: surface.color,
         map: plant ? foliageTexture(plant) : null,
         vertexColors: leafy,
@@ -78,13 +93,11 @@ function draw(look: ItemLook, theme: Theme): string {
         polygonOffset: true,
         polygonOffsetFactor: 1,
         polygonOffsetUnits: 1,
-      });
-      used.push(skin);
+      }));
       group.add(new THREE.Mesh(geometry, skin));
     }
     if (edges) {
-      const line = new THREE.LineBasicMaterial({ color: style.edge, transparent: true, opacity: 0.5, depthWrite: false });
-      used.push(line);
+      const line = keptMaterial(`${theme}|edge`, () => new THREE.LineBasicMaterial({ color: style.edge, transparent: true, opacity: 0.5, depthWrite: false }));
       group.add(new THREE.LineSegments(edges, line));
     }
     scene.add(group);
@@ -138,9 +151,7 @@ function draw(look: ItemLook, theme: Theme): string {
 
   gl.setClearColor(0x000000, 0);
   gl.render(scene, camera);
-  const image = gl.domElement.toDataURL('image/png');
-  used.forEach(material => material.dispose());
-  return image;
+  return gl.domElement.toDataURL('image/png');
 }
 
 const kept = new Map<string, string | null>();

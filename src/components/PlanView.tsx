@@ -1,7 +1,7 @@
 'use client';
 
 import { keepLocal } from '@/domain/keepLocal';
-import { useMemo, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type Ref } from 'react';
+import { memo, useCallback, useMemo, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type Ref } from 'react';
 import { CATALOG_MIME, equipmentSizeM, getProduct, isSchematicOnly, prototypeOf } from '@/domain/catalog';
 import { activeCatalogDrag, parseCatalogDrag, type CatalogDrag } from '@/domain/catalogDrag';
 import { SERVICE_COLOR } from '@/domain/ductCatalog';
@@ -143,7 +143,7 @@ function moveLight(item: LoadItem, light: LightAt, to: { xM: number; yM: number 
   return { ...item.lights, moved: { ...item.lights?.moved, [light.cell]: by } };
 }
 
-function LoadMarks({
+const LoadMarks = memo(function LoadMarks({
   only,
   project,
   loads: all,
@@ -358,7 +358,7 @@ function LoadMarks({
       {rotateHandle()}
     </g>
   );
-}
+});
 
 type WallRole = 'hatch' | 'service' | 'partition' | 'panel' | 'glass' | 'none';
 
@@ -1102,14 +1102,40 @@ export function PlanView({
     const shifted = before && after ? { ...item, xM: item.xM + (after.xM - before.xM), yM: item.yM + (after.yM - before.yM) } : item;
     return movingEquipment?.id === item.id ? { ...shifted, xM: movingEquipment.xM, yM: movingEquipment.yM } : shifted;
   });
-  const planLoads = (project.loads ?? []).map(item => {
-    const before = gesture?.kind === 'space' ? project.rooms.find(room => room.id === item.roomId) : undefined;
-    const after = before ? rooms.find(room => room.id === before.id) : undefined;
-    const shifted = before && after ? { ...item, xM: item.xM + (after.xM - before.xM), yM: item.yM + (after.yM - before.yM) } : item;
-    const moved = movingLoad?.id !== item.id ? shifted : movingLoad.light ? { ...shifted, lights: moveLight(item, movingLoad.light, movingLoad) } : { ...shifted, xM: movingLoad.xM, yM: movingLoad.yM };
-    return rotatingLoad?.id === item.id ? { ...moved, yawDeg: rotatingLoad.yawDeg } : moved;
-  });
-  const outdoorItems = (project.outdoor ?? []).map(item => (liveOutdoor?.id === item.id ? { ...item, ...liveOutdoor.patch } : item));
+  // Kept from render to render, with the handlers and each layer's own selection below, so a click elsewhere does not
+  // redraw the loads, site, ducts and units it did not change.
+  const planLoads = useMemo(
+    () =>
+      (project.loads ?? []).map(item => {
+        const before = gesture?.kind === 'space' ? project.rooms.find(room => room.id === item.roomId) : undefined;
+        const after = before ? rooms.find(room => room.id === before.id) : undefined;
+        const shifted = before && after ? { ...item, xM: item.xM + (after.xM - before.xM), yM: item.yM + (after.yM - before.yM) } : item;
+        const moved = movingLoad?.id !== item.id ? shifted : movingLoad.light ? { ...shifted, lights: moveLight(item, movingLoad.light, movingLoad) } : { ...shifted, xM: movingLoad.xM, yM: movingLoad.yM };
+        return rotatingLoad?.id === item.id ? { ...moved, yawDeg: rotatingLoad.yawDeg } : moved;
+      }),
+    [project.loads, project.rooms, rooms, gesture, movingLoad, rotatingLoad],
+  );
+  const outdoorItems = useMemo(() => (project.outdoor ?? []).map(item => (liveOutdoor?.id === item.id ? { ...item, ...liveOutdoor.patch } : item)), [project.outdoor, liveOutdoor]);
+  const loadProject = useMemo(() => ({ ...project, rooms }), [project, rooms]);
+  /** Casing connections of each unit with a plan duct on them. */
+  const ductedPorts = useMemo(() => {
+    const found = new Map<string, string[]>();
+    for (const run of project.ducts ?? []) {
+      for (const end of [run.start, run.end]) {
+        if (!end.equipmentId || !end.portId) continue;
+        found.set(end.equipmentId, [...(found.get(end.equipmentId) ?? []), end.portId]);
+      }
+    }
+    return found;
+  }, [project.ducts]);
+  const selectRef = useRef(onSelect);
+  selectRef.current = onSelect;
+  const menuRef = useRef(onContextMenu);
+  menuRef.current = onContextMenu;
+  const layerSelect = useCallback((next: Selection) => selectRef.current(next), []);
+  const layerMenu = useCallback((next: Selection, x: number, y: number) => menuRef.current(next, x, y), []);
+  /** The selection as a layer sees it: its own kind of item, else nothing of its own. */
+  const ownSelection = (...kinds: Selection['kind'][]): Selection => (kinds.includes(selection.kind) ? selection : NOT_MINE);
   const chosenOutdoor = selection.kind === 'outdoor' ? outdoorItems.find(item => item.id === selection.id) : undefined;
   /** What the wall around an opening is drawn as. */
   const wallConstruction = (room: Room, opening: Opening) => {
@@ -1126,12 +1152,11 @@ export function PlanView({
   // Screen-sized text: it grows a little as you zoom in (up to 1.4x), then holds, so labels never balloon into each other.
   const zoomBoost = Math.min(1.4, Math.max(1, 1 + (pxPerM - 40) / 250));
   const font = (12 * zoomBoost) / Math.max(pxPerM, 1e-6);
-  const swings = new Set(uniqueOpenings(rooms).filter(item => item.opening.kind === 'door').map(item => item.opening.id));
 
   // Under the diffusers and ducts overhead where those are worked on, so a desk below one does not take its clicks.
   const loadsUnder = step === 'systems' || step === 'controls' || step === 'check';
   const loadPass = (only: 'light-hits' | 'fixtures' | 'heat') => (
-    <LoadMarks only={only} project={{ ...project, rooms }} loads={planLoads} selection={selection} fontM={font} labels={layers.labels} onContextMenu={onContextMenu} />
+    <LoadMarks only={only} project={loadProject} loads={planLoads} selection={ownSelection('load')} fontM={font} labels={layers.labels} onContextMenu={layerMenu} />
   );
   const fixturesOver = step === 'spaces' || step === 'fixtures';
   const loadLayers = layers.loads && (
@@ -1930,7 +1955,7 @@ export function PlanView({
         <g transform="scale(1,-1)">
           {layers.site && outdoorItems.length > 0 && (
             <g opacity={fade.site}>
-              <OutdoorMarks items={outdoorItems} selection={selection} fontM={font} labels={layers.labels} active={step === 'spaces' || step === 'check'} onContextMenu={onContextMenu} />
+              <OutdoorMarks items={outdoorItems} selection={ownSelection('outdoor')} fontM={font} labels={layers.labels} active={step === 'spaces' || step === 'check'} onContextMenu={layerMenu} />
             </g>
           )}
           {/* Paper under the building: a lawn under it would tint rooms that recede. */}
@@ -1982,29 +2007,7 @@ export function PlanView({
           <SheetGrid view={view} pxPerM={pxPerM} units={project.units} />
           {showSpaces && <PlanWalls rooms={rooms} interfaceWalls={project.interfaceWalls} />}
           {showSpaces && <DrawnWalls runs={wallRuns} selection={selection} tool={tool} onSelect={onSelect} onMenu={openHitMenu} />}
-          {showSpaces && rooms.flatMap(room =>
-            room.openings.map(opening => {
-              const graphic = graphicWall(wallConstruction(room, opening));
-              const ends = openingEnds(room, opening);
-              const swing = doorArc(openingLine(room, opening), doorHinge(opening), doorSwingSide(opening));
-              const hingeAtEnd = doorHinge(opening) === 'end';
-              const hingeX = (hingeAtEnd ? ends.x1 : ends.x0) + swing.nx * (graphic.thickness / 2);
-              const hingeY = (hingeAtEnd ? ends.y1 : ends.y0) + swing.ny * (graphic.thickness / 2);
-              const active = selectedIds.has(opening.id);
-              return (
-                <g key={opening.id} pointerEvents="none">
-                  <polygon points={openingGap(room, opening, graphic.thickness)} fill={wash(roomFill(room.use))} />
-                  {swings.has(opening.id) && (
-                    <g fill="none" stroke={ink(active ? SELECT : MARK_COLOR.door)} strokeWidth={active ? 2.25 : HAIR}>
-                      <line x1={hingeX} y1={hingeY} x2={hingeX + swing.nx * opening.widthM} y2={hingeY + swing.ny * opening.widthM} vectorEffect="non-scaling-stroke" />
-                      <polyline points={arcPoints(hingeX, hingeY, opening.widthM, swing.from, swing.to)} vectorEffect="non-scaling-stroke" />
-                    </g>
-                  )}
-                  {opening.kind === 'window' && <WindowMark ends={{ ...ends, nx: openingLine(room, opening).ox, ny: openingLine(room, opening).oy }} active={active} />}
-                </g>
-              );
-            })
-          )}
+          {showSpaces && <OpeningMarks rooms={rooms} interfaceWalls={project.interfaceWalls} activeIds={[...selectedIds].join(' ')} />}
           {showSpaces && rooms.filter(room => (room.outline?.length ?? 0) >= 3).flatMap(room =>
             (room.outline ?? []).map((point, index) => {
               const next = room.outline![(index + 1) % room.outline!.length];
@@ -2116,7 +2119,7 @@ export function PlanView({
           {loadsUnder && loadLayers}
           {(layers.ducts || tool.kind === 'duct') && (
             <g opacity={tool.kind === 'duct' ? 1 : fade.ducts}>
-              <DuctLayer project={project} selection={selection} tool={tool} fontM={font} pxPerM={pxPerM} showSize={showDuctSize} allLabels={layers.labels} systemId={shownSystemId} pathRunIds={pathRunIds} onSelect={onSelect} onContextMenu={onContextMenu} />
+              <DuctLayer project={project} selection={ownSelection('duct')} tool={tool} fontM={font} pxPerM={pxPerM} showSize={showDuctSize} allLabels={layers.labels} systemId={shownSystemId} pathRunIds={pathRunIds} onSelect={layerSelect} onContextMenu={layerMenu} />
             </g>
           )}
           {layers.piping && showSystems && <g opacity={fade.equipment}><PipeLayer project={project} selection={selection} tool={tool} fontM={font} allLabels={layers.labels} onSelect={onSelect} /></g>}
@@ -2160,11 +2163,11 @@ export function PlanView({
                 selectedSectionId={selection.kind === 'section' && selection.equipmentId === item.id ? selection.id : null}
                 selectedDuctId={selection.kind === 'unit-duct' && selection.equipmentId === item.id ? selection.id : null}
                 selectedPointId={selection.kind === 'point' ? selection.id : null}
-                ductedPortIds={(project.ducts ?? []).flatMap(run => [run.start, run.end]).filter(end => end.equipmentId === item.id && end.portId).map(end => end.portId!)}
+                ductedPortIds={ductedPorts.get(item.id) ?? NO_PORT_IDS}
                 points={project.controlPoints ?? NO_POINTS}
                 loops={project.plantLoops ?? NO_LOOPS}
-                onSelect={onSelect}
-                onContextMenu={onContextMenu}
+                onSelect={layerSelect}
+                onContextMenu={layerMenu}
                 tool={tool}
                 fontM={font}
                 labelScale={equipmentText}
@@ -2721,7 +2724,7 @@ function equipmentLabel(catalogId: string): { name: string; roof: boolean } {
   return { name: 'Unit', roof };
 }
 
-function DuctLayer({
+const DuctLayer = memo(function DuctLayer({
   project,
   selection,
   tool,
@@ -2900,7 +2903,7 @@ function DuctLayer({
       ))}
     </g>
   );
-}
+});
 
 /** A run's points with each end that meets a junction pushed out by half its width, so joins close without caps. */
 function extendAtJunctions(run: DuctRun): { x: number; y: number }[] {
@@ -3063,7 +3066,7 @@ function DuctDraft({
   );
 }
 
-function EquipmentMark({
+const EquipmentMark = memo(function EquipmentMark({
   item,
   active,
   internals,
@@ -3277,7 +3280,7 @@ function EquipmentMark({
       )}
     </g>
   );
-}
+});
 
 function DragReadout({ x, y, text, fontM, view }: { x: number; y: number; text: string; fontM: number; view?: ViewBox }) {
   const height = fontM * 1.35;
@@ -3867,6 +3870,48 @@ function OutsideAirTag({ x, y, face, role, size, yawDeg, detail }: { x: number; 
 
 const NO_POINTS: ControlPoint[] = [];
 const NO_LOOPS: PlantLoop[] = [];
+const NO_PORT_IDS: string[] = [];
+
+/** Doors and windows: the gap in the wall, a door's swing, a window's panes. Redrawn only when spaces or the selected one change. */
+const OpeningMarks = memo(function OpeningMarks({ rooms, interfaceWalls, activeIds }: { rooms: readonly Room[]; interfaceWalls: Project['interfaceWalls']; activeIds: string }) {
+  const swings = useMemo(() => new Set(uniqueOpenings(rooms as Room[]).filter(item => item.opening.kind === 'door').map(item => item.opening.id)), [rooms]);
+  const active = new Set(activeIds.split(' '));
+  /** What the wall around an opening is drawn as. */
+  const wallConstruction = (room: Room, opening: Opening) => {
+    const own = opening.edge != null ? room.edgeWalls?.[opening.edge] : room.surfaces.walls[opening.face];
+    const shared = own?.constructionId ? null : interfaceForOpening(room, opening, rooms as Room[]);
+    return own?.constructionId ?? (shared ? interfaceWalls?.[shared.key]?.constructionId : null);
+  };
+  return (
+    <>
+      {rooms.flatMap(room =>
+        room.openings.map(opening => {
+          const graphic = graphicWall(wallConstruction(room, opening));
+          const ends = openingEnds(room, opening);
+          const swing = doorArc(openingLine(room, opening), doorHinge(opening), doorSwingSide(opening));
+          const hingeAtEnd = doorHinge(opening) === 'end';
+          const hingeX = (hingeAtEnd ? ends.x1 : ends.x0) + swing.nx * (graphic.thickness / 2);
+          const hingeY = (hingeAtEnd ? ends.y1 : ends.y0) + swing.ny * (graphic.thickness / 2);
+          const on = active.has(opening.id);
+          return (
+            <g key={opening.id} pointerEvents="none">
+              <polygon points={openingGap(room, opening, graphic.thickness)} fill={wash(roomFill(room.use))} />
+              {swings.has(opening.id) && (
+                <g fill="none" stroke={ink(on ? SELECT : MARK_COLOR.door)} strokeWidth={on ? 2.25 : HAIR}>
+                  <line x1={hingeX} y1={hingeY} x2={hingeX + swing.nx * opening.widthM} y2={hingeY + swing.ny * opening.widthM} vectorEffect="non-scaling-stroke" />
+                  <polyline points={arcPoints(hingeX, hingeY, opening.widthM, swing.from, swing.to)} vectorEffect="non-scaling-stroke" />
+                </g>
+              )}
+              {opening.kind === 'window' && <WindowMark ends={{ ...ends, nx: openingLine(room, opening).ox, ny: openingLine(room, opening).oy }} active={on} />}
+            </g>
+          );
+        }),
+      )}
+    </>
+  );
+});
+/** What a layer is handed when the selection is something it does not draw: it stays the same, so the layer is not redrawn. */
+const NOT_MINE: Selection = { kind: 'project' };
 
 /** Colour of an air stream inside a unit: the colour its duct carries outside, so the path reads through the casing. */
 const UNIT_STREAM_FALLBACK: Record<UnitStream, string> = { outdoor: '#2f7d32', return: '#c47b12', mixed: '#6f6a8a', supply: '#1d4e89', exhaust: '#7a4a2b' };

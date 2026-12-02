@@ -16,6 +16,13 @@ npm run dev
 
 Open http://localhost:3100.
 
+To use the planner rather than change its code, `npm run app` is 5–10 times quicker: a production build on the same port, so your
+projects are all there. Stop `npm run dev` first (Ctrl+C). It builds into `.next-app`, apart from the dev server's `.next`: two or
+three minutes the first time and after a change to the code, seconds otherwise (`npm run app -- --rebuild` always builds).
+
+On a Mac, double-click **start-planner-production.command** for the production build, or **start-planner.command** for the dev
+server. Each stops whatever is on port 3100, starts, and opens the browser when it is ready.
+
 `npm test` checks the calculations against published worked examples; `npm run typecheck` checks the types.
 
 Projects, saved templates and the Library stay in this browser. There is no account and no server. **Export → Project file** and

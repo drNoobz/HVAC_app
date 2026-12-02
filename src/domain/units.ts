@@ -32,10 +32,23 @@ export function formatNumber(value: number, digits = 3): string {
   return String(Math.round(value * factor) / factor);
 }
 
+// One formatter per pattern: `toLocaleString` with options builds a new one on every call, which is slow on a busy plan.
+const formatters = new Map<string, Intl.NumberFormat>();
+/** An en-US number formatter for these decimals, kept. */
+export function numberFormat(maximumFractionDigits: number, minimumFractionDigits = 0): Intl.NumberFormat {
+  const key = `${maximumFractionDigits}:${minimumFractionDigits}`;
+  let format = formatters.get(key);
+  if (!format) {
+    format = new Intl.NumberFormat('en-US', { maximumFractionDigits, minimumFractionDigits });
+    formatters.set(key, format);
+  }
+  return format;
+}
+
 /** To read, not to edit: 58,168. A field shows `formatNumber`, so that what is in it can be typed over. */
 export function showNumber(value: number, digits = 0): string {
   if (!Number.isFinite(value)) return '';
-  return (Math.round(value * 10 ** digits) / 10 ** digits || 0).toLocaleString('en-US', { maximumFractionDigits: digits });
+  return numberFormat(digits).format(Math.round(value * 10 ** digits) / 10 ** digits || 0);
 }
 
 /** What was typed in a field, with or without thousands commas. NaN when it is no number. */

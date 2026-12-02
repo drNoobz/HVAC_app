@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, type ReactElement } from 'react';
 import type { LoadPlaced } from '@/domain/loadLayout';
 import { furnitureModel, personModel } from '@/domain/loadModels';
 import { ink, PLAN_COLOR } from '@/domain/theme';
@@ -9,19 +9,27 @@ import type { UnitModel } from '@/domain/unitModels';
 const SHARE = [4, 14, 30, 50, 74];
 const tone = (shape: TopShape) => `color-mix(in srgb, currentColor ${SHARE[shape.tone]}%, ${PLAN_COLOR.paper})`;
 
+/** The drawing of each model from above, made once: a room of people and chairs repeats a few models many times. */
+const drawn = new Map<string, ReactElement>();
+
 /** One model from above, round its own origin. Takes the colour of what it is drawn in. */
 export const ModelTopView = memo(function ModelTopView({ model }: { model: UnitModel }) {
-  return (
-    <g stroke="currentColor" strokeOpacity={0.75} strokeWidth={0.7} strokeLinejoin="round">
-      {topView(model).map((shape, index) =>
-        shape.k === 'ellipse' ? (
-          <ellipse key={index} cx={shape.x} cy={shape.y} rx={shape.rx} ry={shape.ry} fill={tone(shape)} vectorEffect="non-scaling-stroke" />
-        ) : (
-          <polygon key={index} points={shape.points.map(([x, y]) => `${x.toFixed(4)},${y.toFixed(4)}`).join(' ')} fill={tone(shape)} vectorEffect="non-scaling-stroke" />
-        ),
-      )}
-    </g>
-  );
+  let shapes = drawn.get(model.key);
+  if (!shapes) {
+    shapes = (
+      <g stroke="currentColor" strokeOpacity={0.75} strokeWidth={0.7} strokeLinejoin="round">
+        {topView(model).map((shape, index) =>
+          shape.k === 'ellipse' ? (
+            <ellipse key={index} cx={shape.x} cy={shape.y} rx={shape.rx} ry={shape.ry} fill={tone(shape)} vectorEffect="non-scaling-stroke" />
+          ) : (
+            <polygon key={index} points={shape.points.map(([x, y]) => `${x.toFixed(4)},${y.toFixed(4)}`).join(' ')} fill={tone(shape)} vectorEffect="non-scaling-stroke" />
+          ),
+        )}
+      </g>
+    );
+    drawn.set(model.key, shapes);
+  }
+  return shapes;
 });
 
 const at = (part: LoadPlaced) => `translate(${part.x} ${part.y}) rotate(${(part.yaw * 180) / Math.PI})`;

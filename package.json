@@ -8,6 +8,7 @@
     "prebuild": "node scripts/copy-step-reader.mjs",
     "build": "next build",
     "start": "next start -p 3100",
+    "app": "node scripts/app.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/test.mjs",
     "models": "node scripts/make-stp-models.mjs",

@@ -1,7 +1,7 @@
 'use client';
 
 /** The site on the plan: ground areas and objects around the building, and the handles of the selected one. */
-import type { MouseEvent as ReactMouseEvent } from 'react';
+import { memo, type MouseEvent as ReactMouseEvent } from 'react';
 import { getOutdoorProduct, outdoorCorners, outdoorMarkings, outdoorName, outdoorOrder, outdoorColor, outdoorSeed } from '@/domain/outdoor';
 import { ink, PLAN_COLOR, wash } from '@/domain/theme';
 import type { OutdoorItem, Selection } from '@/domain/types';
@@ -106,7 +106,7 @@ export function OutdoorShape({ item, color, active }: { item: OutdoorItem; color
  * `active`: clicks reach the items (Spaces and Check). In the other phases the site only shows, so a lawn under an
  * outdoor unit never takes its clicks.
  */
-export function OutdoorMarks({ items, selection, fontM, labels, active, onContextMenu }: { items: readonly OutdoorItem[]; selection: Selection; fontM: number; labels: boolean; active: boolean; onContextMenu: (selection: Selection, x: number, y: number) => void }) {
+export const OutdoorMarks = memo(function OutdoorMarks({ items, selection, fontM, labels, active, onContextMenu }: { items: readonly OutdoorItem[]; selection: Selection; fontM: number; labels: boolean; active: boolean; onContextMenu: (selection: Selection, x: number, y: number) => void }) {
   return (
     <g pointerEvents={active ? undefined : 'none'}>
       {outdoorOrder(items).map(item => {
@@ -139,7 +139,7 @@ export function OutdoorMarks({ items, selection, fontM, labels, active, onContex
       })}
     </g>
   );
-}
+});
 
 /** A named area shows its name only where the name fits inside it; a named object always does. */
 function nameFits(item: OutdoorItem, fontM: number): boolean {

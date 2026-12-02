@@ -1,7 +1,10 @@
 # HVAC Project Planner — notes for agents
 
 Next.js / React / TypeScript planning workspace for restaurant HVAC. Projects live in the browser's localStorage.
-Run with `npm run dev` (port 3100).
+Run with `npm run dev` (port 3100). `npm run app` is the same app as a production build on port 3100 (5–10 times quicker
+to use; `scripts/app.mjs`), for the user's own use: it needs the dev server stopped, builds into `.next-app`, and reuses the last build when
+nothing changed. The user starts it by double-clicking `start-planner-production.command` (`start-planner.command` starts the
+dev server; both stop whatever is on port 3100).
 
 ## Ground rules from the user
 
@@ -106,6 +109,8 @@ Run with `npm run dev` (port 3100).
   return, mixed, coil, supply, reheat), what wins over what, Apply, the Air chart, and the tests.
 - [docs/agents/ducts-and-fans.md](docs/agents/ducts-and-fans.md): duct friction (checked against ASHRAE's Example 6),
   fittings, equal-friction sizes with Apply, worst paths on the plan, fan static, power and the fan heat in the air.
+- [docs/agents/performance.md](docs/agents/performance.md): what made clicks and phase switches slow, the rules that
+  keep the plan and the side tree quick (memoed layers get only their own selection and stable props), and how to measure.
 - [docs/agents/browser-testing.md](docs/agents/browser-testing.md): typecheck command, and the localStorage-safe
   test routine.
 - [docs/agents/units.md](docs/agents/units.md): units, numbers, fields, words and small screens.

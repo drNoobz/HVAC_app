@@ -26,7 +26,7 @@ import { wetBulb } from './psychrometrics';
 import { unitAir, unitLeaving } from './unitAir';
 import { spaceAirState, ventilation, type SpaceAirState, type SpaceVentilation } from './ventilation';
 import { SYSTEM_KINDS, type DuctRun, type DuctService, type LoadItem, type PlacedEquipment, type Project, type Selection, type StackLayer, type UnitSystem } from './types';
-import { cToTemp, flowUnit, formatFriction, lengthUnit, M3S_PER_CFM, METERS_PER_FOOT, mToLength, powerUnit, tempUnit, WATTS_PER_BTU_H } from './units';
+import { cToTemp, flowUnit, formatFriction, lengthUnit, numberFormat, M3S_PER_CFM, METERS_PER_FOOT, mToLength, powerUnit, tempUnit, WATTS_PER_BTU_H } from './units';
 import { interfaceTargets, wallName } from './walls';
 
 export type ScheduleTableId = 'spaces' | 'walls' | 'surfaces' | 'openings' | 'fixtures' | 'loads' | 'design' | 'air' | 'ventilation' | 'systems' | 'equipment' | 'terminals' | 'ducts' | 'points' | 'materials';
@@ -138,7 +138,7 @@ function measures(units: UnitSystem) {
 
 /** `fixed`: always that many decimals, so a column of numbers lines up. */
 export function scheduleNumber(value: number, digits: number, fixed = false): string {
-  return value.toLocaleString('en-US', { maximumFractionDigits: digits, minimumFractionDigits: fixed ? digits : 0 });
+  return numberFormat(digits, fixed ? digits : 0).format(value);
 }
 
 /** A cell as text. Null when it has nothing to say. */

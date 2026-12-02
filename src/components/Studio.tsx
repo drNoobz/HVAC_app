@@ -2551,7 +2551,8 @@ function ProjectTree({
   }, [selection, project.rooms, project.equipment, project.ducts, storageKey, outline]);
   const selected = (kind: Selection['kind'], id?: string) => selection.kind === kind && ('id' in selection ? selection.id === id : true);
   const unit = lengthUnit(project.units);
-  const targets = interfaceTargets(project.rooms);
+  // Only the Spaces tree needs the walls between spaces.
+  const targets = useMemo(() => (scope === 'spaces' ? interfaceTargets(project.rooms) : []), [scope, project.rooms]);
   const wallInterfaces = (roomId: string, anchor: string) =>
     targets
       .filter(target => target.sides.some(side => side.roomId === roomId && side.anchor === anchor))
@@ -2560,7 +2561,8 @@ function ProjectTree({
         return startOf(a) - startOf(b);
       });
   const wallPicture = (constructionId: string | null | undefined) => <WallPicture id={wallKindFor(constructionId)} assemblyId={constructionId} w={TREE_W} h={TREE_H} />;
-  const roomNodes = project.rooms.map(room => {
+  // Rows are built only where they show: the Spaces tree on its tab, and children of open rows.
+  const roomNodes = scope !== 'spaces' ? [] : project.rooms.map(room => {
         const roomKey = `room:${room.id}`;
         const roomClosed = closed(roomKey);
         const hosted = project.equipment.filter(item => item.roomId === room.id && !item.systemId);
@@ -2589,7 +2591,7 @@ function ProjectTree({
               </>
             }
           >
-                {SURFACE_FACES.filter(face => face.id !== 'walls').map(face => (
+                {!roomClosed && SURFACE_FACES.filter(face => face.id !== 'walls').map(face => (
                   <TreeNode
                     key={face.id}
                     active={selection.kind === 'surface' && selection.roomId === room.id && selection.face === face.id}
@@ -2597,7 +2599,7 @@ function ProjectTree({
                     content={<>{face.id !== 'walls' && <FacePicture face={face.id} />}<span className="tree-label">{face.label}</span></>}
                   />
                 ))}
-                {wallsOf(room).map(wall => {
+                {!roomClosed && wallsOf(room).map(wall => {
                   const anchor = wallAnchor(wall);
                   const wallKey = 'edge' in wall ? `edge:${room.id}:${wall.edge}` : `wall:${room.id}:${wall.face}`;
                   const wallClosed = closed(wallKey);
@@ -2640,7 +2642,7 @@ function ProjectTree({
                       onMenu={event => onContextMenu(here, event.clientX, event.clientY)}
                       content={<>{wallPicture(constructionId)}<span className="tree-label">{name}</span>{meta && <span className={'edge' in wall ? 'tree-meta' : 'tree-meta is-note'}>{meta}</span>}</>}
                     >
-                      {shown.map(target => {
+                      {!wallClosed && shown.map(target => {
                         const interfaceRole = wallRoleLabel(project.interfaceWalls?.[target.key]?.constructionId);
                         const other = interfacePartyName(target.sides, room.id);
                         const nested = openings.filter(opening => inside(opening, target));
@@ -2657,15 +2659,15 @@ function ProjectTree({
                             onMenu={event => onContextMenu({ kind: 'interface', key: target.key }, event.clientX, event.clientY)}
                             title={`Interface · ${other} · ${interfaceRole}`} content={<>{wallPicture(project.interfaceWalls?.[target.key]?.constructionId)}<span className="tree-label">Interface · {other}</span><span className="tree-meta is-note">{formatLength(target.lengthM, project.units, 2)}{interfaceRole !== 'Unassigned' ? ` · ${interfaceRole}` : ''}</span></>}
                           >
-                            {nested.map(openingNode)}
+                            {!interfaceClosed && nested.map(openingNode)}
                           </TreeNode>
                         );
                       })}
-                      {openings.filter(opening => !shown.some(target => inside(opening, target))).map(openingNode)}
+                      {!wallClosed && openings.filter(opening => !shown.some(target => inside(opening, target))).map(openingNode)}
                     </TreeNode>
                   );
                 })}
-                {hosted.map(item => {
+                {!roomClosed && hosted.map(item => {
                   const product = getProduct(item.catalogId);
                   return (
                     <TreeNode
@@ -2726,7 +2728,7 @@ function ProjectTree({
           </>
         }
       >
-        {node.children?.map(child => renderOutline(child, depth + 1))}
+        {!isClosed && node.children?.map(child => renderOutline(child, depth + 1))}
       </TreeNode>
     );
   };
